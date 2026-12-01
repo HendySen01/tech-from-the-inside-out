@@ -14,6 +14,8 @@ const keys = z
 const javascriptV1Answers = keys.parse({
   'reference-understanding': 'object-a',
   'nested-output': 'two-two',
+  'call-stack-output': 'seven',
+  'scope-output': 'twelve',
 })
 
 export function scoreQuiz(question: QuizId, choice: string) {

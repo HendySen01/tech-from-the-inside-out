@@ -309,12 +309,218 @@ const content: Record<
             code('meta'),
             ' 箭头。',
           ),
+          text(
+            '接着学习',
+            { kind: 'lesson-link', lessonId: 'call-stack', text: '函数调用栈' },
+            '，跟踪进入函数后参数如何绑定。',
+          ),
         ],
       },
     ],
     actions: [
       { target: 'playground', label: '在实验室复现', preset: 'nested-copy' },
       { target: 'paths', label: '返回学习路线' },
+    ],
+  },
+  'call-stack': {
+    objectives: ['追踪函数入栈、返回和出栈。', '指出每次返回后恢复的调用点。'],
+    blocks: [
+      {
+        type: 'concept',
+        id: 'stack-model',
+        title: '调用者在哪里等？',
+        paragraphs: [
+          text(
+            '函数可以在求值途中调用另一个函数。每次调用都有自己的参数和执行位置。图中把这些信息放在栈帧里，栈顶表示当前执行的位置。',
+          ),
+        ],
+      },
+      {
+        type: 'prediction',
+        id: 'stack-prediction',
+        questionId: 'call-stack-output',
+        title: quizzes['call-stack-output'].title,
+        question: 'console.log 会打印什么？',
+        options: [...quizzes['call-stack-output'].options],
+        sample: sample(presetSource('call-stack')),
+        guidance: '先选一个结果，再用下方实验追踪返回值。',
+        correctFeedback: '预测正确。接着找出每个返回值由谁接收。',
+        hint: '再想想内层函数返回之后，外层表达式还要完成哪一步。',
+        analysis: {
+          label: '查看预测解析',
+          body: text(
+            code('double(3)'),
+            ' 返回 6。',
+            code('total(3)'),
+            ' 恢复后加 1，脚本最终打印 7。',
+          ),
+        },
+      },
+      {
+        type: 'experiment',
+        id: 'stack-experiment',
+        experimentId: 'stack-walkthrough',
+        runner: 'step-simulation',
+        title: '跟着栈帧走一遍',
+        prompt: '单步观察高亮从第 7 行跳到第 5 行和第 2 行，再原路回到调用点。',
+        modes: ['call-stack'],
+      },
+      {
+        type: 'analysis',
+        id: 'stack-explain',
+        disclosure: {
+          label: '解释为什么第 5 行会再次高亮',
+          body: text(
+            code('total'),
+            ' 要等待 ',
+            code('double(n)'),
+            ' 的返回值才能完成原表达式。返回后栈顶恢复为 ',
+            code('total'),
+            '，它在同一行继续求值。',
+          ),
+        },
+      },
+      {
+        type: 'practice',
+        id: 'stack-build',
+        practiceId: 'stack-practice',
+        title: '练习：改写一次调用',
+        prompt: text(
+          '把 ',
+          code('total(3)'),
+          ' 改成 ',
+          code('total(5)'),
+          '。写下最深时从栈顶到底的调用顺序、两个返回值和最终输出。',
+        ),
+        responseLabel: '你的调用顺序和解释',
+        analysis: {
+          label: '查看参考推演',
+          body: text(
+            '栈顶到底是 double(5)、total(5)、脚本。double 返回 10，total 返回 11，脚本打印 11。',
+          ),
+        },
+      },
+      {
+        type: 'summary',
+        id: 'stack-review',
+        title: '回顾调用与返回',
+        points: [
+          text('进入函数时压入栈帧，返回时弹出栈帧。'),
+          text('当前源码行可以跳转或再次高亮。用调用点与返回值解释执行顺序。'),
+        ],
+      },
+      {
+        type: 'knowledge',
+        id: 'stack-links',
+        title: '继续学习',
+        links: [{ lessonId: 'scope', label: '词法作用域：变量会从哪里找到？' }],
+      },
+    ],
+    actions: [
+      { target: 'playground', label: '在实验室复现', preset: 'call-stack' },
+    ],
+  },
+  scope: {
+    objectives: [
+      '从表达式所在位置沿词法嵌套逐层查找。',
+      '解释同名局部绑定如何遮蔽外层绑定。',
+    ],
+    blocks: [
+      {
+        type: 'concept',
+        id: 'scope-model',
+        title: '同名变量怎么选？',
+        paragraphs: [
+          text(
+            '用 ',
+            code('const'),
+            ' 声明的变量属于它所在的块或脚本。读取名字时从当前作用域向外查找，找到第一个同名绑定就停止。外层是谁由源码的嵌套位置决定。',
+          ),
+        ],
+      },
+      {
+        type: 'prediction',
+        id: 'scope-prediction',
+        questionId: 'scope-output',
+        title: quizzes['scope-output'].title,
+        question: '内层块中的 console.log 会打印什么？',
+        options: [...quizzes['scope-output'].options],
+        sample: sample(presetSource('lexical-scope')),
+        guidance: '先圈出离表达式最近的同名声明，再选一个结果。',
+        correctFeedback: '预测正确。接着验证查找在哪里停止。',
+        hint: '依次检查内层块、外层块和脚本作用域。找到绑定时就停下。',
+        analysis: {
+          label: '查看预测解析',
+          body: text(
+            '内层块提供 ',
+            code('total = 4'),
+            '，外层块提供 ',
+            code('rate = 3'),
+            '，所以打印 12。',
+          ),
+        },
+      },
+      {
+        type: 'experiment',
+        id: 'scope-experiment',
+        experimentId: 'scope-lookup',
+        runner: 'step-simulation',
+        title: '逐层跟踪名字查找',
+        prompt:
+          '停在第 6 行观察两次查找。同一行可以对应多个状态，注意 rate 在哪一层找到。',
+        modes: ['lexical-scope'],
+      },
+      {
+        type: 'analysis',
+        id: 'scope-explain',
+        disclosure: {
+          label: '解释脚本中的 rate 为什么没有被选中',
+          body: text(
+            '外层块的 ',
+            code('rate'),
+            ' 遮蔽了脚本中的同名绑定。两处声明各自保留自己的值。在第 6 行找到外层块的绑定后，搜索就结束了。',
+          ),
+        },
+      },
+      {
+        type: 'practice',
+        id: 'scope-build',
+        practiceId: 'scope-practice',
+        title: '练习：删掉一层声明',
+        prompt: text(
+          '想象删掉第 3 行的 ',
+          code('const rate = 3'),
+          '。写出查找 rate 经过的作用域、第一次命中的位置和输出。',
+        ),
+        responseLabel: '你的查找路径和解释',
+        analysis: {
+          label: '查看参考推演',
+          body: text(
+            '内层块和外层块都没有 rate，下一层脚本作用域提供 rate = 2。因此输出 8。',
+          ),
+        },
+      },
+      {
+        type: 'summary',
+        id: 'scope-review',
+        title: '回顾作用域与遮蔽',
+        points: [
+          text('列出表达式所在的块及其外层作用域，逐层检查绑定。'),
+          text('找到第一个同名绑定便停止。遮蔽只改变当前位置解析到哪个绑定。'),
+        ],
+      },
+      {
+        type: 'knowledge',
+        id: 'scope-links',
+        title: '关联知识',
+        links: [
+          { lessonId: 'values', label: '值与绑定：一个名字绑定什么值？' },
+          { lessonId: 'call-stack', label: '函数调用栈：当前执行的是谁？' },
+        ],
+      },
+    ],
+    actions: [
+      { target: 'playground', label: '在实验室复现', preset: 'lexical-scope' },
     ],
   },
 }
@@ -332,9 +538,10 @@ export const javascriptContent: TeachingCourse = {
       title: javascript.module.title,
       introduction: {
         mark: 'JS',
-        label: 'JAVASCRIPT · 值与对象',
+        label: 'JAVASCRIPT · 基础机制',
         heading: '对象为什么会一起变？',
-        description: '从一次意外修改出发，预测属性读取结果，再用逐行实验检验。',
+        description:
+          '从一次意外修改出发，用逐步实验观察对象引用、函数调用和变量查找。',
       },
       lessons: javascript.lessons.map(({ id, title, prerequisites }) => ({
         id,

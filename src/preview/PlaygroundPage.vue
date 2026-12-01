@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
-import MemoryDiagram from '../components/MemoryDiagram.vue'
+import SimulationDiagram from '../components/SimulationDiagram.vue'
 import UiIcon from '../components/UiIcon.vue'
 import { learningTextLimit } from '../../shared/learning'
 import {
   presetIds,
+  frameLine,
   presets,
   presetSource,
   type PresetId,
@@ -101,6 +102,9 @@ function resizeWithKey(splitter: Splitter, event: KeyboardEvent) {
 const preset = computed(() => presets[selected.value])
 const dirty = computed(() => source.value !== presetSource(selected.value))
 const frame = computed(() => preset.value.frames[step.value - 1])
+const line = computed(() =>
+  frame.value ? frameLine(frame.value, step.value - 1) : 0,
+)
 const finished = computed(() => step.value === preset.value.frames.length)
 const runLabel = computed(() =>
   running.value
@@ -262,13 +266,13 @@ if (sync) {
             v-if="step"
             class="execution-highlight"
             aria-hidden="true"
-            :style="{ '--step-offset': (step - 1) * 25 - editorScroll + 'px' }"
+            :style="{ '--step-offset': (line - 1) * 25 - editorScroll + 'px' }"
           />
           <div ref="lineNumbers" class="editor-lines" aria-hidden="true">
             <div
               v-for="number in source.split('\n').length"
               :key="number"
-              :class="{ 'current-line': number === step }"
+              :class="{ 'current-line': number === line }"
             >
               {{ number }}
             </div>
@@ -326,9 +330,12 @@ if (sync) {
           >
         </div>
         <div class="visual-body">
-          <MemoryDiagram :frame="frame" :previous="preset.frames[step - 2]" />
+          <SimulationDiagram
+            :frame="frame"
+            :previous="preset.frames[step - 2]"
+          />
           <p class="experiment-note" role="status">
-            {{ frame ? `第 ${step} 行 · ${frame.note}` : '等待开始。' }}
+            {{ frame ? `第 ${line} 行 · ${frame.note}` : '等待开始。' }}
           </p>
         </div>
       </section>

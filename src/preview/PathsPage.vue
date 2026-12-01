@@ -21,12 +21,14 @@ const subsequent = computed(() =>
   ),
 )
 
-// Coordinates match the four button slots on the graph canvas.
+// Coordinates match the button slots on the graph canvas.
 const edgePaths: Record<string, string> = {
   'values-references': 'M 190 70 H 306',
   'references-copies': 'M 380 104 V 175',
   'references-check': 'M 357 104 C 340 158 160 122 143 175',
   'copies-check': 'M 310 210 H 194',
+  'check-call-stack': 'M 120 244 V 315',
+  'call-stack-scope': 'M 190 350 H 306',
 }
 const { pageUrl } = useLearningScope()
 </script>
@@ -35,14 +37,14 @@ const { pageUrl } = useLearningScope()
   <header class="page-intro">
     <p class="eyebrow"><UiIcon name="paths" /> JAVASCRIPT CURRICULUM</p>
     <h1 id="project-title">学习路线</h1>
-    <p>从值与变量绑定出发，沿节点掌握对象引用与浅拷贝。</p>
+    <p>从值与绑定出发，沿节点掌握对象引用、调用栈和词法作用域。</p>
   </header>
   <div class="path-grid">
     <section class="panel path-board" aria-labelledby="path-heading">
       <div class="section-bar">
         <span class="js-mark">JS</span>
         <div>
-          <h2 id="path-heading">JavaScript · 值与对象</h2>
+          <h2 id="path-heading">JavaScript · 基础机制</h2>
           <p>{{ completed.length }} / {{ lessons.length }} 个节点已完成</p>
         </div>
         <div
@@ -69,7 +71,7 @@ const { pageUrl } = useLearningScope()
       <div v-if="!listMode" class="path-graph" aria-label="知识路线图">
         <svg
           class="path-edges"
-          viewBox="0 0 500 280"
+          viewBox="0 0 500 420"
           preserveAspectRatio="none"
           aria-hidden="true"
         >

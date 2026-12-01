@@ -112,6 +112,7 @@ export const teachingBlock = z.discriminatedUnion('type', [
     type: z.literal('prediction'),
     ...questionFields,
     sample: codeSample,
+    guidance: z.optional(shortText),
   }),
   z.strictObject({
     type: z.literal('practice'),

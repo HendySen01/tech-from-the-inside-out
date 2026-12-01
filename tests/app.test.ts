@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test, vi } from 'vitest'
 import { createApp, nextTick } from 'vue'
+import { javascript } from '../shared/javascript'
 
 afterEach(() => {
   document.body.replaceChildren()
@@ -67,12 +68,12 @@ test('uses the same prerequisites for route edges, node details, and the classro
     expect(
       root.querySelector('.graph-check')?.getAttribute('aria-pressed'),
     ).toBe('true')
-    expect(root.querySelectorAll('.path-edges > .related-edge')).toHaveLength(2)
+    expect(root.querySelectorAll('.path-edges > .related-edge')).toHaveLength(3)
     expect(
       [...root.querySelectorAll('.node-relations button')].map((button) =>
         button.textContent?.trim(),
       ),
-    ).toEqual(['对象与引用', '浅拷贝与嵌套对象'])
+    ).toEqual(['对象与引用', '浅拷贝与嵌套对象', '函数调用栈'])
     expect(root.querySelector('.path-detail a')?.getAttribute('href')).toBe(
       '/preview/classroom#check',
     )
@@ -175,14 +176,14 @@ test('renders validated catalogue data without changing local lesson progress or
             slug: 'values-and-objects',
             title: '值与对象',
             description: '',
-            lessons: [
-              {
-                slug: 'values',
-                title: '来自 API 的课程标题',
+            lessons: javascript.lessons.map(
+              ({ id, durationMinutes, title }) => ({
+                slug: id,
+                title: id === 'values' ? '来自 API 的课程标题' : title,
                 description: '',
-                durationMinutes: 3,
-              },
-            ],
+                durationMinutes,
+              }),
+            ),
           },
         ],
       },

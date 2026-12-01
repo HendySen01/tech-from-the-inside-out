@@ -13,7 +13,7 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-在浏览器打开终端显示的本地地址，默认是 `http://localhost:5173/`。学习首页、学习路线、交互课堂和代码实验室分别位于 `/preview/overview`、`/preview/paths`、`/preview/classroom`、`/preview/playground`。课程进度和作答保存在当前浏览器。实验室按六个教学预设播放受控模拟，编辑区用于记录 JavaScript 草稿。
+在浏览器打开终端显示的本地地址，默认是 `http://localhost:5173/`。学习首页、学习路线、交互课堂和代码实验室分别位于 `/preview/overview`、`/preview/paths`、`/preview/classroom`、`/preview/playground`。课程进度和作答保存在当前浏览器。实验室按八个教学预设播放受控模拟，编辑区用于记录 JavaScript 草稿。
 
 macOS、Linux 或 Windows Command Prompt 可将 `npm.cmd` 写成 `npm`。
 
@@ -39,7 +39,7 @@ npm.cmd run db:seed
 npm.cmd run dev
 ```
 
-`db:status` 先检查实际分支与迁移日志。更新环境变量后重启本地服务。打开 `/api/courses` 可查看已发布的课程目录。首页会读取该目录，连接不可用时仍可使用内置样课。迁移生成使用 `npm.cmd run db:generate -- --name=变更名`，提交前检查生成的 SQL。
+`db:status` 先检查实际分支与迁移日志。`db:seed` 可为已有 JavaScript v1 目录补齐新增课节。更新环境变量后重启本地服务。打开 `/api/courses` 可查看已发布的课程目录。首页会读取该目录，连接不可用时仍可使用内置样课。迁移生成使用 `npm.cmd run db:generate -- --name=变更名`，提交前检查生成的 SQL。
 
 访客可访问 `/preview/*`，访客记录保存在本机。从「个人工作区」进入登录，或直接打开 `/register` 创建 development 账户。个人工作区将完成状态、答题和草稿按账户同步到 Neon。已有账户可选择「导入本机旧记录」，离线编辑可在原标签页重试或在新标签页恢复本机草稿。认证模型变更先用 `npm.cmd run auth:generate` 从 Better Auth 生成，再生成 Drizzle 迁移。
 

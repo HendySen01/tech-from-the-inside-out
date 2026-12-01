@@ -59,7 +59,9 @@ const feedbackText = computed(() => {
     case 'unavailable':
       return '作答已保留，反馈暂时不可用。'
     default:
-      return '选择后显示反馈。'
+      return props.block.type === 'prediction' && props.block.guidance
+        ? props.block.guidance
+        : '选择后显示反馈。'
   }
 })
 

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { createLearningEndpoint } from '../server/learning/http.ts'
+import { learningChange, learningKey } from '../shared/learning.ts'
 
 const mocks = vi.hoisted(() => ({
   session: vi.fn(),
@@ -155,4 +156,43 @@ test('reports current revision on conflicts and uses a separate import path', as
     ).json(),
   ).toEqual({ imported: [] })
   expect(mocks.import).toHaveBeenCalledTimes(1)
+})
+
+test('keeps the old draft key and accepts independent new activities', async () => {
+  const { scope } = await (await snapshot()).json()
+  mocks.write.mockResolvedValue({ replayed: false, record: {} })
+  for (const [draft, key] of [
+    [{ kind: 'practice', text: 'original' }, 'practice:copy-practice'],
+    [
+      { kind: 'practice', practice: 'scope-practice', text: 'nested' },
+      'practice:scope-practice',
+    ],
+    [
+      { kind: 'practice', practice: 'stack-practice', text: 'calls' },
+      'practice:stack-practice',
+    ],
+    [
+      { kind: 'answer', question: 'scope-output', choice: 'twelve' },
+      'answer:scope-output',
+    ],
+    [
+      {
+        kind: 'experiment',
+        experiment: 'stack-walkthrough',
+        preset: 'call-stack',
+      },
+      'experiment:stack-walkthrough:call-stack',
+    ],
+  ] as const) {
+    expect(learningKey(learningChange.parse(draft))).toBe(key)
+    expect((await post(operation(draft), scope)).status).toBe(200)
+  }
+  expect(
+    (
+      await post(
+        operation({ kind: 'practice', practice: 'missing', text: '' }),
+        scope,
+      )
+    ).status,
+  ).toBe(400)
 })

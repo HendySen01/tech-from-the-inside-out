@@ -1,3 +1,5 @@
+import { callStack, lexicalScope } from './execution-examples.ts'
+
 export const presetIds = [
   'alias',
   'copy',
@@ -5,11 +7,13 @@ export const presetIds = [
   'nested',
   'nested-copy',
   'rebind',
+  'call-stack',
+  'lexical-scope',
 ] as const
 export type PresetId = (typeof presetIds)[number]
 type Target = 'A' | 'B' | 'C' | 'D'
 
-export type Frame = {
+export type MemoryFrame = {
   note: string
   a: number | Target
   b: number | Target | null
@@ -17,7 +21,26 @@ export type Frame = {
   output?: string
 }
 
-type Preset = {
+type Bindings = { name: string; value: number }[]
+
+export type ExecutionState =
+  | { kind: 'stack'; frames: { name: string; bindings?: Bindings }[] }
+  | {
+      kind: 'scope'
+      scopes: { name: string; bindings: Bindings }[]
+      lookup?: { name: string; index: number; found: boolean }
+    }
+
+type ExecutionFrame = {
+  line: number
+  note: string
+  state: ExecutionState
+  output?: string
+}
+
+export type Frame = MemoryFrame | ExecutionFrame
+
+export type Preset = {
   title: string
   lines: string[]
   frames: Frame[]
@@ -25,8 +48,8 @@ type Preset = {
 
 function objectPreset(copy: boolean): Preset {
   const b = copy ? 'B' : 'A'
-  const original = [{ id: 'A', count: 1 }] satisfies Frame['objects']
-  const bind: Frame = {
+  const original = [{ id: 'A', count: 1 }] satisfies MemoryFrame['objects']
+  const bind: MemoryFrame = {
     note: copy
       ? '展开语法创建了独立的外层对象 B。'
       : '赋值后，a 和 b 指向同一个对象 A。',
@@ -34,7 +57,7 @@ function objectPreset(copy: boolean): Preset {
     b,
     objects: copy ? [...original, { id: 'B', count: 1 }] : original,
   }
-  const change: Frame = {
+  const change: MemoryFrame = {
     ...bind,
     note: copy
       ? '修改对象 B 的 count，对象 A 保留原值。'
@@ -75,7 +98,7 @@ function objectPreset(copy: boolean): Preset {
 
 function nestedPreset(copyMeta: boolean): Preset {
   const meta = copyMeta ? 'D' : 'C'
-  const original: Frame = {
+  const original: MemoryFrame = {
     note: 'a 指向对象 A。A 的 meta 属性指向对象 C。',
     a: 'A',
     b: null,
@@ -84,7 +107,7 @@ function nestedPreset(copyMeta: boolean): Preset {
       { id: 'C', count: 1 },
     ],
   }
-  const bind: Frame = {
+  const bind: MemoryFrame = {
     ...original,
     note: copyMeta
       ? 'b 指向新的外层对象 B。复制 meta 后，B 的 meta 指向新对象 D。'
@@ -126,13 +149,13 @@ function nestedPreset(copyMeta: boolean): Preset {
   }
 }
 
-const rebindStart: Frame = {
+const rebindStart: MemoryFrame = {
   note: '创建对象 A，a 指向 A。',
   a: 'A',
   b: null,
   objects: [{ id: 'A', count: 1 }],
 }
-const rebindChange: Frame = {
+const rebindChange: MemoryFrame = {
   ...rebindStart,
   note: '只把 b 的绑定改到新对象 B。对象 A 的 count 保持为 1。',
   b: 'B',
@@ -169,6 +192,12 @@ export const presets: Record<PresetId, Preset> = {
       { ...rebindChange, note: 'a 从 A 读取，b 从 B 读取。', output: '1 2' },
     ],
   },
+  'call-stack': callStack,
+  'lexical-scope': lexicalScope,
+}
+
+export function frameLine(frame: Frame, index: number) {
+  return 'line' in frame ? frame.line : index + 1
 }
 
 export function presetSource(id: PresetId): string {

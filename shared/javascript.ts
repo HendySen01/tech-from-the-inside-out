@@ -37,5 +37,19 @@ export const javascript = {
       durationMinutes: 8,
       prerequisites: ['references', 'copies'],
     },
+    {
+      id: 'call-stack',
+      title: '函数调用栈',
+      description: '跟踪函数调用、返回值与调用点的恢复。',
+      durationMinutes: 9,
+      prerequisites: ['check'],
+    },
+    {
+      id: 'scope',
+      title: '词法作用域',
+      description: '逐层查找变量，观察同名绑定如何遮蔽外层。',
+      durationMinutes: 10,
+      prerequisites: ['call-stack'],
+    },
   ],
 } as const

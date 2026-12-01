@@ -39,9 +39,17 @@ onMounted(async () => {
     if (!response.ok) return
     const data = coursesPayload.safeParse(await response.json())
     if (data.success && !catalogRequest.signal.aborted) {
-      course.value = data.data.courses.find(
-        ({ slug }) => slug === javascript.slug,
-      )
+      course.value = data.data.courses.find(({ slug, version, modules }) => {
+        if (slug !== javascript.slug || version !== javascript.version)
+          return false
+        const entries = modules.find(
+          ({ slug }) => slug === javascript.module.slug,
+        )?.lessons
+        return (
+          entries?.length === lessons.length &&
+          lessons.every(({ id }, index) => entries[index].slug === id)
+        )
+      })
     }
   } catch {
     // Local course content remains usable while the catalogue is unavailable.

@@ -5,7 +5,7 @@ import { javascript } from '../shared/javascript.ts'
 import {
   experiments,
   labLessons,
-  practiceId,
+  practices,
   quizzes,
 } from '../shared/learning.ts'
 import { teachingBlock, validateCourse } from '../shared/teaching/schema.ts'
@@ -13,6 +13,7 @@ import { javascriptContent } from '../src/teaching/content/javascript'
 import CourseClassroom from '../src/teaching/CourseClassroom.vue'
 import { resolveBlock } from '../src/teaching/registry'
 import { pythonFixture } from './fixtures/teaching-course.ts'
+import { frameLine, presets } from '../shared/simulation.ts'
 
 test('keeps the JavaScript v1 identity and each persisted activity', () => {
   const { slug: id, version } = javascript
@@ -46,8 +47,9 @@ test('keeps the JavaScript v1 identity and each persisted activity', () => {
         seen.push(block.questionId)
       }
       if (block.type === 'practice') {
-        expect(lesson.id).toBe('check')
-        expect(block.practiceId).toBe(practiceId)
+        expect(practices[block.practiceId as keyof typeof practices]).toBe(
+          lesson.id,
+        )
         seen.push(block.practiceId)
       }
       if (block.type === 'experiment') {
@@ -68,7 +70,66 @@ test('keeps the JavaScript v1 identity and each persisted activity', () => {
     'reference-understanding',
     'nested-output',
     'copy-practice',
+    'call-stack-output',
+    'stack-walkthrough',
+    'stack-practice',
+    'scope-output',
+    'scope-lookup',
+    'scope-practice',
   ])
+})
+
+test('uses snapshot lines when calls jump and lexical lookup stays on the same line', async () => {
+  const root = document.createElement('div')
+  const app = createApp(CourseClassroom, { content: javascriptContent })
+  app.mount(root)
+  try {
+    for (const { lesson, preset, lines, output } of [
+      {
+        lesson: 'call-stack',
+        preset: 'call-stack',
+        lines: [7, 5, 2, 5, 7],
+        output: '7',
+      },
+      {
+        lesson: 'scope',
+        preset: 'lexical-scope',
+        lines: [1, 3, 5, 6, 6, 6],
+        output: '12',
+      },
+    ] as const) {
+      const experiment = root.querySelector(`#${lesson} .experiment`)!
+      const next =
+        experiment.querySelector<HTMLButtonElement>('.actions .primary')!
+      const back =
+        experiment.querySelectorAll<HTMLButtonElement>('.actions button')[1]
+      expect(presets[preset].frames.map(frameLine)).toEqual(lines)
+      for (const [index, line] of lines.entries()) {
+        expect(
+          experiment.querySelectorAll('[aria-current="step"]'),
+        ).toHaveLength(1)
+        expect(
+          experiment.querySelector('.active-code-row > span')?.textContent,
+        ).toBe(String(line))
+        expect(experiment.querySelectorAll('.execution-active')).toHaveLength(1)
+        if (index < lines.length - 1) {
+          expect(experiment.querySelector('.console-result')).toBeNull()
+          next.click()
+          await nextTick()
+        }
+      }
+      expect(next.disabled).toBe(true)
+      expect(
+        experiment.querySelector('.console-result code')?.textContent,
+      ).toBe(output)
+      back.click()
+      await nextTick()
+      expect(experiment.querySelector('.console-result')).toBeNull()
+      expect(next.disabled).toBe(false)
+    }
+  } finally {
+    app.unmount()
+  }
 })
 
 test('rejects unknown versions, unknown components, injected answer keys and inconsistent IDs', () => {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { BlockOf, LessonAddress } from '../../shared/teaching/schema'
 import { presets } from '../../shared/simulation'
-import MemoryDiagram from '../components/MemoryDiagram.vue'
+import SimulationDiagram from '../components/SimulationDiagram.vue'
 import LessonCode from './LessonCode.vue'
 import LessonDisclosure from './LessonDisclosure.vue'
 import RichText from './RichText.vue'
@@ -51,7 +51,7 @@ defineProps<{
   </template>
   <template v-else-if="block.type === 'diagram'">
     <h3>{{ block.title }}</h3>
-    <MemoryDiagram
+    <SimulationDiagram
       :frame="presets[block.preset].frames[block.step]"
       :previous="presets[block.preset].frames[block.step - 1]"
     />

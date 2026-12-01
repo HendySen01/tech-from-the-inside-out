@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
-import type { Frame } from '../../shared/simulation'
+import type { MemoryFrame } from '../../shared/simulation'
 
-const props = defineProps<{ frame?: Frame; previous?: Frame }>()
+const props = defineProps<{ frame?: MemoryFrame; previous?: MemoryFrame }>()
 const arrowId = useId()
 const slots = { A: 34, B: 102, C: 34, D: 102 }
 const bindings = computed(() =>
@@ -39,7 +39,7 @@ const links = computed(() => {
   return [...bindingLinks, ...propertyLinks]
 })
 
-function changed(object: Frame['objects'][number]) {
+function changed(object: MemoryFrame['objects'][number]) {
   const previous = props.previous?.objects.find(({ id }) => id === object.id)
   return previous !== undefined && previous.count !== object.count
 }

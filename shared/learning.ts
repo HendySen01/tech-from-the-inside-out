@@ -28,6 +28,24 @@ export const quizzes = {
       { id: 'one-one', label: '1 1' },
     ],
   },
+  'call-stack-output': {
+    lesson: 'call-stack',
+    title: '先预测输出',
+    options: [
+      { id: 'six', label: '6' },
+      { id: 'seven', label: '7' },
+      { id: 'eight', label: '8' },
+    ],
+  },
+  'scope-output': {
+    lesson: 'scope',
+    title: '先预测输出',
+    options: [
+      { id: 'eight', label: '8' },
+      { id: 'twelve', label: '12' },
+      { id: 'reference-error', label: '抛出 ReferenceError' },
+    ],
+  },
 } as const
 
 export type QuizId = keyof typeof quizzes
@@ -43,12 +61,16 @@ export const labLessons: Record<PresetId, LessonId> = {
   rebind: 'references',
   nested: 'copies',
   'nested-copy': 'copies',
+  'call-stack': 'call-stack',
+  'lexical-scope': 'scope',
 }
 
 export const experiments = {
   'primitive-values': ['primitive'],
   'reference-operations': ['alias', 'copy', 'rebind'],
   'nested-copying': ['nested', 'nested-copy'],
+  'stack-walkthrough': ['call-stack'],
+  'scope-lookup': ['lexical-scope'],
   lab: presetIds,
 } satisfies Record<string, readonly PresetId[]>
 
@@ -56,6 +78,13 @@ export type ExperimentId = keyof typeof experiments
 const experimentIds = Object.keys(experiments) as ExperimentId[]
 export const learningTextLimit = 12_000
 export const practiceId = 'copy-practice'
+export const practices = {
+  [practiceId]: 'check',
+  'stack-practice': 'call-stack',
+  'scope-practice': 'scope',
+} as const satisfies Record<string, LessonId>
+type PracticeId = keyof typeof practices
+export const practiceIds = Object.keys(practices) as PracticeId[]
 const text = z.string().check(
   z.maxLength(learningTextLimit),
   z.refine((value) => {
@@ -94,7 +123,11 @@ const answer = z
         choice === null || isQuizChoice(question, choice),
     ),
   )
-const practice = z.strictObject({ kind: z.literal('practice'), text })
+const practice = z.strictObject({
+  kind: z.literal('practice'),
+  practice: z.optional(z.enum(practiceIds)),
+  text,
+})
 const draft = z.strictObject({
   kind: z.literal('draft'),
   preset,
@@ -147,7 +180,12 @@ export const learningWrite = z.discriminatedUnion('action', [
   }),
   z.extend(courseQuery, {
     action: z.literal('import'),
-    changes: z.array(importableChange).check(z.minLength(1), z.maxLength(7)),
+    changes: z
+      .array(importableChange)
+      .check(
+        z.minLength(1),
+        z.maxLength(lessonIds.length + quizIds.length + practiceIds.length),
+      ),
   }),
 ])
 
@@ -160,7 +198,7 @@ export function learningKey(change: LearningChange) {
     case 'answer':
       return `answer:${change.question}`
     case 'practice':
-      return `practice:${practiceId}`
+      return `practice:${change.practice ?? practiceId}`
     case 'draft':
       return `draft:${change.preset}`
     case 'experiment':

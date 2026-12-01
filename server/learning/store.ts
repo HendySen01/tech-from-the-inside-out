@@ -5,6 +5,8 @@ import {
   learningCourse,
   learningKey,
   lessonIds,
+  practiceId,
+  practices,
   quizIds,
   quizzes,
   type CourseQuery,
@@ -89,7 +91,7 @@ function lessonFor(change: LearningChange): LessonId {
     case 'answer':
       return quizzes[change.question].lesson
     case 'practice':
-      return 'check'
+      return practices[change.practice ?? practiceId]
     case 'draft':
     case 'experiment':
       return labLessons[change.preset]

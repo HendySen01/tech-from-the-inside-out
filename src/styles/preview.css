@@ -734,7 +734,7 @@ h3 {
 }
 .path-graph {
   position: relative;
-  height: 280px;
+  height: 420px;
   margin-top: 20px;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-panel);
@@ -794,20 +794,26 @@ h3 {
   color: var(--color-teal);
 }
 .graph-values,
-.graph-check {
+.graph-check,
+.graph-call-stack {
   left: 24%;
 }
 .graph-references,
-.graph-copies {
+.graph-copies,
+.graph-scope {
   left: 76%;
 }
 .graph-values,
 .graph-references {
-  top: 25%;
+  top: 16.6667%;
 }
 .graph-copies,
 .graph-check {
-  top: 75%;
+  top: 50%;
+}
+.graph-call-stack,
+.graph-scope {
+  top: 83.3333%;
 }
 .path-legend {
   margin-top: 12px;
@@ -1135,6 +1141,50 @@ progress::-moz-progress-bar {
   background-color: #12131c;
   background-image: radial-gradient(#43405b 1px, transparent 1px);
   background-size: 15px 15px;
+}
+.execution-diagram {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--color-line);
+  border-radius: 7px;
+  background: var(--color-code);
+}
+.execution-heading {
+  margin: 0 0 8px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+.execution-list {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.execution-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 6px 8px;
+  border: 1px solid var(--color-line);
+  border-radius: 5px;
+  background: #212130;
+  font-size: 13px;
+}
+.execution-list li.execution-active {
+  border-color: var(--color-accent);
+  background: #302747;
+}
+.execution-list small {
+  color: var(--color-text-muted);
+}
+.execution-bindings {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--color-teal);
 }
 .memory-headings,
 .memory-canvas {

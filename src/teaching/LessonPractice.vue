@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { learningTextLimit, practiceId } from '../../shared/learning'
+import {
+  learningTextLimit,
+  practiceId,
+  practiceIds,
+  practices,
+} from '../../shared/learning'
 import type { BlockOf, LessonAddress } from '../../shared/teaching/schema'
 import { useLearningScope } from '../preview/learning-scope'
 import { localActivityKey, workspaceLesson } from './activity'
@@ -14,8 +19,11 @@ const props = defineProps<{
 }>()
 const { storageKey, sync } = useLearningScope()
 const lesson = workspaceLesson(props.address)
-const legacy = lesson === 'check' && props.block.practiceId === practiceId
-const account = legacy && sync ? sync : undefined
+const activity = practiceIds.find(
+  (id) => id === props.block.practiceId && practices[id] === lesson,
+)
+const legacy = activity === practiceId
+const account = activity ? sync : undefined
 const field = legacy
   ? 'practice-answer'
   : `${props.address.lessonId}-${props.block.id}-answer`
@@ -37,14 +45,18 @@ if (!account) {
 }
 const practice = computed(() => {
   if (!account) return guestPractice.value
-  const state = account.current(`practice:${practiceId}`)
+  const state = account.current(`practice:${activity}`)
   return state?.kind === 'practice' ? state.text : ''
 })
 
 function update(event: Event) {
   const text = (event.target as HTMLTextAreaElement).value
   if (account) {
-    account.set({ kind: 'practice', text })
+    account.set(
+      legacy
+        ? { kind: 'practice', text }
+        : { kind: 'practice', practice: activity, text },
+    )
     if (account.ready.value && lesson)
       account.set({ kind: 'position', target: { page: 'classroom', lesson } })
     return

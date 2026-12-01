@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { quizzes, type LearningChange } from '../../shared/learning'
+import {
+  practiceId,
+  practices,
+  quizzes,
+  type LearningChange,
+} from '../../shared/learning'
 import { presets } from '../../shared/simulation'
 import { lessons } from '../preview/lessons'
 import type { LearningSync } from './sync'
@@ -37,10 +42,18 @@ function describe(change: LearningChange | undefined) {
   switch (change.kind) {
     case 'draft':
       return `${presets[change.preset].title}的代码草稿`
-    case 'practice':
-      return '独立实践答案'
-    case 'answer':
-      return quizzes[change.question].title
+    case 'practice': {
+      const practice = change.practice ?? practiceId
+      const lesson = lessons.find(({ id }) => id === practices[practice])
+      return practice === practiceId
+        ? '独立实践答案'
+        : `${lesson?.title}的实践草稿`
+    }
+    case 'answer': {
+      const question = quizzes[change.question]
+      const lesson = lessons.find(({ id }) => id === question.lesson)
+      return `${lesson?.title} · ${question.title}`
+    }
     case 'completion':
       return lessons.find(({ id }) => id === change.lesson)?.title
     case 'experiment':

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import MemoryDiagram from './MemoryDiagram.vue'
+import SimulationDiagram from './SimulationDiagram.vue'
 import UiIcon from './UiIcon.vue'
-import { presets, type PresetId } from '../../shared/simulation'
+import { frameLine, presets, type PresetId } from '../../shared/simulation'
 import { experiments, labLessons } from '../../shared/learning'
 import type { BlockOf, LessonAddress } from '../../shared/teaching/schema'
 import { useLearningScope } from '../preview/learning-scope'
@@ -22,7 +22,9 @@ const selected = ref<PresetId>(props.block.modes[0])
 const step = ref(0)
 const preset = computed(() => presets[selected.value])
 const frame = computed(() => preset.value.frames[step.value])
-const nextLine = computed(() => preset.value.lines[step.value + 1])
+const line = computed(() => frameLine(frame.value, step.value))
+const finished = computed(() => step.value === preset.value.frames.length - 1)
+const executionTrace = computed(() => 'state' in frame.value)
 const lastRun = computed(() =>
   lesson && experiment && labLessons[selected.value] === lesson
     ? sync?.records.value[`experiment:${experiment}:${selected.value}`]?.output
@@ -30,9 +32,10 @@ const lastRun = computed(() =>
 )
 
 function advance() {
+  if (finished.value) return
   step.value += 1
   if (
-    !nextLine.value &&
+    finished.value &&
     sync &&
     lesson &&
     experiment &&
@@ -93,13 +96,14 @@ function select(id: PresetId) {
         <pre
           tabindex="0"
           aria-label="实验示例代码"
-        ><code><span v-for="(line, index) in preset.lines" :key="index" class="code-row" :class="{ 'active-code-row': index === step }" :aria-current="index === step ? 'step' : undefined"><span aria-hidden="true">{{ index + 1 }}</span>{{ line }}</span></code></pre>
+        ><code><span v-for="(source, index) in preset.lines" :key="index" class="code-row" :class="{ 'active-code-row': index + 1 === line }" :aria-current="index + 1 === line ? 'step' : undefined"><span aria-hidden="true">{{ index + 1 }}</span>{{ source }}</span></code></pre>
       </figure>
-      <MemoryDiagram :frame="frame" :previous="preset.frames[step - 1]" />
+      <SimulationDiagram :frame="frame" :previous="preset.frames[step - 1]" />
     </div>
     <div class="experiment-state" role="status">
       <p class="experiment-note">
-        第 {{ step + 1 }} / {{ preset.frames.length }} 行 · {{ frame?.note }}
+        第 {{ step + 1 }} / {{ preset.frames.length }} 步 · 第 {{ line }} 行 ·
+        {{ frame.note }}
       </p>
       <p v-if="frame?.output" class="console-result">
         输出 <code>{{ frame.output }}</code>
@@ -112,10 +116,19 @@ function select(id: PresetId) {
       <button
         class="button primary"
         type="button"
-        :disabled="!nextLine"
+        :disabled="finished"
         @click="advance"
       >
-        <UiIcon name="step" />执行下一行
+        <UiIcon name="step" />{{ executionTrace ? '执行下一步' : '执行下一行' }}
+      </button>
+      <button
+        v-if="executionTrace"
+        class="button"
+        type="button"
+        :disabled="step === 0"
+        @click="step -= 1"
+      >
+        回看上一步
       </button>
       <button
         class="button"

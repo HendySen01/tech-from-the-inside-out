@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { Client } from '@neondatabase/serverless'
-import { sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/neon-serverless'
 import { migrate } from 'drizzle-orm/neon-serverless/migrator'
 import { readMigrationFiles } from 'drizzle-orm/migrator'
@@ -83,7 +83,7 @@ async function run() {
     }
 
     const inserted = await db.transaction(async (tx) => {
-      const [course] = await tx
+      await tx
         .insert(courses)
         .values({
           slug: javascript.slug,
@@ -91,41 +91,90 @@ async function run() {
           description: javascript.description,
         })
         .onConflictDoNothing({ target: courses.slug })
-        .returning({ id: courses.id })
-      if (!course) return false
+      const [course] = await tx
+        .select({ id: courses.id })
+        .from(courses)
+        .where(eq(courses.slug, javascript.slug))
 
-      const [version] = await tx
+      await tx
         .insert(courseVersions)
         .values({
           courseId: course.id,
           version: javascript.version,
           publishedAt: new Date(),
         })
-        .returning({ id: courseVersions.id })
-      const [module] = await tx
+        .onConflictDoNothing({
+          target: [courseVersions.courseId, courseVersions.version],
+        })
+      const [version] = await tx
+        .select({
+          id: courseVersions.id,
+          publishedAt: courseVersions.publishedAt,
+        })
+        .from(courseVersions)
+        .where(
+          and(
+            eq(courseVersions.courseId, course.id),
+            eq(courseVersions.version, javascript.version),
+          ),
+        )
+      if (!version.publishedAt)
+        throw new Error('The target course version is unpublished.')
+
+      await tx
         .insert(courseModules)
         .values({
           ...javascript.module,
           courseVersionId: version.id,
           position: 0,
         })
-        .returning({ id: courseModules.id })
-      await tx.insert(courseLessons).values(
-        javascript.lessons.map((lesson, position) => ({
-          moduleId: module.id,
-          slug: lesson.id,
-          title: lesson.title,
-          description: lesson.description,
-          position,
-          durationMinutes: lesson.durationMinutes,
-        })),
+        .onConflictDoNothing({
+          target: [courseModules.courseVersionId, courseModules.slug],
+        })
+      const [module] = await tx
+        .select({ id: courseModules.id })
+        .from(courseModules)
+        .where(
+          and(
+            eq(courseModules.courseVersionId, version.id),
+            eq(courseModules.slug, javascript.module.slug),
+          ),
+        )
+      const added = await tx
+        .insert(courseLessons)
+        .values(
+          javascript.lessons.map((lesson, position) => ({
+            moduleId: module.id,
+            slug: lesson.id,
+            title: lesson.title,
+            description: lesson.description,
+            position,
+            durationMinutes: lesson.durationMinutes,
+          })),
+        )
+        .onConflictDoNothing({
+          target: [courseLessons.moduleId, courseLessons.slug],
+        })
+        .returning({ slug: courseLessons.slug })
+      const ordered = await tx
+        .select({ slug: courseLessons.slug, position: courseLessons.position })
+        .from(courseLessons)
+        .where(eq(courseLessons.moduleId, module.id))
+      if (
+        ordered.length !== javascript.lessons.length ||
+        !ordered.every(
+          ({ slug, position }) => javascript.lessons[position]?.id === slug,
+        )
       )
-      return true
+        throw new Error(
+          'The target lesson order differs from the published curriculum.',
+        )
+      return added.length
     })
     console.log(
       inserted
-        ? 'Seeded JavaScript v1 with four lessons.'
-        : 'JavaScript already exists. No data changed.',
+        ? `Added ${inserted} JavaScript v${javascript.version} lessons.`
+        : `JavaScript v${javascript.version} already has ${javascript.lessons.length} lessons. No data changed.`,
     )
   } finally {
     if (connected) await client.end()
