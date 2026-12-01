@@ -10,7 +10,12 @@ import ClassroomPage from './ClassroomPage.vue'
 import OverviewPage from './OverviewPage.vue'
 import PathsPage from './PathsPage.vue'
 import PlaygroundPage from './PlaygroundPage.vue'
-import { lessons, readProgress, saveProgress, type LessonId } from './lessons'
+import {
+  formalLessons,
+  readProgress,
+  saveProgress,
+  type LessonId,
+} from './lessons'
 
 const props = defineProps<{
   user?: WorkspaceUser
@@ -45,8 +50,13 @@ const completed = computed(() =>
 )
 const legacy = sync ? readLegacyLearning(storageKey) : []
 const storageWarning = ref(false)
+const formalCompleted = computed(
+  () => formalLessons.filter(({ id }) => completed.value.includes(id)).length,
+)
 const nextLesson = computed(
-  () => lessons.find(({ id }) => !completed.value.includes(id)) ?? lessons[0],
+  () =>
+    formalLessons.find(({ id }) => !completed.value.includes(id)) ??
+    formalLessons[0],
 )
 const lastPosition = computed(() => {
   const change = sync?.current('position')
@@ -142,12 +152,13 @@ onMounted(async () => {
           <UiIcon name="chevron" />
         </a>
         <progress
-          :value="completed.length"
-          :max="lessons.length"
+          :value="formalCompleted"
+          :max="formalLessons.length"
           aria-label="当前课程进度"
         />
         <small
-          >{{ completed.length }} / {{ lessons.length }} 个节点已完成</small
+          >{{ formalCompleted }} /
+          {{ formalLessons.length }} 节正式课已完成</small
         >
       </section>
       <div class="sidebar-footer">

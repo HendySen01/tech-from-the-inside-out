@@ -1,5 +1,15 @@
 import { createHash } from 'node:crypto'
-import { and, asc, desc, eq, isNotNull, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  lte,
+  or,
+  sql,
+} from 'drizzle-orm'
 import {
   labLessons,
   learningCourse,
@@ -17,7 +27,7 @@ import {
   type LessonId,
   type QuizAttempt,
 } from '../../shared/learning.ts'
-import { javascript } from '../../shared/javascript.ts'
+import { formalLessons, javascript } from '../../shared/javascript.ts'
 import { presets } from '../../shared/simulation.ts'
 import {
   learningAttempts,
@@ -141,35 +151,47 @@ export async function readLearning(
             ),
           )
       ).map(toRecord)
-      const history: LearningSnapshot['history'] = {}
-      for (const question of quizIds) {
-        const match = and(
-          eq(learningAttempts.userId, userId),
-          eq(learningAttempts.courseVersionId, courseVersionId),
-          eq(learningAttempts.question, question),
+      const ranked = tx
+        .select({
+          ...attemptFields,
+          question: learningAttempts.question,
+          recentRank:
+            sql<number>`row_number() over (partition by ${learningAttempts.question} order by ${learningAttempts.number} desc)`.as(
+              'recent_rank',
+            ),
+          firstRank:
+            sql<number>`row_number() over (partition by ${learningAttempts.question} order by ${learningAttempts.number})`.as(
+              'first_rank',
+            ),
+        })
+        .from(learningAttempts)
+        .where(
+          and(
+            eq(learningAttempts.userId, userId),
+            eq(learningAttempts.courseVersionId, courseVersionId),
+            inArray(learningAttempts.question, quizIds),
+          ),
         )
-        const recent = (
-          await tx
-            .select(attemptFields)
-            .from(learningAttempts)
-            .where(match)
-            .orderBy(desc(learningAttempts.number))
-            .limit(20)
-        ).map(toAttempt)
-        if (!recent.length) continue
-        const oldest = recent.at(-1)
-        const first =
-          oldest?.number === 1
-            ? oldest
-            : (
-                await tx
-                  .select(attemptFields)
-                  .from(learningAttempts)
-                  .where(match)
-                  .orderBy(asc(learningAttempts.number))
-                  .limit(1)
-              ).map(toAttempt)[0]
-        history[question] = { first, recent }
+        .as('ranked_attempts')
+      const attempts = await tx
+        .select({
+          question: ranked.question,
+          number: ranked.number,
+          choice: ranked.choice,
+          score: ranked.score,
+          submittedAt: ranked.submittedAt,
+          recent: sql<boolean>`${ranked.recentRank} <= 20`,
+          first: sql<boolean>`${ranked.firstRank} = 1`,
+        })
+        .from(ranked)
+        .where(or(lte(ranked.recentRank, 20), eq(ranked.firstRank, 1)))
+        .orderBy(asc(ranked.question), desc(ranked.number))
+      const history: LearningSnapshot['history'] = {}
+      for (const { question, recent, first, ...fields } of attempts) {
+        const entry = (history[question] ??= { recent: [] })
+        const attempt = toAttempt(fields)
+        if (recent) entry.recent.push(attempt)
+        if (first) entry.first = attempt
       }
       const done = new Set(
         records.flatMap(({ change }) =>
@@ -179,7 +201,7 @@ export async function readLearning(
       return {
         records,
         history,
-        courseComplete: lessonIds.every((id) => done.has(id)),
+        courseComplete: formalLessons.every(({ id }) => done.has(id)),
       }
     },
     { isolationLevel: 'repeatable read', accessMode: 'read only' },

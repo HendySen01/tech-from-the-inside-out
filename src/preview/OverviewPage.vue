@@ -4,11 +4,23 @@ import UiIcon from '../components/UiIcon.vue'
 import { coursesPayload, type CourseSummary } from '../../shared/courses'
 import { javascript } from '../../shared/javascript'
 import { useLearningScope } from './learning-scope'
-import { lessons, type LessonId } from './lessons'
+import { formalLessons, lessons, type LessonId } from './lessons'
+import { javascriptOutline } from '../../shared/javascript-outline'
 import { presets } from '../../shared/simulation'
 
-defineProps<{ completed: LessonId[]; courseLink: string; resuming: boolean }>()
+const props = defineProps<{
+  completed: LessonId[]
+  courseLink: string
+  resuming: boolean
+}>()
 const { pageUrl } = useLearningScope()
+const moduleComplete = computed(() =>
+  formalLessons.every(({ id }) => props.completed.includes(id)),
+)
+const totalLessons = javascriptOutline.reduce(
+  (count, module) => count + module.lessons.length,
+  0,
+)
 
 const course = shallowRef<CourseSummary>()
 const courseModule = computed(() =>
@@ -119,7 +131,7 @@ const upcoming = [
           <span
             ><strong>{{ course?.title ?? javascript.title }}</strong
             ><small>{{
-              completed.length === lessons.length ? '课程已完成' : '进入课程'
+              moduleComplete ? 'Module 1 已完成' : '进入课程'
             }}</small></span
           >
           <UiIcon name="arrow" />
@@ -150,7 +162,7 @@ const upcoming = [
               {{ courseModule?.title ?? javascript.module.title }}
             </h3>
             <p>
-              {{ catalogLessons.length }} 个知识节点 ·
+              {{ formalLessons.length }} 节正式课 / {{ totalLessons }} 节规划 ·
               {{ Object.keys(presets).length }} 个实验室预设
             </p>
           </div>
@@ -170,13 +182,16 @@ const upcoming = [
               >
                 <UiIcon v-if="completed.includes(lesson.id)" name="check" />
               </span>
-              {{ lesson.title
+              {{ lesson.title }}{{ lesson.stage === 'preview' ? '（预习）' : ''
               }}<span class="row-tail">{{
                 completed.includes(lesson.id) ? '已完成' : lesson.duration
               }}</span>
             </a>
           </li>
         </ul>
+        <a :href="pageUrl('paths#javascript-outline')" class="text-link"
+          >查看八模块总纲与待开放课节</a
+        >
       </article>
       <article class="panel overview-lab">
         <div class="course-card-top">

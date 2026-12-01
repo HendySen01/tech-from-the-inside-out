@@ -2,10 +2,11 @@
 import { useLearningScope } from './learning-scope'
 import { computed, ref } from 'vue'
 import UiIcon from '../components/UiIcon.vue'
-import { lessonEdges, lessons, type LessonId } from './lessons'
+import { javascriptOutline } from '../../shared/javascript-outline'
+import { formalLessons, lessonEdges, lessons, type LessonId } from './lessons'
 
-defineProps<{ completed: LessonId[] }>()
-const selected = ref<LessonId>('references')
+const props = defineProps<{ completed: LessonId[] }>()
+const selected = ref<LessonId>(formalLessons[0].id)
 const listMode = ref(false)
 const node = computed(
   () => lessons.find(({ id }) => id === selected.value) ?? lessons[0],
@@ -21,31 +22,57 @@ const subsequent = computed(() =>
   ),
 )
 
-// Coordinates match the button slots on the graph canvas.
-const edgePaths: Record<string, string> = {
-  'values-references': 'M 190 70 H 306',
-  'references-copies': 'M 380 104 V 175',
-  'references-check': 'M 357 104 C 340 158 160 122 143 175',
-  'copies-check': 'M 310 210 H 194',
-  'check-call-stack': 'M 120 244 V 315',
-  'call-stack-scope': 'M 190 350 H 306',
-}
+const formalCompleted = computed(
+  () => formalLessons.filter(({ id }) => props.completed.includes(id)).length,
+)
+const graphHeight = Math.ceil(formalLessons.length / 2) * 110
+const nodes = formalLessons.map((lesson, index) => {
+  const row = Math.floor(index / 2)
+  const left = index % 2 === row % 2
+  return { lesson, x: left ? 120 : 380, y: 55 + row * 110 }
+})
+const connections = lessonEdges.flatMap(({ from, to }) => {
+  const start = nodes.find(({ lesson }) => lesson.id === from)
+  const end = nodes.find(({ lesson }) => lesson.id === to)
+  if (!start || !end) return []
+  const direction = Math.sign(end.x - start.x)
+  const path =
+    start.y === end.y
+      ? `M ${start.x + direction * 70} ${start.y} H ${end.x - direction * 76}`
+      : `M ${start.x} ${start.y + 34} V ${end.y - 39}`
+  return [{ from, to, path }]
+})
 const { pageUrl } = useLearningScope()
+const outline = javascriptOutline.map(({ title, lessons: entries }, index) => ({
+  title,
+  open: index === 0,
+  entries: entries.map((entry) => ({
+    title: entry.title,
+    lesson:
+      'lessonId' in entry
+        ? lessons.find(({ id }) => id === entry.lessonId)
+        : undefined,
+  })),
+}))
 </script>
 
 <template>
   <header class="page-intro">
     <p class="eyebrow"><UiIcon name="paths" /> JAVASCRIPT CURRICULUM</p>
     <h1 id="project-title">学习路线</h1>
-    <p>从值与绑定出发，沿节点掌握对象引用、调用栈和词法作用域。</p>
+    <p>
+      先完成 Values &amp; Objects 的八节正课，再预习词法作用域与函数调用栈。
+    </p>
   </header>
   <div class="path-grid">
     <section class="panel path-board" aria-labelledby="path-heading">
       <div class="section-bar">
         <span class="js-mark">JS</span>
         <div>
-          <h2 id="path-heading">JavaScript · 基础机制</h2>
-          <p>{{ completed.length }} / {{ lessons.length }} 个节点已完成</p>
+          <h2 id="path-heading">Module 1 · 值与对象</h2>
+          <p>
+            {{ formalCompleted }} / {{ formalLessons.length }} 节正式课已完成
+          </p>
         </div>
         <div
           class="segmented path-view-switch"
@@ -68,10 +95,15 @@ const { pageUrl } = useLearningScope()
           </button>
         </div>
       </div>
-      <div v-if="!listMode" class="path-graph" aria-label="知识路线图">
+      <div
+        v-if="!listMode"
+        class="path-graph"
+        aria-label="知识路线图"
+        :style="{ height: graphHeight + 'px' }"
+      >
         <svg
           class="path-edges"
-          viewBox="0 0 500 420"
+          :viewBox="`0 0 500 ${graphHeight}`"
           preserveAspectRatio="none"
           aria-hidden="true"
         >
@@ -94,20 +126,21 @@ const { pageUrl } = useLearningScope()
             </marker>
           </defs>
           <path
-            v-for="{ from, to } in lessonEdges"
+            v-for="{ from, to, path } in connections"
             :key="`${from}-${to}`"
-            :d="edgePaths[`${from}-${to}`]"
+            :d="path"
             :class="{ 'related-edge': from === selected || to === selected }"
             marker-end="url(#path-arrow)"
             vector-effect="non-scaling-stroke"
           />
         </svg>
         <button
-          v-for="lesson in lessons"
+          v-for="{ lesson, x, y } in nodes"
           :key="lesson.id"
           type="button"
           class="graph-node"
           :class="`graph-${lesson.id}`"
+          :style="{ left: x / 5 + '%', top: y + 'px' }"
           :aria-pressed="selected === lesson.id"
           @click="selected = lesson.id"
         >
@@ -122,7 +155,7 @@ const { pageUrl } = useLearningScope()
         箭头从先修节点指向后续节点。选择节点查看具体关系。
       </p>
       <ol class="path-nodes" :class="{ 'path-list-fallback': !listMode }">
-        <li v-for="(lesson, index) in lessons" :key="lesson.id">
+        <li v-for="(lesson, index) in formalLessons" :key="lesson.id">
           <button
             type="button"
             class="path-node"
@@ -161,7 +194,10 @@ const { pageUrl } = useLearningScope()
           </div>
           <div>
             <dt>学习状态</dt>
-            <dd>{{ completed.includes(node.id) ? '已完成' : '待学习' }}</dd>
+            <dd>
+              {{ node.stage === 'preview' ? '预习 · ' : ''
+              }}{{ completed.includes(node.id) ? '已完成' : '待学习' }}
+            </dd>
           </div>
           <div>
             <dt>先修节点</dt>
@@ -199,4 +235,34 @@ const { pageUrl } = useLearningScope()
       /></a>
     </section>
   </div>
+  <section
+    id="javascript-outline"
+    class="panel path-board curriculum-outline"
+    tabindex="-1"
+    aria-labelledby="outline-title"
+  >
+    <h2 id="outline-title">JavaScript 八模块总纲</h2>
+    <p>Module 1 正式开放。后续 48 节正课待开放，两节已有预习可进入。</p>
+    <details v-for="module in outline" :key="module.title" :open="module.open">
+      <summary>{{ module.title }}</summary>
+      <ol>
+        <li v-for="{ title, lesson } in module.entries" :key="title">
+          <a
+            v-if="lesson"
+            class="text-link"
+            :href="pageUrl(`classroom#${lesson.id}`)"
+            >{{ title }}</a
+          >
+          <span v-else>{{ title }}</span>
+          <small>{{
+            lesson?.stage === 'preview'
+              ? '预习已开放 · 正课待开放'
+              : lesson
+                ? '已开放'
+                : '待开放'
+          }}</small>
+        </li>
+      </ol>
+    </details>
+  </section>
 </template>

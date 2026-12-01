@@ -16,7 +16,7 @@ import {
   courseModules,
   courseLessons,
 } from '../server/db/schema.ts'
-import { javascript } from '../shared/javascript.ts'
+import { javascript, javascriptStorageOrder } from '../shared/javascript.ts'
 
 const migrationsFolder = fileURLToPath(new URL('../drizzle/', import.meta.url))
 const migrationConfig = { migrationsFolder }
@@ -143,14 +143,17 @@ async function run() {
       const added = await tx
         .insert(courseLessons)
         .values(
-          javascript.lessons.map((lesson, position) => ({
-            moduleId: module.id,
-            slug: lesson.id,
-            title: lesson.title,
-            description: lesson.description,
-            position,
-            durationMinutes: lesson.durationMinutes,
-          })),
+          javascriptStorageOrder.map((id, position) => {
+            const lesson = javascript.lessons.find((item) => item.id === id)!
+            return {
+              moduleId: module.id,
+              slug: lesson.id,
+              title: lesson.title,
+              description: lesson.description,
+              position,
+              durationMinutes: lesson.durationMinutes,
+            }
+          }),
         )
         .onConflictDoNothing({
           target: [courseLessons.moduleId, courseLessons.slug],
@@ -161,9 +164,9 @@ async function run() {
         .from(courseLessons)
         .where(eq(courseLessons.moduleId, module.id))
       if (
-        ordered.length !== javascript.lessons.length ||
+        ordered.length !== javascriptStorageOrder.length ||
         !ordered.every(
-          ({ slug, position }) => javascript.lessons[position]?.id === slug,
+          ({ slug, position }) => javascriptStorageOrder[position] === slug,
         )
       )
         throw new Error(

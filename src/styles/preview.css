@@ -793,32 +793,29 @@ h3 {
 .graph-node small:has(.icon) {
   color: var(--color-teal);
 }
-.graph-values,
-.graph-check,
-.graph-call-stack {
-  left: 24%;
-}
-.graph-references,
-.graph-copies,
-.graph-scope {
-  left: 76%;
-}
-.graph-values,
-.graph-references {
-  top: 16.6667%;
-}
-.graph-copies,
-.graph-check {
-  top: 50%;
-}
-.graph-call-stack,
-.graph-scope {
-  top: 83.3333%;
-}
 .path-legend {
   margin-top: 12px;
   color: var(--color-text-muted);
   font-size: 13px;
+}
+.curriculum-outline {
+  margin-top: 24px;
+}
+.curriculum-outline details {
+  padding-block: 10px;
+  border-bottom: 1px solid var(--color-line);
+}
+.curriculum-outline summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.curriculum-outline li small {
+  display: inline-block;
+  margin-inline-start: 8px;
+  color: var(--color-text-muted);
+}
+.classroom-toc nav small {
+  color: var(--color-text-muted);
 }
 .path-nodes.path-list-fallback {
   display: none;
@@ -1153,6 +1150,26 @@ progress::-moz-progress-bar {
   margin: 0 0 8px;
   color: var(--color-text-muted);
   font-size: 12px;
+}
+.execution-values {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.execution-values > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--color-line);
+  border-radius: 5px;
+  background: #212130;
+  font-size: 13px;
+}
+.execution-values dd {
+  margin: 0;
+  color: var(--color-teal);
 }
 .execution-list {
   display: grid;

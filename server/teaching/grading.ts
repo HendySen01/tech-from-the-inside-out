@@ -16,6 +16,22 @@ const javascriptV1Answers = keys.parse({
   'nested-output': 'two-two',
   'call-stack-output': 'seven',
   'scope-output': 'twelve',
+  'types-predict': 'string-object-true',
+  'types-transfer': 'array-check',
+  'binding-predict': 'one-two',
+  'binding-transfer': 'initialize-once',
+  'primitive-predict': 'draft-saved-archived',
+  'primitive-transfer': 'new-string',
+  'conversion-predict': 'joined',
+  'conversion-transfer': 'reject-empty',
+  'identity-predict': 'two-two',
+  'identity-transfer': 'different',
+  'spread-predict': 'shared',
+  'spread-transfer': 'own-enumerable',
+  'deep-predict': 'one-two-true',
+  'deep-transfer': 'copy-path',
+  'cart-predict': 'two-two',
+  'cart-transfer': 'validate-and-copy',
 })
 
 export function scoreQuiz(question: QuizId, choice: string) {

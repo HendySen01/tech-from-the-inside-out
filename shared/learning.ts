@@ -1,5 +1,6 @@
 import { z } from 'zod/mini'
 import { javascript } from './javascript.ts'
+import { moduleOneQuizzes } from './module-one-quizzes.ts'
 import { presetIds, type PresetId } from './simulation.ts'
 
 export const learningCourse = {
@@ -10,6 +11,7 @@ export const lessonIds = javascript.lessons.map(({ id }) => id)
 export type LessonId = (typeof lessonIds)[number]
 
 export const quizzes = {
+  ...moduleOneQuizzes,
   'reference-understanding': {
     lesson: 'check',
     title: '理解题',
@@ -63,6 +65,11 @@ export const labLessons: Record<PresetId, LessonId> = {
   'nested-copy': 'copies',
   'call-stack': 'call-stack',
   'lexical-scope': 'scope',
+  'value-types': 'value-types',
+  'primitive-object': 'primitive-object',
+  conversion: 'conversion',
+  'deep-copy': 'deep-copy',
+  'cart-review': 'check',
 }
 
 export const experiments = {
@@ -71,6 +78,11 @@ export const experiments = {
   'nested-copying': ['nested', 'nested-copy'],
   'stack-walkthrough': ['call-stack'],
   'scope-lookup': ['lexical-scope'],
+  'type-labels': ['value-types'],
+  'value-vs-property': ['primitive-object'],
+  'input-conversion': ['conversion'],
+  'snapshot-path': ['deep-copy'],
+  'cart-draft': ['cart-review'],
   lab: presetIds,
 } satisfies Record<string, readonly PresetId[]>
 
@@ -82,6 +94,14 @@ export const practices = {
   [practiceId]: 'check',
   'stack-practice': 'call-stack',
   'scope-practice': 'scope',
+  'types-practice': 'value-types',
+  'binding-practice': 'values',
+  'primitive-practice': 'primitive-object',
+  'conversion-practice': 'conversion',
+  'identity-practice': 'references',
+  'spread-practice': 'copies',
+  'deep-practice': 'deep-copy',
+  'cart-practice': 'check',
 } as const satisfies Record<string, LessonId>
 type PracticeId = keyof typeof practices
 export const practiceIds = Object.keys(practices) as PracticeId[]

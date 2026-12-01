@@ -14,8 +14,10 @@ const props = withDefaults(
     completed?: string[]
     storageWarning?: boolean
     trackCompletion?: boolean
+    previewLessonIds?: string[]
+    outlineUrl?: string
   }>(),
-  { completed: () => [] },
+  { completed: () => [], previewLessonIds: () => [] },
 )
 const emit = defineEmits<{ toggleComplete: [id: string] }>()
 
@@ -25,8 +27,11 @@ const lessons = computed(() =>
     ? parsed.value.data.modules.flatMap(({ lessons }) => lessons)
     : [],
 )
+const formal = computed(() =>
+  lessons.value.filter(({ id }) => !props.previewLessonIds.includes(id)),
+)
 const count = computed(
-  () => lessons.value.filter(({ id }) => props.completed.includes(id)).length,
+  () => formal.value.filter(({ id }) => props.completed.includes(id)).length,
 )
 </script>
 
@@ -62,11 +67,15 @@ const count = computed(
                   :class="{ complete: completed.includes(lesson.id) }"
                 >
                   <UiIcon v-if="completed.includes(lesson.id)" name="check" />
+                  <template v-else-if="previewLessonIds.includes(lesson.id)"
+                    >–</template
+                  >
                   <template v-else>{{
                     String(index + 1).padStart(2, '0')
                   }}</template>
                 </span>
                 {{ lesson.title }}
+                <small v-if="previewLessonIds.includes(lesson.id)">预习</small>
                 <span v-if="completed.includes(lesson.id)" class="sr-only"
                   >，已完成</span
                 >
@@ -77,14 +86,13 @@ const count = computed(
         <template v-if="trackCompletion">
           <div class="toc-progress" role="status">
             <span>课程进度</span
-            ><strong>{{ count }} / {{ lessons.length }}</strong>
+            ><strong>{{ count }} / {{ formal.length }}</strong>
           </div>
-          <progress
-            :value="count"
-            :max="lessons.length"
-            aria-label="本课进度"
-          />
+          <progress :value="count" :max="formal.length" aria-label="本课进度" />
         </template>
+        <a v-if="outlineUrl" :href="outlineUrl" class="text-link"
+          >查看待开放课节</a
+        >
         <p v-if="storageWarning" role="status" class="muted">
           浏览器无法保存进度。当前页面仍可记录完成状态。
         </p>

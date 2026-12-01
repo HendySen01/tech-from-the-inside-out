@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 import { createApp, nextTick } from 'vue'
 import { expect, test } from 'vitest'
-import { javascript } from '../shared/javascript.ts'
+import {
+  formalLessons,
+  javascript,
+  javascriptStorageOrder,
+} from '../shared/javascript.ts'
 import {
   experiments,
   labLessons,
@@ -63,20 +67,66 @@ test('keeps the JavaScript v1 identity and each persisted activity', () => {
       }
     }
   }
-  expect(seen).toEqual([
-    'primitive-values',
-    'reference-operations',
-    'nested-copying',
-    'reference-understanding',
-    'nested-output',
-    'copy-practice',
-    'call-stack-output',
-    'stack-walkthrough',
-    'stack-practice',
-    'scope-output',
-    'scope-lookup',
-    'scope-practice',
+  expect(seen).toHaveLength(
+    Object.keys(quizzes).length +
+      Object.keys(practices).length +
+      Object.keys(experiments).length -
+      1,
+  )
+  expect(new Set(seen).size).toBe(seen.length)
+  expect(seen).toEqual(
+    expect.arrayContaining([
+      'primitive-values',
+      'reference-operations',
+      'nested-copying',
+      'reference-understanding',
+      'nested-output',
+      'copy-practice',
+      'call-stack-output',
+      'stack-walkthrough',
+      'stack-practice',
+      'scope-output',
+      'scope-lookup',
+      'scope-practice',
+    ]),
+  )
+  expect(javascriptStorageOrder.slice(0, 6)).toEqual([
+    'values',
+    'references',
+    'copies',
+    'check',
+    'call-stack',
+    'scope',
   ])
+  expect([...javascriptStorageOrder].sort()).toEqual(
+    javascript.lessons.map(({ id }) => id).sort(),
+  )
+  expect(formalLessons).toHaveLength(8)
+  for (const [index, lesson] of module.lessons.entries()) {
+    expect(
+      lesson.prerequisites.every(
+        (id) => module.lessons.findIndex((entry) => entry.id === id) < index,
+      ),
+    ).toBe(true)
+    if (!formalLessons.some(({ id }) => id === lesson.id)) continue
+    const phases = [
+      'concept',
+      'prediction',
+      'experiment',
+      'analysis',
+      'quiz',
+      'practice',
+      'summary',
+      'knowledge',
+    ]
+    let last = -1
+    for (const phase of phases) {
+      last = lesson.blocks.findIndex(
+        ({ type }, position) => position > last && type === phase,
+      )
+      expect(last).toBeGreaterThanOrEqual(0)
+    }
+  }
 })
 
 test('uses snapshot lines when calls jump and lexical lookup stays on the same line', async () => {
@@ -132,6 +182,29 @@ test('uses snapshot lines when calls jump and lexical lookup stays on the same l
   }
 })
 
+test('matches JavaScript behavior for conversion, identity and structured cloning', () => {
+  const raw = '02'
+  const count = Number(raw)
+  // The intentionally loose comparison is the behavior this preset teaches.
+  const compare = (left: unknown, right: unknown) => left == right
+  expect(presets.conversion.frames.at(-1)?.output).toBe(
+    [
+      raw + 1,
+      count === 2,
+      (raw as unknown) === count,
+      compare(raw, count),
+    ].join(' '),
+  )
+  const view = { meta: { count: 1 }, theme: { dark: true } }
+  const snapshot = structuredClone(view)
+  const next = { ...view, meta: { ...view.meta, count: 2 } }
+  view.meta.count = 3
+  expect(snapshot.theme).not.toBe(view.theme)
+  expect(presets['deep-copy'].frames.at(-1)?.output).toBe(
+    [snapshot.meta.count, next.meta.count, next.theme === view.theme].join(' '),
+  )
+})
+
 test('rejects unknown versions, unknown components, injected answer keys and inconsistent IDs', () => {
   expect(validateCourse({ ...pythonFixture, schemaVersion: 2 })).toMatchObject({
     ok: false,
@@ -158,7 +231,9 @@ test('rejects unknown versions, unknown components, injected answer keys and inc
     message: expect.stringContaining('内容块 ID 重复'),
   })
 
-  const question = javascriptContent.modules[0].lessons[3].blocks[0]
+  const question = javascriptContent.modules[0].lessons
+    .find(({ id }) => id === 'check')!
+    .blocks.find(({ type }) => type === 'quiz')
   expect(
     teachingBlock.safeParse({ ...question, correct: 'object-a' }).success,
   ).toBe(false)

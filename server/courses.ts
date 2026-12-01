@@ -1,5 +1,6 @@
 import { asc, desc, eq, isNotNull } from 'drizzle-orm'
 import { coursesPayload, type CourseSummary } from '../shared/courses.ts'
+import { javascript } from '../shared/javascript.ts'
 import { databaseProvider, type Database } from './db/runtime.ts'
 import {
   courses,
@@ -64,6 +65,29 @@ async function readCourses(db: Database) {
       course.modules.push(module)
     }
     if (row.lesson) module.lessons.push(row.lesson)
+  }
+  const current = result.find(
+    ({ slug, version }) =>
+      slug === javascript.slug && version === javascript.version,
+  )
+  const publishedModule = current?.modules.find(
+    ({ slug }) => slug === javascript.module.slug,
+  )
+  if (publishedModule) {
+    const publishedIds = new Set(
+      publishedModule.lessons.map(({ slug }) => slug),
+    )
+    publishedModule.title = javascript.module.title
+    publishedModule.description = javascript.module.description
+    publishedModule.lessons = javascript.lessons
+      .filter(({ id }) => publishedIds.has(id))
+      .map(({ id, title, description, durationMinutes, stage }) => ({
+        slug: id,
+        title,
+        description,
+        durationMinutes,
+        stage,
+      }))
   }
   return coursesPayload.parse({ courses: result })
 }

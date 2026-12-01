@@ -22,6 +22,11 @@ test('answers only the submitted choice and leaves grading keys on the server', 
 test.each([
   ['call-stack-output', 'seven', 'six'],
   ['scope-output', 'twelve', 'eight'],
+  ['types-predict', 'string-object-true', 'number-null-true'],
+  ['conversion-predict', 'joined', 'addition'],
+  ['spread-predict', 'shared', 'new-both'],
+  ['deep-transfer', 'copy-path', 'json-roundtrip'],
+  ['cart-transfer', 'validate-and-copy', 'root-only'],
 ])(
   'grades %s against the JavaScript v1 key',
   async (question, right, wrong) => {

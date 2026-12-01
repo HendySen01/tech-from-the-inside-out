@@ -7,7 +7,10 @@ const summary = z.object({
   title: z.string().check(z.minLength(1)),
   description: z.string(),
 })
-const lesson = z.extend(summary, { durationMinutes: positiveInteger })
+const lesson = z.extend(summary, {
+  durationMinutes: positiveInteger,
+  stage: z.optional(z.enum(['formal', 'preview'])),
+})
 const module = z.extend(summary, { lessons: z.array(lesson) })
 const course = z.extend(summary, {
   version: positiveInteger,

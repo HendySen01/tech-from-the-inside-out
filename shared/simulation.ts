@@ -1,4 +1,5 @@
 import { callStack, lexicalScope } from './execution-examples.ts'
+import { valuesAndObjectsPresets } from './values-and-objects-examples.ts'
 
 export const presetIds = [
   'alias',
@@ -9,6 +10,11 @@ export const presetIds = [
   'rebind',
   'call-stack',
   'lexical-scope',
+  'value-types',
+  'primitive-object',
+  'conversion',
+  'deep-copy',
+  'cart-review',
 ] as const
 export type PresetId = (typeof presetIds)[number]
 type Target = 'A' | 'B' | 'C' | 'D'
@@ -24,6 +30,7 @@ export type MemoryFrame = {
 type Bindings = { name: string; value: number }[]
 
 export type ExecutionState =
+  | { kind: 'values'; entries: { name: string; value: string }[] }
   | { kind: 'stack'; frames: { name: string; bindings?: Bindings }[] }
   | {
       kind: 'scope'
@@ -194,6 +201,7 @@ export const presets: Record<PresetId, Preset> = {
   },
   'call-stack': callStack,
   'lexical-scope': lexicalScope,
+  ...valuesAndObjectsPresets,
 }
 
 export function frameLine(frame: Frame, index: number) {

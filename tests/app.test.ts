@@ -68,15 +68,25 @@ test('uses the same prerequisites for route edges, node details, and the classro
     expect(
       root.querySelector('.graph-check')?.getAttribute('aria-pressed'),
     ).toBe('true')
-    expect(root.querySelectorAll('.path-edges > .related-edge')).toHaveLength(3)
+    expect(root.querySelectorAll('.path-edges > .related-edge')).toHaveLength(1)
     expect(
       [...root.querySelectorAll('.node-relations button')].map((button) =>
         button.textContent?.trim(),
       ),
-    ).toEqual(['对象与引用', '浅拷贝与嵌套对象', '函数调用栈'])
+    ).toEqual(['深拷贝与不可变更新'])
     expect(root.querySelector('.path-detail a')?.getAttribute('href')).toBe(
       '/preview/classroom#check',
     )
+    const outline = root.querySelector('#javascript-outline')!
+    expect(outline.querySelectorAll('details')).toHaveLength(8)
+    expect(outline.querySelectorAll('li')).toHaveLength(56)
+    expect(outline.querySelectorAll('li a')).toHaveLength(10)
+    expect(
+      outline.querySelectorAll('li:has(> span):not(:has(a))'),
+    ).toHaveLength(46)
+    expect(
+      outline.querySelector('a[href$="#scope"]')?.parentElement?.textContent,
+    ).toContain('正课待开放')
   } finally {
     app.unmount()
   }
@@ -114,7 +124,11 @@ test('restores the two quiz answers and practice draft independently', async () 
     await vi.waitFor(() =>
       expect(root.querySelectorAll('.quiz-feedback.correct')).toHaveLength(2),
     )
-    root.querySelector<HTMLButtonElement>('.lesson-question button')!.click()
+    root
+      .querySelector<HTMLInputElement>('input[name="reference-understanding"]')!
+      .closest('.lesson-question')!
+      .querySelector('button')!
+      .click()
     await nextTick()
     expect(root.querySelectorAll('.quiz-feedback.correct')).toHaveLength(1)
   } finally {
@@ -157,7 +171,7 @@ test('mounts the learning overview into the HTML app root', async () => {
     root.querySelector('a[aria-current="page"]')?.getAttribute('href'),
   ).toBe('/preview/overview')
   expect(
-    root.querySelector('main a[href="/preview/classroom#values"]'),
+    root.querySelector('main a[href="/preview/classroom#value-types"]'),
   ).not.toBeNull()
 })
 
@@ -210,13 +224,13 @@ test('renders validated catalogue data without changing local lesson progress or
     )
     expect(
       root.querySelector('.overview-lessons a')?.getAttribute('href'),
-    ).toBe('/preview/classroom#values')
-    expect(root.querySelector('.overview-lessons a')?.textContent).toContain(
-      '已完成',
-    )
+    ).toBe('/preview/classroom#value-types')
+    expect(
+      root.querySelector('.overview-lessons a[href$="#values"]')?.textContent,
+    ).toContain('已完成')
     expect(
       root.querySelector('.catalog-entry.available')?.getAttribute('href'),
-    ).toBe('/preview/classroom#references')
+    ).toBe('/preview/classroom#value-types')
     expect(localStorage.getItem('inside-out.preview.lessons.v1')).toBe(
       '["values"]',
     )

@@ -7,6 +7,11 @@ const props = defineProps<{ frame?: Frame; previous?: Frame }>()
 const state = computed(() =>
   props.frame && 'state' in props.frame ? props.frame.state : undefined,
 )
+const headings = {
+  stack: '调用栈 · 栈顶在上',
+  scope: '作用域链 · 从内向外',
+  values: '当前观察值',
+}
 </script>
 
 <template>
@@ -18,10 +23,11 @@ const state = computed(() =>
   <div
     v-else
     class="execution-diagram"
-    :aria-label="state.kind === 'stack' ? '调用栈' : '作用域链'"
+    role="group"
+    :aria-label="headings[state.kind]"
   >
     <p class="execution-heading">
-      {{ state.kind === 'stack' ? '调用栈 · 栈顶在上' : '作用域链 · 从内向外' }}
+      {{ headings[state.kind] }}
     </p>
     <ol v-if="state.kind === 'stack'" class="execution-list">
       <li
@@ -38,7 +44,7 @@ const state = computed(() =>
         </div>
       </li>
     </ol>
-    <ol v-else class="execution-list">
+    <ol v-else-if="state.kind === 'scope'" class="execution-list">
       <li
         v-for="(scope, index) in state.scopes"
         :key="scope.name"
@@ -59,5 +65,15 @@ const state = computed(() =>
         </div>
       </li>
     </ol>
+    <dl v-else class="execution-values">
+      <div v-for="{ name, value } in state.entries" :key="name">
+        <dt>
+          <code>{{ name }}</code>
+        </dt>
+        <dd>
+          <code>{{ value }}</code>
+        </dd>
+      </div>
+    </dl>
   </div>
 </template>

@@ -6,6 +6,10 @@ export const lessons = javascript.lessons.map((lesson) => ({
 }))
 
 export type LessonId = (typeof lessons)[number]['id']
+export const formalLessons = lessons.filter(({ stage }) => stage === 'formal')
+export const previewLessonIds = lessons
+  .filter(({ stage }) => stage === 'preview')
+  .map(({ id }) => id)
 
 export const lessonEdges = lessons.flatMap((lesson) =>
   lesson.prerequisites.map((from) => ({ from, to: lesson.id })),

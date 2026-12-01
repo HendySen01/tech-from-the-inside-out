@@ -13,7 +13,7 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-在浏览器打开终端显示的本地地址，默认是 `http://localhost:5173/`。学习首页、学习路线、交互课堂和代码实验室分别位于 `/preview/overview`、`/preview/paths`、`/preview/classroom`、`/preview/playground`。课程进度和作答保存在当前浏览器。实验室按八个教学预设播放受控模拟，编辑区用于记录 JavaScript 草稿。
+在浏览器打开终端显示的本地地址，默认是 `http://localhost:5173/`。学习首页、学习路线、交互课堂和代码实验室分别位于 `/preview/overview`、`/preview/paths`、`/preview/classroom`、`/preview/playground`。JavaScript Module 1 从 `/preview/classroom#value-types` 开始，共八节正课与两节可选预习。实验室按十三个教学预设播放受控模拟，编辑区用于记录 JavaScript 草稿。完整规划见 [JavaScript 课程总纲](docs/课程/JavaScript-from-the-Inside-Out.md)。
 
 macOS、Linux 或 Windows Command Prompt 可将 `npm.cmd` 写成 `npm`。
 

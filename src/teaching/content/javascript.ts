@@ -1,6 +1,7 @@
 import { javascript } from '../../../shared/javascript'
 import { practiceId, quizzes } from '../../../shared/learning'
 import { presetSource } from '../../../shared/simulation'
+import { formalLesson } from './module-one'
 import type {
   InlineContent,
   TeachingCourse,
@@ -14,9 +15,11 @@ const text = (...parts: (string | InlineContent)[]): InlineContent[] =>
 const code = (value: string) => ({ kind: 'code', text: value }) as const
 const sample = (source: string) => ({ language: 'javascript', source })
 
-const content: Record<
-  (typeof javascript.lessons)[number]['id'],
-  Pick<TeachingLesson, 'objectives' | 'blocks' | 'actions'>
+const content: Partial<
+  Record<
+    (typeof javascript.lessons)[number]['id'],
+    Pick<TeachingLesson, 'objectives' | 'blocks' | 'actions'>
+  >
 > = {
   values: {
     objectives: [
@@ -538,17 +541,21 @@ export const javascriptContent: TeachingCourse = {
       title: javascript.module.title,
       introduction: {
         mark: 'JS',
-        label: 'JAVASCRIPT · 基础机制',
-        heading: '对象为什么会一起变？',
+        label: 'JAVASCRIPT · MODULE 1',
+        heading: 'Values & Objects · 值与对象',
         description:
-          '从一次意外修改出发，用逐步实验观察对象引用、函数调用和变量查找。',
+          '从输入类型到对象身份，用预测、实验和独立实践保护真实应用的旧状态。',
       },
-      lessons: javascript.lessons.map(({ id, title, prerequisites }) => ({
-        id,
-        title,
-        prerequisites: [...prerequisites],
-        ...content[id],
-      })),
+      lessons: javascript.lessons.map(
+        ({ id, title, prerequisites, stage }) => ({
+          id,
+          title,
+          prerequisites: [...prerequisites],
+          ...(stage === 'formal'
+            ? formalLesson(id, content[id])
+            : content[id]!),
+        }),
+      ),
     },
   ],
 }
