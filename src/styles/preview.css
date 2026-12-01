@@ -234,10 +234,6 @@ h3 {
   font: 11px var(--font-code);
   color: var(--color-text-dim);
 }
-.sidebar-footer span:last-child {
-  margin-left: auto;
-}
-
 .topbar {
   position: sticky;
   top: 0;
@@ -263,7 +259,6 @@ h3 {
   color: var(--color-text);
   font-weight: 550;
 }
-.mode-label,
 .simulation-label {
   display: inline-flex;
   align-items: center;

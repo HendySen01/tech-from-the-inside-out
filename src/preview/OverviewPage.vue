@@ -3,10 +3,12 @@ import { computed, onMounted, onUnmounted, shallowRef } from 'vue'
 import UiIcon from '../components/UiIcon.vue'
 import { coursesPayload, type CourseSummary } from '../../shared/courses'
 import { javascript } from '../../shared/javascript'
+import { useLearningScope } from './learning-scope'
 import { lessons, type LessonId } from './lessons'
 import { presets } from './simulation'
 
 defineProps<{ completed: LessonId[]; courseLink: string }>()
+const { pageUrl } = useLearningScope()
 
 const course = shallowRef<CourseSummary>()
 const courseModule = computed(() =>
@@ -73,7 +75,7 @@ const upcoming = [
         <a :href="courseLink" class="button primary"
           >{{ completed.length ? '继续学习' : '开始学习' }}<UiIcon name="arrow"
         /></a>
-        <a href="/preview/paths" class="button"
+        <a :href="pageUrl('paths')" class="button"
           ><UiIcon name="paths" />浏览路线</a
         >
       </div>
@@ -142,7 +144,7 @@ const upcoming = [
             </p>
           </div>
           <a
-            href="/preview/paths"
+            :href="pageUrl('paths')"
             class="icon-link"
             aria-label="查看 JavaScript 学习路线"
             ><UiIcon name="diagonal"
@@ -150,7 +152,7 @@ const upcoming = [
         </div>
         <ul class="overview-lessons">
           <li v-for="lesson in catalogLessons" :key="lesson.id">
-            <a :href="`/preview/classroom#${lesson.id}`">
+            <a :href="pageUrl(`classroom#${lesson.id}`)">
               <span
                 class="lesson-dot"
                 :class="{ done: completed.includes(lesson.id) }"
@@ -178,7 +180,7 @@ const upcoming = [
         ><code><span class="syntax-key">const</span> a = { count: <span class="syntax-number">1</span> }
 <span class="syntax-key">const</span> b = a
 b.count = <span class="syntax-number">2</span></code></pre>
-        <a href="/preview/playground" class="text-link"
+        <a :href="pageUrl('playground')" class="text-link"
           >打开实验室 <UiIcon name="arrow"
         /></a>
       </article>

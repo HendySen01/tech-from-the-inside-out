@@ -28,6 +28,26 @@ const operationsEnv = z.object({
   ),
   NEON_DEVELOPMENT_BRANCH_ID: branchId,
 })
+const authEnv = z.object({
+  BETTER_AUTH_URL: z.string().refine((value) => {
+    if (!URL.canParse(value)) return false
+    const url = new URL(value)
+    return (
+      url.origin === value &&
+      (url.protocol === 'https:' ||
+        (url.protocol === 'http:' &&
+          ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))
+    )
+  }),
+  BETTER_AUTH_SECRET: z.string().min(32),
+})
+
+export function readAuthEnv(source: NodeJS.ProcessEnv) {
+  const env = authEnv.safeParse(source)
+  if (!env.success)
+    throw new Error('Missing or invalid server auth environment.')
+  return env.data
+}
 
 export function readRuntimeEnv(source: NodeJS.ProcessEnv) {
   const env = runtimeEnv.safeParse(source)

@@ -20,18 +20,25 @@
     "db:status": "node --env-file-if-exists=.env.local scripts/database.ts status",
     "db:migrate": "node --env-file-if-exists=.env.local scripts/database.ts migrate",
     "db:seed": "node --env-file-if-exists=.env.local scripts/database.ts seed",
-    "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build"
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build",
+    "auth:generate": "auth generate --config scripts/auth-schema.config.ts --adapter drizzle --dialect postgresql --output server/db/auth-schema.ts --yes && prettier --write server/db/auth-schema.ts"
   },
   "dependencies": {
+    "@better-auth/drizzle-adapter": "1.7.29",
     "@neondatabase/serverless": "^1.2.2",
+    "@vercel/functions": "3.12.0",
+    "better-auth": "1.7.29",
     "drizzle-orm": "^0.45.4",
+    "pg": "8.23.1",
     "vue": "^3.5.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",
     "@types/node": "^24.0.0",
+    "@types/pg": "8.23.1",
     "@vitejs/plugin-vue": "^6.0.0",
+    "auth": "1.7.29",
     "drizzle-kit": "^0.31.11",
     "eslint": "^10.0.0",
     "eslint-plugin-vue": "^10.0.0",

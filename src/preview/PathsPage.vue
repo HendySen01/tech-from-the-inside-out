@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useLearningScope } from './learning-scope'
 import { computed, ref } from 'vue'
 import UiIcon from '../components/UiIcon.vue'
 import { lessonEdges, lessons, type LessonId } from './lessons'
@@ -27,6 +28,7 @@ const edgePaths: Record<string, string> = {
   'references-check': 'M 357 104 C 340 158 160 122 143 175',
   'copies-check': 'M 310 210 H 194',
 }
+const { pageUrl } = useLearningScope()
 </script>
 
 <template>
@@ -190,7 +192,7 @@ const edgePaths: Record<string, string> = {
           </div>
         </dl>
       </div>
-      <a class="button primary" :href="`/preview/classroom#${node.id}`"
+      <a class="button primary" :href="pageUrl(`classroom#${node.id}`)"
         >打开课程节点<UiIcon name="arrow"
       /></a>
     </section>

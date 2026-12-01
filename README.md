@@ -29,6 +29,8 @@ npm.cmd run preview  # 在本地预览已生成的 dist/
 - `DATABASE_URL` 使用同一分支、同一数据库的池化连接。
 - `DATABASE_URL_DIRECT` 使用关闭连接池的直连地址。
 - `NEON_DEVELOPMENT_BRANCH_ID` 从该分支详情复制以 `br-` 开头的 ID，独立于连接字符串核实。
+- `BETTER_AUTH_SECRET` 填入至少 32 个字符的独立随机密钥，只保存在服务端。
+- `BETTER_AUTH_URL` 填入浏览器访问的准确 origin，例如 `http://localhost:5173`。改变主机名或端口时需同步修改。
 
 ```powershell
 npm.cmd run db:status
@@ -38,6 +40,8 @@ npm.cmd run dev
 ```
 
 `db:status` 先检查实际分支与迁移日志。更新环境变量后重启本地服务。打开 `/api/courses` 可查看已发布的课程目录。首页会读取该目录，连接不可用时仍可使用内置样课。迁移生成使用 `npm.cmd run db:generate -- --name=变更名`，提交前检查生成的 SQL。
+
+访客可访问 `/preview/*`。从「个人工作区」进入登录，或直接打开 `/register` 创建 development 账户。个人工作区的完成状态、答题和草稿按账户保存在当前浏览器。认证模型变更先用 `npm.cmd run auth:generate` 从 Better Auth 生成，再生成 Drizzle 迁移。
 
 ## 目录与文档
 

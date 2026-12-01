@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useLearningScope } from '../preview/learning-scope'
 
 const props = defineProps<{
   id: string
@@ -11,7 +12,7 @@ const props = defineProps<{
   explanation: string
   code?: string
 }>()
-const key = `inside-out.preview.answers.v1.${props.id}`
+const key = useLearningScope().storageKey(`answers.v1.${props.id}`)
 const answer = ref('')
 const storageWarning = ref(false)
 try {

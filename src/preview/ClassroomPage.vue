@@ -4,13 +4,15 @@ import LessonComplete from '../components/LessonComplete.vue'
 import LessonExperiment from '../components/LessonExperiment.vue'
 import LessonQuiz from '../components/LessonQuiz.vue'
 import UiIcon from '../components/UiIcon.vue'
+import { useLearningScope } from './learning-scope'
 import { lessons, type LessonId } from './lessons'
 import { presetSource } from './simulation'
 
 defineProps<{ completed: LessonId[]; storageWarning: boolean }>()
 defineEmits<{ toggleComplete: [id: LessonId] }>()
 
-const practiceKey = 'inside-out.preview.answers.v1.copy-practice'
+const { pageUrl, storageKey } = useLearningScope()
+const practiceKey = storageKey('answers.v1.copy-practice')
 const practice = ref('')
 const practiceStatus = ref('')
 try {
@@ -282,10 +284,10 @@ draft.meta.count = 3</code></pre>
             :done="completed.includes('check')"
             @toggle="$emit('toggleComplete', 'check')"
           />
-          <a class="button" href="/preview/playground?preset=nested-copy"
+          <a class="button" :href="pageUrl('playground?preset=nested-copy')"
             >在实验室复现<UiIcon name="arrow"
           /></a>
-          <a class="text-link" href="/preview/paths">返回学习路线</a>
+          <a class="text-link" :href="pageUrl('paths')">返回学习路线</a>
         </div>
       </section>
     </article>

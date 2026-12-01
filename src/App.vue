@@ -1,128 +1,139 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
-import UiIcon from './components/UiIcon.vue'
-import ClassroomPage from './preview/ClassroomPage.vue'
-import OverviewPage from './preview/OverviewPage.vue'
-import PathsPage from './preview/PathsPage.vue'
-import PlaygroundPage from './preview/PlaygroundPage.vue'
+import { onMounted, onUnmounted, ref } from 'vue'
+import type { WorkspaceUser } from '../shared/auth'
+import AuthForm from './auth/AuthForm.vue'
+import AuthLayout from './auth/AuthLayout.vue'
 import {
-  lessons,
-  readProgress,
-  saveProgress,
-  type LessonId,
-} from './preview/lessons'
+  authPage,
+  isWorkspacePath,
+  readWorkspaceUser,
+  submitAuth,
+  workspaceReturnTo,
+} from './auth/session'
+import LearningWorkspace from './preview/LearningWorkspace.vue'
 
-const pages = [
-  { id: 'overview', title: '学习首页', component: OverviewPage },
-  { id: 'paths', title: '学习路线', component: PathsPage },
-  { id: 'classroom', title: '交互课堂', component: ClassroomPage },
-  { id: 'playground', title: '代码实验室', component: PlaygroundPage },
-] as const
-
-const page =
-  pages.find(
-    ({ id }) => location.pathname.replace(/\/$/, '') === `/preview/${id}`,
-  ) ?? pages[0]
-const completed = ref(readProgress())
-const storageWarning = ref(false)
-const nextLesson = computed(
-  () => lessons.find(({ id }) => !completed.value.includes(id)) ?? lessons[0],
+const path = location.pathname.replace(/\/$/, '')
+const isPrivate = isWorkspacePath(path)
+const register = path === '/register'
+const isAuthPage = register || path === '/login'
+const returnTo = workspaceReturnTo(
+  new URLSearchParams(location.search).get('next'),
 )
-const courseLink = computed(() => `/preview/classroom#${nextLesson.value.id}`)
+const login = authPage(
+  'login',
+  workspaceReturnTo(location.pathname + location.search + location.hash),
+)
 
-function toggleComplete(id: LessonId) {
-  completed.value = completed.value.includes(id)
-    ? completed.value.filter((lesson) => lesson !== id)
-    : [...completed.value, id]
-  storageWarning.value = !saveProgress(completed.value)
+const user = ref<WorkspaceUser | null>(null)
+const sessionError = ref(false)
+const signingOut = ref(false)
+const signOutError = ref('')
+let check: AbortController | undefined
+let channel: BroadcastChannel | undefined
+
+async function restoreSession(reset = false) {
+  if (reset) user.value = null
+  sessionError.value = false
+  check?.abort()
+  const pending = new AbortController()
+  check = pending
+  try {
+    const current = await readWorkspaceUser(pending.signal)
+    if (pending.signal.aborted) return
+    user.value = current
+    if (!current) location.replace(login)
+  } catch {
+    if (pending.signal.aborted) return
+    user.value = null
+    sessionError.value = true
+  }
 }
 
-onMounted(async () => {
-  document.title = `${page.title} · Tech from the Inside Out`
-  await nextTick()
-  const anchor = location.hash.slice(1)
-  if (!anchor) return
-  const target = document.getElementById(anchor)
-  target?.scrollIntoView?.()
-  target?.focus({ preventScroll: true })
+function recheckVisible() {
+  if (document.visibilityState === 'visible' && !signingOut.value) {
+    void restoreSession()
+  }
+}
+
+function recheckRestored(event: PageTransitionEvent) {
+  if (event.persisted) void restoreSession(true)
+}
+
+function authenticated() {
+  channel?.postMessage('session-changed')
+  location.replace(returnTo)
+}
+
+async function signOut() {
+  if (signingOut.value) return
+  signingOut.value = true
+  signOutError.value = ''
+  const error = await submitAuth('sign-out')
+  if (error) {
+    signOutError.value = error
+    signingOut.value = false
+    return
+  }
+  check?.abort()
+  user.value = null
+  channel?.postMessage('session-changed')
+  location.replace('/login')
+}
+
+onMounted(() => {
+  if ((isAuthPage || isPrivate) && typeof BroadcastChannel === 'function') {
+    channel = new BroadcastChannel('inside-out-auth')
+  }
+  if (isAuthPage) {
+    document.title = `${register ? '创建账户' : '登录'} · Tech from the Inside Out`
+  }
+  if (!isPrivate) return
+  document.title = '个人工作区 · Tech from the Inside Out'
+  if (channel)
+    channel.onmessage = () => {
+      void restoreSession(true)
+    }
+  document.addEventListener('visibilitychange', recheckVisible)
+  window.addEventListener('pageshow', recheckRestored)
+  void restoreSession()
+})
+
+onUnmounted(() => {
+  check?.abort()
+  channel?.close()
+  document.removeEventListener('visibilitychange', recheckVisible)
+  window.removeEventListener('pageshow', recheckRestored)
 })
 </script>
 
 <template>
-  <a class="skip-link" href="#main-content">跳到主要内容</a>
-  <div class="workspace">
-    <aside class="sidebar">
-      <a
-        class="brand"
-        href="/preview/overview"
-        aria-label="Tech from the Inside Out 学习首页"
-      >
-        <span class="brand-mark"><UiIcon name="logo" /></span>
-        <span>Inside Out<span class="brand-subtitle">DEVELOPER LAB</span></span>
-      </a>
-      <nav class="main-nav" aria-label="工作区导航">
-        <span class="nav-label">工作区</span>
-        <a
-          v-for="item in pages"
-          :key="item.id"
-          :href="`/preview/${item.id}`"
-          :aria-current="page.id === item.id ? 'page' : undefined"
-          class="nav-link"
-        >
-          <UiIcon :name="item.id" /><span>{{ item.title }}</span>
-        </a>
-      </nav>
-      <section class="sidebar-course" aria-label="当前课程">
-        <p class="nav-label">当前课程</p>
-        <a class="sidebar-course-link" :href="courseLink">
-          <span class="js-mark">JS</span>
-          <span><strong>JavaScript</strong><small>值与对象</small></span>
-          <UiIcon name="chevron" />
-        </a>
-        <progress
-          :value="completed.length"
-          :max="lessons.length"
-          aria-label="当前课程进度"
-        />
-        <small
-          >{{ completed.length }} / {{ lessons.length }} 个节点已完成</small
-        >
-      </section>
-      <div class="sidebar-footer">
-        <span class="status-dot" /> UI Preview <span>01B</span>
+  <AuthForm
+    v-if="isAuthPage"
+    :register="register"
+    :return-to="returnTo"
+    @authenticated="authenticated"
+  />
+  <LearningWorkspace
+    v-else-if="!isPrivate || user"
+    :key="user?.id ?? 'guest'"
+    :user="user ?? undefined"
+    :signing-out="signingOut"
+    :sign-out-error="signOutError"
+    @sign-out="signOut"
+  />
+  <AuthLayout v-else>
+    <h1 id="auth-title">个人工作区</h1>
+    <template v-if="sessionError">
+      <p class="auth-error" role="alert">暂时无法确认登录状态，请重试。</p>
+      <div class="actions">
+        <button class="button primary" type="button" @click="restoreSession()">
+          重试
+        </button>
+        <a class="button" :href="login">前往登录</a>
       </div>
-    </aside>
-
-    <div class="workspace-body">
-      <header class="topbar">
-        <div class="breadcrumbs">
-          <span>Developer Lab</span><UiIcon name="chevron" /><strong>{{
-            page.title
-          }}</strong>
-        </div>
-        <span class="mode-label"><span class="status-dot" /> 本地原型</span>
-      </header>
-      <main
-        id="main-content"
-        class="main-content"
-        :class="{ 'main-workbench': page.id === 'playground' }"
-        tabindex="-1"
-        aria-labelledby="project-title"
-      >
-        <OverviewPage
-          v-if="page.id === 'overview'"
-          :completed="completed"
-          :course-link="courseLink"
-        />
-        <PathsPage v-else-if="page.id === 'paths'" :completed="completed" />
-        <ClassroomPage
-          v-else-if="page.id === 'classroom'"
-          :completed="completed"
-          :storage-warning="storageWarning"
-          @toggle-complete="toggleComplete"
-        />
-        <PlaygroundPage v-else />
-      </main>
-    </div>
-  </div>
+    </template>
+    <p v-else class="auth-session-status" role="status">
+      <span class="auth-spinner" aria-hidden="true" /> 正在确认登录状态…
+    </p>
+  </AuthLayout>
 </template>

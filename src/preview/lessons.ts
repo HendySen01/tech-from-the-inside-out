@@ -11,9 +11,7 @@ export const lessonEdges = lessons.flatMap((lesson) =>
   lesson.prerequisites.map((from) => ({ from, to: lesson.id })),
 )
 
-const progressKey = 'inside-out.preview.lessons.v1'
-
-export function readProgress(): LessonId[] {
+export function readProgress(progressKey: string): LessonId[] {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(progressKey) ?? '[]')
     return Array.isArray(saved)
@@ -26,7 +24,10 @@ export function readProgress(): LessonId[] {
   }
 }
 
-export function saveProgress(completed: LessonId[]): boolean {
+export function saveProgress(
+  progressKey: string,
+  completed: LessonId[],
+): boolean {
   try {
     localStorage.setItem(progressKey, JSON.stringify(completed))
     return true

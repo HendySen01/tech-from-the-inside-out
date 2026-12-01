@@ -1,19 +1,30 @@
 import vue from '@vitejs/plugin-vue'
+import { toNodeHandler } from 'better-auth/node'
 import { defineConfig, loadEnv, type Connect } from 'vite'
+import { createAuthEndpoint } from './server/auth/http.ts'
+import { localClientIpHeader } from './server/auth/runtime.ts'
 import { createCoursesEndpoint } from './server/courses.ts'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), [
     'DATABASE_URL',
     'NEON_DEVELOPMENT_BRANCH_ID',
+    'BETTER_AUTH_',
   ])
   const handle = createCoursesEndpoint(env)
-  const coursesMiddleware: Connect.NextHandleFunction = async (
+  const handleAuth = toNodeHandler(createAuthEndpoint(env))
+  const apiMiddleware: Connect.NextHandleFunction = async (
     request,
     response,
     next,
   ) => {
-    if (request.url?.split('?')[0] !== '/api/courses') return next()
+    const path = request.url?.split('?')[0]
+    if (path === '/api/auth' || path?.startsWith('/api/auth/')) {
+      request.headers[localClientIpHeader] = request.socket.remoteAddress
+      await handleAuth(request, response)
+      return
+    }
+    if (path !== '/api/courses') return next()
     const result = await handle(request.method ?? 'GET')
     response.statusCode = result.status
     result.headers.forEach((value, name) => response.setHeader(name, value))
@@ -32,6 +43,7 @@ export default defineConfig(({ mode }) => {
           '**/server/**',
           '**/api/**',
           '**/scripts/**',
+          '**/drizzle/**',
           '**/.cache/**',
         ],
       },
@@ -39,12 +51,12 @@ export default defineConfig(({ mode }) => {
     plugins: [
       vue(),
       {
-        name: 'local-course-api',
+        name: 'local-api',
         configureServer(server) {
-          server.middlewares.use(coursesMiddleware)
+          server.middlewares.use(apiMiddleware)
         },
         configurePreviewServer(server) {
-          server.middlewares.use(coursesMiddleware)
+          server.middlewares.use(apiMiddleware)
         },
       },
     ],
