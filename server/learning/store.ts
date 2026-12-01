@@ -32,6 +32,7 @@ import type {
   DatabaseTransaction,
   TransactionalDatabase,
 } from '../db/transactional.ts'
+import { scoreQuiz } from '../teaching/grading.ts'
 
 export class MissingCurriculum extends Error {}
 export class ReusedOperation extends Error {}
@@ -276,7 +277,7 @@ export async function writeLearning(
         question,
         choice,
         number: (last?.number ?? 0) + 1,
-        score: Number(choice === quizzes[question].correct),
+        score: scoreQuiz(question, choice),
       })
     }
     return { replayed: false, record: toRecord(row) }

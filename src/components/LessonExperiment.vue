@@ -3,37 +3,51 @@ import { computed, ref } from 'vue'
 import MemoryDiagram from './MemoryDiagram.vue'
 import UiIcon from './UiIcon.vue'
 import { presets, type PresetId } from '../../shared/simulation'
-import { labLessons, type ExperimentId } from '../../shared/learning'
+import { experiments, labLessons } from '../../shared/learning'
+import type { BlockOf, LessonAddress } from '../../shared/teaching/schema'
 import { useLearningScope } from '../preview/learning-scope'
+import { workspaceLesson } from '../teaching/activity'
 
 const props = defineProps<{
-  id: ExperimentId
-  title: string
-  modes: [PresetId, ...PresetId[]]
-  prompt: string
+  block: BlockOf<'experiment'>
+  address: LessonAddress
 }>()
+const lesson = workspaceLesson(props.address)
+const experiment = Object.keys(experiments).find(
+  (id): id is Exclude<keyof typeof experiments, 'lab'> =>
+    id === props.block.experimentId && id !== 'lab',
+)
 const { sync } = useLearningScope()
-const selected = ref<PresetId>(props.modes[0])
+const selected = ref<PresetId>(props.block.modes[0])
 const step = ref(0)
 const preset = computed(() => presets[selected.value])
 const frame = computed(() => preset.value.frames[step.value])
 const nextLine = computed(() => preset.value.lines[step.value + 1])
-const lastRun = computed(
-  () => sync?.records.value[`experiment:${props.id}:${selected.value}`]?.output,
+const lastRun = computed(() =>
+  lesson && experiment && labLessons[selected.value] === lesson
+    ? sync?.records.value[`experiment:${experiment}:${selected.value}`]?.output
+    : undefined,
 )
 
 function advance() {
   step.value += 1
-  if (!nextLine.value && sync) {
+  if (
+    !nextLine.value &&
+    sync &&
+    lesson &&
+    experiment &&
+    labLessons[selected.value] === lesson &&
+    (experiments[experiment] as readonly PresetId[]).includes(selected.value)
+  ) {
     sync.set({
       kind: 'experiment',
-      experiment: props.id,
+      experiment,
       preset: selected.value,
     })
     if (sync.ready.value)
       sync.set({
         kind: 'position',
-        target: { page: 'classroom', lesson: labLessons[selected.value] },
+        target: { page: 'classroom', lesson },
       })
   }
 }
@@ -49,19 +63,19 @@ function select(id: PresetId) {
   <div class="experiment">
     <div class="experiment-heading">
       <div>
-        <h3>{{ title }}</h3>
-        <p>{{ prompt }}</p>
+        <h3>{{ block.title }}</h3>
+        <p>{{ block.prompt }}</p>
       </div>
       <span class="simulation-label">受控模拟</span>
     </div>
     <div
-      v-if="modes.length > 1"
+      v-if="block.modes.length > 1"
       class="experiment-modes"
       role="group"
-      :aria-label="title"
+      :aria-label="block.title"
     >
       <button
-        v-for="id in modes"
+        v-for="id in block.modes"
         :key="id"
         type="button"
         class="button"

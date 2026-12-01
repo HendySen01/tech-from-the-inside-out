@@ -1,0 +1,83 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { learningTextLimit, practiceId } from '../../shared/learning'
+import type { BlockOf, LessonAddress } from '../../shared/teaching/schema'
+import { useLearningScope } from '../preview/learning-scope'
+import { localActivityKey, workspaceLesson } from './activity'
+import LessonCode from './LessonCode.vue'
+import LessonDisclosure from './LessonDisclosure.vue'
+import RichText from './RichText.vue'
+
+const props = defineProps<{
+  block: BlockOf<'practice'>
+  address: LessonAddress
+}>()
+const { storageKey, sync } = useLearningScope()
+const lesson = workspaceLesson(props.address)
+const legacy = lesson === 'check' && props.block.practiceId === practiceId
+const account = legacy && sync ? sync : undefined
+const field = legacy
+  ? 'practice-answer'
+  : `${props.address.lessonId}-${props.block.id}-answer`
+const promptId = legacy ? 'practice-prompt' : `${field}-prompt`
+const localKey = storageKey(
+  legacy
+    ? `answers.v1.${practiceId}`
+    : localActivityKey(props.address, 'practice', props.block.practiceId),
+)
+const guestPractice = ref('')
+const status = ref('')
+if (!account) {
+  try {
+    guestPractice.value = localStorage.getItem(localKey) ?? ''
+    if (guestPractice.value) status.value = '已恢复本机草稿。'
+  } catch {
+    status.value = '此浏览器无法恢复草稿。'
+  }
+}
+const practice = computed(() => {
+  if (!account) return guestPractice.value
+  const state = account.current(`practice:${practiceId}`)
+  return state?.kind === 'practice' ? state.text : ''
+})
+
+function update(event: Event) {
+  const text = (event.target as HTMLTextAreaElement).value
+  if (account) {
+    account.set({ kind: 'practice', text })
+    if (account.ready.value && lesson)
+      account.set({ kind: 'position', target: { page: 'classroom', lesson } })
+    return
+  }
+  guestPractice.value = text
+  try {
+    if (text) localStorage.setItem(localKey, text)
+    else localStorage.removeItem(localKey)
+    status.value = text ? '草稿已保存到此浏览器。' : '草稿已清空。'
+  } catch {
+    status.value = '此浏览器无法保存草稿，当前输入仍保留。'
+  }
+}
+</script>
+
+<template>
+  <h3>{{ block.title }}</h3>
+  <div class="lesson-practice">
+    <p :id="promptId"><RichText :parts="block.prompt" /></p>
+    <LessonCode v-if="block.sample" :sample="block.sample" />
+    <label :for="field">{{ block.responseLabel }}</label>
+    <textarea
+      :id="field"
+      :value="practice"
+      :maxlength="account ? learningTextLimit : undefined"
+      rows="5"
+      spellcheck="false"
+      :aria-describedby="promptId"
+      @input="update"
+    />
+    <p v-if="!account" class="muted" role="status">
+      {{ status || '输入会保存在此浏览器。' }}
+    </p>
+    <LessonDisclosure v-if="block.analysis" :content="block.analysis" />
+  </div>
+</template>

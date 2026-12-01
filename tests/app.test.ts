@@ -82,6 +82,15 @@ test('uses the same prerequisites for route edges, node details, and the classro
 })
 
 test('restores the two quiz answers and practice draft independently', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      const choice = new URL(url, 'http://localhost').searchParams.get('choice')
+      return Response.json({
+        correct: choice === 'object-a' || choice === 'two-two',
+      })
+    }),
+  )
   window.history.replaceState(null, '', '/preview/classroom#check')
   const root = document.createElement('div')
   document.body.append(root)
@@ -101,8 +110,9 @@ test('restores the two quiz answers and practice draft independently', async () 
     const draft = root.querySelector<HTMLTextAreaElement>('#practice-answer')!
     draft.value = 'const draft = { ...config, meta: { ...config.meta } }'
     draft.dispatchEvent(new Event('input'))
-    await nextTick()
-    expect(root.querySelectorAll('.quiz-feedback.correct')).toHaveLength(2)
+    await vi.waitFor(() =>
+      expect(root.querySelectorAll('.quiz-feedback.correct')).toHaveLength(2),
+    )
     root.querySelector<HTMLButtonElement>('.lesson-question button')!.click()
     await nextTick()
     expect(root.querySelectorAll('.quiz-feedback.correct')).toHaveLength(1)

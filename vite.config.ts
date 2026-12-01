@@ -6,6 +6,7 @@ import { localClientIpHeader } from './server/auth/runtime.ts'
 import { createCoursesEndpoint } from './server/courses.ts'
 import { transactionDatabaseProvider } from './server/db/transactional.ts'
 import { createLearningEndpoint } from './server/learning/http.ts'
+import { lessonFeedback } from './server/teaching/feedback.ts'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), [
@@ -17,12 +18,19 @@ export default defineConfig(({ mode }) => {
   const database = transactionDatabaseProvider(env)
   const handleAuth = toNodeHandler(createAuthEndpoint(env, database))
   const handleLearning = toNodeHandler(createLearningEndpoint(env, database))
+  const handleFeedback = toNodeHandler(async (request) =>
+    lessonFeedback(request),
+  )
   const apiMiddleware: Connect.NextHandleFunction = async (
     request,
     response,
     next,
   ) => {
     const path = request.url?.split('?')[0]
+    if (path === '/api/lesson-feedback') {
+      await handleFeedback(request, response)
+      return
+    }
     if (path === '/api/learning') {
       await handleLearning(request, response)
       return

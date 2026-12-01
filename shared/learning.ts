@@ -18,7 +18,6 @@ export const quizzes = {
       { id: 'b-binding', label: '只有 b 的变量绑定' },
       { id: 'both-objects', label: 'a 和 b 的两个对象' },
     ],
-    correct: 'object-a',
   },
   'nested-output': {
     lesson: 'check',
@@ -28,7 +27,6 @@ export const quizzes = {
       { id: 'two-two', label: '2 2' },
       { id: 'one-one', label: '1 1' },
     ],
-    correct: 'two-two',
   },
 } as const
 
@@ -57,6 +55,7 @@ export const experiments = {
 export type ExperimentId = keyof typeof experiments
 const experimentIds = Object.keys(experiments) as ExperimentId[]
 export const learningTextLimit = 12_000
+export const practiceId = 'copy-practice'
 const text = z.string().check(
   z.maxLength(learningTextLimit),
   z.refine((value) => {
@@ -161,7 +160,7 @@ export function learningKey(change: LearningChange) {
     case 'answer':
       return `answer:${change.question}`
     case 'practice':
-      return 'practice:copy-practice'
+      return `practice:${practiceId}`
     case 'draft':
       return `draft:${change.preset}`
     case 'experiment':
