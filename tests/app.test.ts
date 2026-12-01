@@ -6,6 +6,7 @@ afterEach(() => {
   document.body.replaceChildren()
   window.history.replaceState(null, '', '/')
   localStorage.clear()
+  vi.unstubAllGlobals()
 })
 
 test('steps the selected preset and disables playback after a draft edit', async () => {
@@ -147,4 +148,68 @@ test('mounts the learning overview into the HTML app root', async () => {
   expect(
     root.querySelector('main a[href="/preview/classroom#values"]'),
   ).not.toBeNull()
+})
+
+test('renders validated catalogue data without changing local lesson progress or links', async () => {
+  window.history.replaceState(null, '', '/preview/overview')
+  localStorage.setItem('inside-out.preview.lessons.v1', '["values"]')
+  const catalogue = {
+    courses: [
+      {
+        slug: 'javascript',
+        title: 'JavaScript',
+        description: '',
+        version: 1,
+        modules: [
+          {
+            slug: 'values-and-objects',
+            title: '值与对象',
+            description: '',
+            lessons: [
+              {
+                slug: 'values',
+                title: '来自 API 的课程标题',
+                description: '',
+                durationMinutes: 3,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  }
+  const fetchCatalogue = vi.fn(async () => Response.json(catalogue))
+  vi.stubGlobal('fetch', fetchCatalogue)
+  const root = document.createElement('div')
+  document.body.append(root)
+  const { default: App } = await import('../src/App.vue')
+  const app = createApp(App)
+  app.mount(root)
+
+  try {
+    await vi.waitFor(() => {
+      expect(
+        root.querySelector('[data-catalog-source="api"] .overview-lessons')
+          ?.textContent,
+      ).toContain('来自 API 的课程标题')
+    })
+    expect(fetchCatalogue).toHaveBeenCalledWith(
+      '/api/courses',
+      expect.any(Object),
+    )
+    expect(
+      root.querySelector('.overview-lessons a')?.getAttribute('href'),
+    ).toBe('/preview/classroom#values')
+    expect(root.querySelector('.overview-lessons a')?.textContent).toContain(
+      '已完成',
+    )
+    expect(
+      root.querySelector('.catalog-entry.available')?.getAttribute('href'),
+    ).toBe('/preview/classroom#references')
+    expect(localStorage.getItem('inside-out.preview.lessons.v1')).toBe(
+      '["values"]',
+    )
+  } finally {
+    app.unmount()
+  }
 })

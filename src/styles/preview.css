@@ -780,7 +780,9 @@ h3 {
   text-align: center;
   translate: -50% -50%;
 }
-.graph-node:hover,
+.graph-node[aria-pressed='false']:hover {
+  background: #272638;
+}
 .graph-node[aria-pressed='true'] {
   border-color: var(--color-accent);
   background: #302747;
@@ -850,7 +852,9 @@ h3 {
   background: #1c1d29;
   text-align: left;
 }
-.path-node:hover,
+.path-node[aria-pressed='false']:hover {
+  background: #242333;
+}
 .path-node[aria-pressed='true'] {
   border-color: #8673ba;
   background: #28223a;

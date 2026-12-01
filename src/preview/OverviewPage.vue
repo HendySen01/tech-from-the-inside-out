@@ -1,9 +1,51 @@
 <script setup lang="ts">
+import { computed, onMounted, onUnmounted, shallowRef } from 'vue'
 import UiIcon from '../components/UiIcon.vue'
+import { coursesPayload, type CourseSummary } from '../../shared/courses'
+import { javascript } from '../../shared/javascript'
 import { lessons, type LessonId } from './lessons'
 import { presets } from './simulation'
 
 defineProps<{ completed: LessonId[]; courseLink: string }>()
+
+const course = shallowRef<CourseSummary>()
+const courseModule = computed(() =>
+  course.value?.modules.find(({ slug }) => slug === javascript.module.slug),
+)
+const catalogLessons = computed(() => {
+  if (!courseModule.value) return lessons
+  return courseModule.value.lessons.flatMap((entry) => {
+    const lesson = lessons.find(({ id }) => id === entry.slug)
+    return lesson
+      ? [
+          {
+            ...lesson,
+            title: entry.title,
+            duration: `${entry.durationMinutes} 分钟`,
+          },
+        ]
+      : []
+  })
+})
+
+const catalogRequest = new AbortController()
+onMounted(async () => {
+  try {
+    const response = await fetch('/api/courses', {
+      signal: catalogRequest.signal,
+    })
+    if (!response.ok) return
+    const data = coursesPayload.safeParse(await response.json())
+    if (data.success && !catalogRequest.signal.aborted) {
+      course.value = data.data.courses.find(
+        ({ slug }) => slug === javascript.slug,
+      )
+    }
+  } catch {
+    // Local course content remains usable while the catalogue is unavailable.
+  }
+})
+onUnmounted(() => catalogRequest.abort())
 
 const upcoming = [
   { name: 'TypeScript', mark: 'TS', anchor: 'typescript' },
@@ -63,7 +105,10 @@ const upcoming = [
       <li>
         <a :href="courseLink" class="panel catalog-entry available">
           <span class="js-mark" aria-hidden="true">JS</span>
-          <span><strong>JavaScript</strong><small>进入课程</small></span>
+          <span
+            ><strong>{{ course?.title ?? javascript.title }}</strong
+            ><small>进入课程</small></span
+          >
           <UiIcon name="arrow" />
         </a>
       </li>
@@ -80,13 +125,19 @@ const upcoming = [
       </li>
     </ul>
     <div class="overview-grid">
-      <article class="panel overview-course">
+      <article
+        class="panel overview-course"
+        :data-catalog-source="courseModule ? 'api' : 'local'"
+      >
         <div class="course-card-top">
           <span class="js-mark">JS</span>
           <div>
-            <h3>JavaScript · 值与对象</h3>
+            <h3>
+              {{ course?.title ?? javascript.title }} ·
+              {{ courseModule?.title ?? javascript.module.title }}
+            </h3>
             <p>
-              {{ lessons.length }} 个知识节点 ·
+              {{ catalogLessons.length }} 个知识节点 ·
               {{ Object.keys(presets).length }} 个实验室预设
             </p>
           </div>
@@ -98,7 +149,7 @@ const upcoming = [
           /></a>
         </div>
         <ul class="overview-lessons">
-          <li v-for="lesson in lessons" :key="lesson.id">
+          <li v-for="lesson in catalogLessons" :key="lesson.id">
             <a :href="`/preview/classroom#${lesson.id}`">
               <span
                 class="lesson-dot"

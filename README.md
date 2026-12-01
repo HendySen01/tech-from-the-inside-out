@@ -13,7 +13,7 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-在浏览器打开终端显示的本地地址，默认是 `http://localhost:5173/`。Phase 01A 的学习首页、学习路线、交互课堂和代码实验室分别位于 `/preview/overview`、`/preview/paths`、`/preview/classroom`、`/preview/playground`。课程进度保存在当前浏览器。实验室按三个教学预设播放受控模拟，编辑区用于记录 JavaScript 草稿。
+在浏览器打开终端显示的本地地址，默认是 `http://localhost:5173/`。学习首页、学习路线、交互课堂和代码实验室分别位于 `/preview/overview`、`/preview/paths`、`/preview/classroom`、`/preview/playground`。课程进度和作答保存在当前浏览器。实验室按六个教学预设播放受控模拟，编辑区用于记录 JavaScript 草稿。
 
 macOS、Linux 或 Windows Command Prompt 可将 `npm.cmd` 写成 `npm`。
 
@@ -22,11 +22,30 @@ npm.cmd run check    # 格式、静态检查、类型、基础测试、生产构
 npm.cmd run preview  # 在本地预览已生成的 dist/
 ```
 
+### 连接 Neon development
+
+在 Neon Console 打开 `tech-from-the-inside-out` 项目的 `development` 分支。在仓库根目录创建本机忽略文件 `.env.local`，以 [.env.example](.env.example) 为模板填写以下服务端变量。
+
+- `DATABASE_URL` 使用同一分支、同一数据库的池化连接。
+- `DATABASE_URL_DIRECT` 使用关闭连接池的直连地址。
+- `NEON_DEVELOPMENT_BRANCH_ID` 从该分支详情复制以 `br-` 开头的 ID，独立于连接字符串核实。
+
+```powershell
+npm.cmd run db:status
+npm.cmd run db:migrate
+npm.cmd run db:seed
+npm.cmd run dev
+```
+
+`db:status` 先检查实际分支与迁移日志。更新环境变量后重启本地服务。打开 `/api/courses` 可查看已发布的课程目录。首页会读取该目录，连接不可用时仍可使用内置样课。迁移生成使用 `npm.cmd run db:generate -- --name=变更名`，提交前检查生成的 SQL。
+
 ## 目录与文档
 
 | 位置                                                        | 用途                                   |
 | ----------------------------------------------------------- | -------------------------------------- |
 | `src/`                                                      | Vue 入口、根组件与 `styles/` 设计变量  |
+| `api/` · `server/` · `shared/`                              | HTTP 入口、数据库逻辑和公开课程协议    |
+| `drizzle/` · `scripts/database.ts`                          | 迁移记录、分支检查和种子命令           |
 | `tests/`                                                    | 通过真实前端入口运行的 Vitest 冒烟测试 |
 | [AGENTS.md](AGENTS.md)                                      | 项目规则、操作边界和交接流程           |
 | [计划书](docs/计划书.md) · [进度](docs/进度.md)             | 阶段目标与实测开发状态                 |
