@@ -89,7 +89,7 @@ onMounted(async () => {
         >
       </section>
       <div class="sidebar-footer">
-        <span class="status-dot" /> UI Preview <span>01A</span>
+        <span class="status-dot" /> UI Preview <span>01B</span>
       </div>
     </aside>
 
@@ -105,6 +105,7 @@ onMounted(async () => {
       <main
         id="main-content"
         class="main-content"
+        :class="{ 'main-workbench': page.id === 'playground' }"
         tabindex="-1"
         aria-labelledby="project-title"
       >

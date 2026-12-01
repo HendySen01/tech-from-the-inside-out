@@ -1,8 +1,17 @@
 <script setup lang="ts">
 import UiIcon from '../components/UiIcon.vue'
 import { lessons, type LessonId } from './lessons'
+import { presets } from './simulation'
 
 defineProps<{ completed: LessonId[]; courseLink: string }>()
+
+const upcoming = [
+  { name: 'TypeScript', mark: 'TS', anchor: 'typescript' },
+  { name: 'Python', mark: 'PY', anchor: 'python' },
+  { name: 'Prompt Engineering', mark: 'PE', anchor: 'prompt-engineering' },
+  { name: 'RAG', mark: 'RAG', anchor: 'rag' },
+  { name: 'AI Agent', mark: 'AI', anchor: 'ai-agent' },
+]
 </script>
 
 <template>
@@ -46,17 +55,40 @@ defineProps<{ completed: LessonId[]; courseLink: string }>()
   <section class="overview-section" aria-labelledby="learning-title">
     <div class="section-heading">
       <div>
-        <h2 id="learning-title">学习工作台</h2>
-        <p>沿路线建立概念，在课堂和实验中验证。</p>
+        <h2 id="learning-title">课程目录</h2>
+        <p>从 JavaScript 的值与对象开始。</p>
       </div>
     </div>
+    <ul class="catalog-grid" aria-label="课程入口">
+      <li>
+        <a :href="courseLink" class="panel catalog-entry available">
+          <span class="js-mark" aria-hidden="true">JS</span>
+          <span><strong>JavaScript</strong><small>进入课程</small></span>
+          <UiIcon name="arrow" />
+        </a>
+      </li>
+      <li v-for="course in upcoming" :id="course.anchor" :key="course.anchor">
+        <div class="panel catalog-entry">
+          <span class="catalog-mark mono" aria-hidden="true">{{
+            course.mark
+          }}</span>
+          <span
+            ><strong>{{ course.name }}</strong
+            ><small>尚未开放</small></span
+          >
+        </div>
+      </li>
+    </ul>
     <div class="overview-grid">
       <article class="panel overview-course">
         <div class="course-card-top">
           <span class="js-mark">JS</span>
           <div>
             <h3>JavaScript · 值与对象</h3>
-            <p>4 个知识节点 · 3 个实验室预设</p>
+            <p>
+              {{ lessons.length }} 个知识节点 ·
+              {{ Object.keys(presets).length }} 个实验室预设
+            </p>
           </div>
           <a
             href="/preview/paths"

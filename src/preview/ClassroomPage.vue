@@ -1,28 +1,36 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import LessonComplete from '../components/LessonComplete.vue'
-import MemoryDiagram from '../components/MemoryDiagram.vue'
+import LessonExperiment from '../components/LessonExperiment.vue'
+import LessonQuiz from '../components/LessonQuiz.vue'
 import UiIcon from '../components/UiIcon.vue'
 import { lessons, type LessonId } from './lessons'
-import { presets, type PresetId } from './simulation'
+import { presetSource } from './simulation'
 
 defineProps<{ completed: LessonId[]; storageWarning: boolean }>()
 defineEmits<{ toggleComplete: [id: LessonId] }>()
 
-const mode = ref<PresetId>('alias')
-const changed = ref(false)
-const frame = computed(() => presets[mode.value].frames[changed.value ? 2 : 1])
-const answer = ref('')
-const options = [
-  { id: 'different', value: '1 2' },
-  { id: 'same', value: '2 2' },
-  { id: 'unchanged', value: '1 1' },
-]
+const practiceKey = 'inside-out.preview.answers.v1.copy-practice'
+const practice = ref('')
+const practiceStatus = ref('')
+try {
+  practice.value = localStorage.getItem(practiceKey) ?? ''
+  if (practice.value) practiceStatus.value = '已恢复本机草稿。'
+} catch {
+  practiceStatus.value = '此浏览器无法恢复草稿。'
+}
 
-function selectMode(id: PresetId) {
-  if (mode.value === id) return
-  mode.value = id
-  changed.value = false
+function updatePractice(event: Event) {
+  practice.value = (event.target as HTMLTextAreaElement).value
+  try {
+    if (practice.value) localStorage.setItem(practiceKey, practice.value)
+    else localStorage.removeItem(practiceKey)
+    practiceStatus.value = practice.value
+      ? '草稿已保存到此浏览器。'
+      : '草稿已清空。'
+  } catch {
+    practiceStatus.value = '此浏览器无法保存草稿，当前输入仍保留。'
+  }
 }
 </script>
 
@@ -32,9 +40,8 @@ function selectMode(id: PresetId) {
       <span class="js-mark compact">JS</span> JAVASCRIPT · 值与对象
     </p>
     <h1 id="project-title">对象为什么会一起变？</h1>
-    <p>从变量绑定到对象身份，观察一次属性修改如何被不同变量共同读到。</p>
+    <p>从一次意外修改出发，预测属性读取结果，再用逐行实验检验。</p>
   </header>
-
   <div class="classroom-grid">
     <aside class="classroom-toc panel" aria-labelledby="toc-title">
       <h2 id="toc-title">本课目录</h2>
@@ -49,9 +56,10 @@ function selectMode(id: PresetId) {
                 <UiIcon v-if="completed.includes(lesson.id)" name="check" />
                 <template v-else>{{
                   String(index + 1).padStart(2, '0')
-                }}</template> </span
-              >{{ lesson.title
-              }}<span v-if="completed.includes(lesson.id)" class="sr-only"
+                }}</template>
+              </span>
+              {{ lesson.title }}
+              <span v-if="completed.includes(lesson.id)" class="sr-only"
                 >，已完成</span
               >
             </a>
@@ -72,25 +80,35 @@ function selectMode(id: PresetId) {
       </p>
     </aside>
 
-    <div class="classroom-content">
+    <article class="classroom-content" aria-label="值与对象课堂正文">
       <section
         id="values"
-        class="lesson-section panel"
+        class="lesson-section"
         aria-labelledby="values-heading"
         tabindex="-1"
       >
-        <div class="lesson-heading">
-          <span class="step-label">01</span>
-          <h2 id="values-heading">值与绑定</h2>
-        </div>
+        <h2 id="values-heading">值与绑定</h2>
         <p>
-          可以用一张表来思考赋值。变量名对应当前绑定的值，赋值先读取右边的值，再更新左边的绑定。
+          假设设置页先从当前配置创建一份编辑草稿。你只修改草稿中的计数，预览却马上变了。要判断哪里共享了数据，先问每个变量当前存着什么值。
+        </p>
+        <h3>把名字、值和对象身份分开</h3>
+        <p>
+          可以把变量绑定想象成一张表。执行 <code>let b = a</code> 时，JavaScript
+          读取 <code>a</code> 的当前值，再用它初始化
+          <code>b</code>。如果值是数字 <code>1</code>，两处各得到
+          <code>1</code>。之后执行 <code>b = 2</code>，只有
+          <code>b</code> 的绑定改变。
         </p>
         <p>
-          执行 <code>let a = 1</code> 和 <code>let b = a</code> 后，两边都是
-          <code>1</code>。随后执行 <code>b = 2</code> 只更新
-          <code>b</code> 这一项，所以 <code>a</code> 仍是 <code>1</code>。
+          对象值带有身份。同样的属性内容可以出现在两个不同对象里。图中的 A、B、C
+          和 D
+          是用来追踪身份的标签，箭头表示引用关系，帮助你预测读写涉及哪个对象。
         </p>
+        <LessonExperiment
+          title="原始值实验"
+          :modes="['primitive']"
+          prompt="预测给 b 重新赋值后，a 会读到几。"
+        />
         <LessonComplete
           :done="completed.includes('values')"
           @toggle="$emit('toggleComplete', 'values')"
@@ -99,82 +117,46 @@ function selectMode(id: PresetId) {
 
       <section
         id="references"
-        class="lesson-section panel"
+        class="lesson-section"
         aria-labelledby="references-heading"
         tabindex="-1"
       >
-        <div class="lesson-heading">
-          <span class="step-label">02</span>
-          <h2 id="references-heading">对象与引用</h2>
-        </div>
+        <h2 id="references-heading">对象与引用</h2>
         <p>
-          对象有自己的身份。<code>const b = a</code>
-          让两个绑定指向同一个对象。读取 <code>a.count</code> 和
-          <code>b.count</code> 时，都会查到它的同一个属性。
+          编辑草稿时，如果只执行 <code>const b = a</code>，<code>b</code>
+          得到的是原来那个对象。读图时先找变量名，再沿箭头找对象身份，最后读对象卡片上的属性。
         </p>
+        <h3>跟着一次属性写入</h3>
+        <ol class="mechanism">
+          <li>
+            <code>const a = { count: 1 }</code> 创建对象 A，并把
+            <code>a</code> 绑定到 A。
+          </li>
+          <li>
+            <code>const b = a</code> 读取 A 这个对象值。现在 <code>a</code> 和
+            <code>b</code> 均指向 A。
+          </li>
+          <li>
+            <code>b.count = 2</code> 先找到
+            <code>b</code> 指向的对象，再把该对象的 <code>count</code> 写成
+            <code>2</code>。<code>const</code> 固定绑定，对象属性仍可改动。
+          </li>
+          <li>
+            读 <code>a.count</code> 和 <code>b.count</code> 时，两次都沿箭头到达
+            A。
+          </li>
+        </ol>
+        <LessonExperiment
+          title="同一份设置的三种操作"
+          :modes="['alias', 'copy', 'rebind']"
+          prompt="每种方式都从 count = 1 开始。先预测输出，再观察哪条箭头或哪个属性发生变化。"
+        />
         <p>
-          <code>const</code>
-          禁止给绑定重新赋值，允许修改对象的可写属性。图解里的 A、B
-          是教学标记，用来表示对象身份。
+          <code>let b = a</code> 后执行 <code>b = { count: 2 }</code> 会让
+          <code>b</code> 改指向新对象。执行
+          <code>b.count = 2</code> 则会写到当前箭头的终点。对象身份也可以用
+          <code>a === b</code> 检查。
         </p>
-
-        <div class="experiment">
-          <div class="experiment-heading">
-            <div>
-              <h3>对象引用实验</h3>
-              <p>选一种赋值方式，预测两边的计数，再修改属性。</p>
-            </div>
-            <span class="simulation-label">受控模拟</span>
-          </div>
-          <div class="segmented" role="group" aria-label="选择对象赋值方式">
-            <button
-              type="button"
-              :aria-pressed="mode === 'alias'"
-              @click="selectMode('alias')"
-            >
-              共享引用
-            </button>
-            <button
-              type="button"
-              :aria-pressed="mode === 'copy'"
-              @click="selectMode('copy')"
-            >
-              展开拷贝
-            </button>
-          </div>
-          <div class="diagram-wrap"><MemoryDiagram :frame="frame" /></div>
-          <p class="experiment-note" role="status">{{ frame?.note }}</p>
-          <div class="actions">
-            <button
-              type="button"
-              class="button primary"
-              :disabled="changed"
-              @click="changed = true"
-            >
-              <UiIcon name="play" />执行 b.count = 2
-            </button>
-            <button
-              type="button"
-              class="button"
-              :disabled="!changed"
-              @click="changed = false"
-            >
-              <UiIcon name="reset" />重置实验
-            </button>
-          </div>
-        </div>
-
-        <figure class="code-figure">
-          <figcaption>
-            <UiIcon name="code" />
-            {{ mode === 'alias' ? 'shared-reference.js' : 'shallow-copy.js' }}
-            <span>JavaScript</span>
-          </figcaption>
-          <pre
-            tabindex="0"
-            aria-label="JavaScript 示例代码"
-          ><code><span v-for="(line, index) in presets[mode].lines" :key="index" class="code-row"><span aria-hidden="true">{{ index + 1 }}</span>{{ line }}<span v-if="index === presets[mode].lines.length - 1" class="syntax-comment"> // {{ presets[mode].frames.at(-1)?.output }}</span>{{ '\n' }}</span></code></pre>
-        </figure>
         <LessonComplete
           :done="completed.includes('references')"
           @toggle="$emit('toggleComplete', 'references')"
@@ -183,32 +165,29 @@ function selectMode(id: PresetId) {
 
       <section
         id="copies"
-        class="lesson-section panel"
+        class="lesson-section"
         aria-labelledby="copies-heading"
         tabindex="-1"
       >
-        <div class="lesson-heading">
-          <span class="step-label">03</span>
-          <h2 id="copies-heading">浅拷贝与嵌套对象</h2>
-        </div>
+        <h2 id="copies-heading">浅拷贝与嵌套对象</h2>
         <p>
           <code>{ ...a }</code>
-          创建一个新的外层对象，把源对象的自有可枚举属性复制过去。嵌套对象属性的值仍指向原来的嵌套对象。
+          创建新外层对象，并把源对象的自有可枚举属性值复制过去。<code
+            >meta</code
+          >
+          的值本身引用了一个对象，复制这个属性后，两张外层卡片各有一条指向同一个
+          <code>meta</code> 对象的箭头。
         </p>
-        <figure class="code-figure">
-          <figcaption>
-            <UiIcon name="code" /> nested-reference.js <span>JavaScript</span>
-          </figcaption>
-          <pre
-            tabindex="0"
-            aria-label="嵌套对象浅拷贝示例"
-          ><code>const a = { meta: { count: 1 } }
-const b = { ...a }
-b.meta.count = 2
-console.log(a.meta.count) <span class="syntax-comment">// 2</span></code></pre>
-        </figure>
+        <LessonExperiment
+          title="复制外层与复制修改路径"
+          :modes="['nested', 'nested-copy']"
+          prompt="先预测 a.meta.count。沿 b → 外层对象 → meta → 嵌套对象读图，再比较两种输出。"
+        />
+        <h3>设置草稿怎样避免提前修改原数据？</h3>
         <p>
-          例如更新应用的配置时，可同时复制外层配置和本次需要修改的嵌套对象。
+          编辑器需要在用户点击保存前保留原配置。只复制外层时，写入草稿的
+          <code>meta.count</code> 会同时影响原预览。复制外层和本次要修改的
+          <code>meta</code> 后，可以独立编辑计数，其他字段仍沿用原来的值。
         </p>
         <LessonComplete
           :done="completed.includes('copies')"
@@ -218,72 +197,97 @@ console.log(a.meta.count) <span class="syntax-comment">// 2</span></code></pre>
 
       <section
         id="check"
-        class="lesson-section panel"
+        class="lesson-section"
         aria-labelledby="check-heading"
         tabindex="-1"
       >
-        <div class="lesson-heading">
-          <span class="step-label">04</span>
-          <h2 id="check-heading">检验心智模型</h2>
-        </div>
-        <pre class="mini-code"><code>const a = { count: 1 }
-const b = a
-b.count = 2
-console.log(a.count, b.count)</code></pre>
-        <fieldset class="quiz">
-          <legend>最后一行会输出什么？</legend>
-          <label v-for="option in options" :key="option.id" class="quiz-option">
-            <input
-              v-model="answer"
-              type="radio"
-              name="reference-output"
-              :value="option.id"
-            />
-            <code>{{ option.value }}</code>
-          </label>
-        </fieldset>
-        <p
-          class="quiz-feedback"
-          :class="{
-            correct: answer === 'same',
-            incorrect: answer && answer !== 'same',
-          }"
-          role="status"
-        >
-          {{
-            answer === 'same'
-              ? '答对了。两次读取都来自同一个对象。'
-              : answer
-                ? '再试一次。先画出 a 和 b 分别指向的对象。'
-                : '选择答案后会立即显示反馈。'
-          }}
-        </p>
-        <details class="explanation">
-          <summary>查看解析</summary>
-          <p>
-            <code>b = a</code> 读出
-            <code>a</code> 中的对象值。两个变量指向同一个对象，所以写入
-            <code>b.count</code> 后两次读取均得到 <code>2</code>。
+        <h2 id="check-heading">检验心智模型</h2>
+        <h3>理解题</h3>
+        <LessonQuiz
+          id="reference-understanding"
+          question="共享引用时，b.count = 2 改动了什么？"
+          :options="[
+            '对象 A 的 count',
+            '只有 b 的变量绑定',
+            'a 和 b 的两个对象',
+          ]"
+          correct="对象 A 的 count"
+          feedback="答对了。两个绑定继续指向对象 A。"
+          hint="沿着 b 的箭头找到写入发生的位置。"
+          explanation="b.count 是对象属性的位置。赋值更新对象 A 的属性，a 和 b 的绑定仍指向 A。"
+        />
+        <h3>输出预测</h3>
+        <LessonQuiz
+          id="nested-output"
+          question="这段代码最后输出什么？"
+          :code="presetSource('nested')"
+          :options="['1 2', '2 2', '1 1']"
+          correct="2 2"
+          feedback="答对了。两次读取到达同一个嵌套对象。"
+          hint="先画出 A.meta 和 B.meta 的箭头，再追踪 count 写到哪里。"
+          explanation="展开只复制外层。两边的 meta 都指向对象 C，因此把 C.count 改成 2 后，两次读取都得到 2。"
+        />
+        <h3>独立实践</h3>
+        <div class="lesson-practice">
+          <p id="practice-prompt">
+            为以下配置创建草稿，把草稿的 <code>meta.count</code> 更新为
+            <code>3</code>，同时保留原计数 <code>1</code>。写出代码，并说明
+            <code>draft === config</code> 和
+            <code>draft.meta === config.meta</code> 的结果。
           </p>
-        </details>
+          <pre
+            class="mini-code"
+            tabindex="0"
+          ><code>const config = { name: 'Lab', meta: { count: 1 } }</code></pre>
+          <label for="practice-answer">代码与解释</label>
+          <textarea
+            id="practice-answer"
+            :value="practice"
+            rows="5"
+            spellcheck="false"
+            aria-describedby="practice-prompt"
+            @input="updatePractice"
+          />
+          <p class="muted" role="status">
+            {{ practiceStatus || '输入会保存在此浏览器。' }}
+          </p>
+          <details class="explanation">
+            <summary>查看参考答案</summary>
+            <pre
+              class="mini-code"
+              tabindex="0"
+            ><code>const draft = { ...config, meta: { ...config.meta } }
+draft.meta.count = 3</code></pre>
+            <p>
+              两次身份比较都得到 <code>false</code>，因为外层和
+              <code>meta</code> 都新建了对象。原计数仍为
+              <code>1</code>，草稿计数为 <code>3</code>。
+            </p>
+          </details>
+        </div>
+        <h3>回顾与下一步</h3>
+        <ul class="mechanism">
+          <li>
+            遇到 <code>b = …</code> 时检查绑定变化，遇到
+            <code>b.count = …</code> 时沿引用找到被写入的对象。
+          </li>
+          <li>
+            若嵌套题答错，返回<a class="text-link" href="#copies"
+              >浅拷贝与嵌套对象</a
+            >，比较两条 <code>meta</code> 箭头。
+          </li>
+        </ul>
         <div class="actions">
-          <button
-            type="button"
-            class="button"
-            :disabled="!answer"
-            @click="answer = ''"
-          >
-            <UiIcon name="reset" />重做题目
-          </button>
           <LessonComplete
             :done="completed.includes('check')"
             @toggle="$emit('toggleComplete', 'check')"
           />
+          <a class="button" href="/preview/playground?preset=nested-copy"
+            >在实验室复现<UiIcon name="arrow"
+          /></a>
+          <a class="text-link" href="/preview/paths">返回学习路线</a>
         </div>
       </section>
-      <a class="button" href="/preview/playground"
-        >去实验室继续验证<UiIcon name="arrow"
-      /></a>
-    </div>
+    </article>
   </div>
 </template>

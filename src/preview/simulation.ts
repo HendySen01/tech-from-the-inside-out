@@ -1,11 +1,12 @@
-export type PresetId = 'alias' | 'copy' | 'primitive'
-type Target = 'A' | 'B'
+export type PresetId =
+  'alias' | 'copy' | 'primitive' | 'nested' | 'nested-copy' | 'rebind'
+type Target = 'A' | 'B' | 'C' | 'D'
 
 export type Frame = {
   note: string
   a: number | Target
   b: number | Target | null
-  objects: { id: Target; count: number }[]
+  objects: { id: Target; count?: number; meta?: Target }[]
   output?: string
 }
 
@@ -65,6 +66,72 @@ function objectPreset(copy: boolean): Preset {
   }
 }
 
+function nestedPreset(copyMeta: boolean): Preset {
+  const meta = copyMeta ? 'D' : 'C'
+  const original: Frame = {
+    note: 'a 指向对象 A。A 的 meta 属性指向对象 C。',
+    a: 'A',
+    b: null,
+    objects: [
+      { id: 'A', meta: 'C' },
+      { id: 'C', count: 1 },
+    ],
+  }
+  const bind: Frame = {
+    ...original,
+    note: copyMeta
+      ? 'b 指向新的外层对象 B。复制 meta 后，B 的 meta 指向新对象 D。'
+      : 'b 指向新的外层对象 B。A 和 B 的 meta 仍指向同一个对象 C。',
+    b: 'B',
+    objects: [
+      ...original.objects,
+      { id: 'B', meta },
+      ...(copyMeta ? [{ id: 'D', count: 1 } as const] : []),
+    ],
+  }
+  const change = {
+    ...bind,
+    note: `沿着 b → 对象 B → meta 找到对象 ${meta}，把它的 count 改为 2。`,
+    objects: bind.objects.map((object) =>
+      object.id === meta ? { ...object, count: 2 } : object,
+    ),
+  }
+  return {
+    title: copyMeta ? '复制修改路径' : '嵌套对象浅拷贝',
+    lines: [
+      'const a = { meta: { count: 1 } }',
+      copyMeta
+        ? 'const b = { ...a, meta: { ...a.meta } }'
+        : 'const b = { ...a }',
+      'b.meta.count = 2',
+      'console.log(a.meta.count, b.meta.count)',
+    ],
+    frames: [
+      original,
+      bind,
+      change,
+      {
+        ...change,
+        note: '从 a 和 b 分别沿 meta 引用读取 count。',
+        output: copyMeta ? '1 2' : '2 2',
+      },
+    ],
+  }
+}
+
+const rebindStart: Frame = {
+  note: '创建对象 A，a 指向 A。',
+  a: 'A',
+  b: null,
+  objects: [{ id: 'A', count: 1 }],
+}
+const rebindChange: Frame = {
+  ...rebindStart,
+  note: '只把 b 的绑定改到新对象 B。对象 A 的 count 保持为 1。',
+  b: 'B',
+  objects: [...rebindStart.objects, { id: 'B', count: 2 }],
+}
+
 export const presets: Record<PresetId, Preset> = {
   alias: objectPreset(false),
   copy: objectPreset(true),
@@ -78,7 +145,33 @@ export const presets: Record<PresetId, Preset> = {
       { note: '读取两个变量的值。', a: 1, b: 2, objects: [], output: '1 2' },
     ],
   },
+  nested: nestedPreset(false),
+  'nested-copy': nestedPreset(true),
+  rebind: {
+    title: '重新赋值',
+    lines: [
+      'const a = { count: 1 }',
+      'let b = a',
+      'b = { count: 2 }',
+      'console.log(a.count, b.count)',
+    ],
+    frames: [
+      rebindStart,
+      { ...rebindStart, b: 'A', note: 'a 和 b 都指向对象 A。' },
+      rebindChange,
+      { ...rebindChange, note: 'a 从 A 读取，b 从 B 读取。', output: '1 2' },
+    ],
+  },
 }
+
+export const presetIds = [
+  'alias',
+  'copy',
+  'primitive',
+  'nested',
+  'nested-copy',
+  'rebind',
+] satisfies PresetId[]
 
 export function presetSource(id: PresetId): string {
   return presets[id].lines.join('\n')

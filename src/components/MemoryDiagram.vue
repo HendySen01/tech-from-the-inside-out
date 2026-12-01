@@ -1,42 +1,128 @@
 <script setup lang="ts">
+import { computed, useId } from 'vue'
 import type { Frame } from '../preview/simulation'
-import UiIcon from './UiIcon.vue'
 
-defineProps<{ frame?: Frame }>()
+const props = defineProps<{ frame?: Frame; previous?: Frame }>()
+const arrowId = useId()
+const slots = { A: 34, B: 102, C: 34, D: 102 }
+const bindings = computed(() =>
+  props.frame ? { a: props.frame.a, b: props.frame.b } : null,
+)
+const nested = computed(() => props.frame?.objects.some(({ id }) => id === 'C'))
+
+const links = computed(() => {
+  if (!bindings.value || !props.frame) return []
+  const bindingLinks = Object.entries(bindings.value).flatMap(
+    ([name, value]) => {
+      if (typeof value !== 'string') return []
+      const start = name === 'a' ? 34 : 102
+      return [
+        {
+          name,
+          path: `M 200 ${start} C 270 ${start} 290 ${slots[value]} 356 ${slots[value]}`,
+          violet: value === 'B',
+        },
+      ]
+    },
+  )
+  const propertyLinks = props.frame.objects.flatMap(({ id, meta }) =>
+    meta
+      ? [
+          {
+            name: id,
+            path: `M 600 ${slots[id]} C 670 ${slots[id]} 690 ${slots[meta]} 756 ${slots[meta]}`,
+            violet: meta === 'D',
+          },
+        ]
+      : [],
+  )
+  return [...bindingLinks, ...propertyLinks]
+})
+
+function changed(object: Frame['objects'][number]) {
+  const previous = props.previous?.objects.find(({ id }) => id === object.id)
+  return previous !== undefined && previous.count !== object.count
+}
 </script>
 
 <template>
   <div class="memory-diagram">
-    <template v-if="frame">
-      <div class="memory-column">
-        <div class="mono muted">变量绑定</div>
+    <template v-if="bindings && frame">
+      <div class="memory-headings" :class="{ 'has-nested': nested }">
+        <span>变量绑定</span>
+        <span v-if="frame.objects.length">对象身份</span>
+        <span v-if="nested">嵌套对象</span>
+      </div>
+      <div
+        class="memory-canvas"
+        :class="{ 'has-nested': nested, 'has-objects': frame.objects.length }"
+      >
+        <svg
+          v-if="links.length"
+          :viewBox="nested ? '0 0 1000 136' : '0 0 600 136'"
+          preserveAspectRatio="none"
+          class="memory-edges"
+          aria-hidden="true"
+        >
+          <defs>
+            <marker
+              :id="arrowId"
+              viewBox="0 0 12 12"
+              refX="10"
+              refY="6"
+              markerWidth="8"
+              markerHeight="8"
+              orient="auto"
+            >
+              <path
+                d="M 2 2 L 10 6 L 2 10"
+                fill="none"
+                stroke="context-stroke"
+                stroke-width="1.5"
+              />
+            </marker>
+          </defs>
+          <path
+            v-for="link in links"
+            :key="link.name"
+            :d="link.path"
+            :class="{ violet: link.violet }"
+            :marker-end="`url(#${arrowId})`"
+            vector-effect="non-scaling-stroke"
+          />
+        </svg>
         <div
-          v-for="(value, variable) in { a: frame.a, b: frame.b }"
+          v-for="(value, variable) in bindings"
           :key="variable"
           class="memory-binding"
+          :class="[
+            `binding-${variable}`,
+            { 'state-changed': previous && previous[variable] !== value },
+          ]"
         >
           <code>{{ variable }}</code>
-          <span v-if="value === null" class="muted">尚未赋值</span>
-          <span v-else-if="typeof value === 'number'" class="memory-value">{{
-            value
-          }}</span>
-          <span v-else class="memory-target" :class="{ violet: value === 'B' }">
-            <UiIcon name="arrow" /> 对象 {{ value }}
-          </span>
+          <small v-if="typeof value === 'string'">→ 对象 {{ value }}</small>
+          <small v-else-if="value === null">未绑定</small>
+          <strong v-else class="memory-value mono">{{ value }}</strong>
         </div>
-      </div>
-      <div v-if="frame.objects.length" class="memory-column">
-        <div class="mono muted">对象属性</div>
         <div
           v-for="object in frame.objects"
           :key="object.id"
           class="memory-object"
-          :class="{ violet: object.id === 'B' }"
+          :class="[
+            `object-${object.id}`,
+            {
+              violet: object.id === 'B' || object.id === 'D',
+              'state-changed': changed(object),
+            },
+          ]"
         >
           <span>对象 {{ object.id }}</span>
-          <code
+          <code v-if="object.meta">meta → {{ object.meta }}</code>
+          <code v-else
             >count <strong>{{ object.count }}</strong></code
           >
+          <small v-if="changed(object)" class="state-label">属性已更新</small>
         </div>
       </div>
     </template>

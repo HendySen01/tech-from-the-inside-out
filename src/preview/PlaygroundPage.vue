@@ -2,15 +2,83 @@
 import { computed, onUnmounted, ref } from 'vue'
 import MemoryDiagram from '../components/MemoryDiagram.vue'
 import UiIcon from '../components/UiIcon.vue'
-import { presets, presetSource, type PresetId } from './simulation'
+import { presetIds, presets, presetSource, type PresetId } from './simulation'
 
-const presetIds = ['alias', 'copy', 'primitive'] as const
-const selected = ref<PresetId>('alias')
+const linkedPreset = presetIds.find(
+  (id) => id === new URLSearchParams(location.search).get('preset'),
+)
+const selected = ref<PresetId>(linkedPreset ?? 'alias')
 const source = ref(presetSource(selected.value))
 const step = ref(0)
 const running = ref(false)
 const lineNumbers = ref<HTMLElement>()
+const editor = ref<HTMLTextAreaElement>()
+const editorScroll = ref(0)
+const grid = ref<HTMLElement>()
+const editorSize = ref(54)
+const visualSize = ref(71)
 let timer: ReturnType<typeof setInterval> | undefined
+
+const splitters = [
+  {
+    axis: 'x',
+    label: '调整编辑区宽度',
+    value: editorSize,
+    min: 33,
+    max: 68,
+    controls: 'lab-editor-pane',
+  },
+  {
+    axis: 'y',
+    label: '调整状态区高度',
+    value: visualSize,
+    min: 40,
+    max: 78,
+    controls: 'lab-visual-pane',
+  },
+] as const
+type Splitter = (typeof splitters)[number]
+
+function resize(splitter: Splitter, value: number) {
+  splitter.value.value = Math.min(
+    splitter.max,
+    Math.max(splitter.min, Math.round(value)),
+  )
+}
+
+function dragSplitter(splitter: Splitter, event: PointerEvent) {
+  const bounds = grid.value?.getBoundingClientRect()
+  if (!bounds) return
+  const value =
+    splitter.axis === 'x'
+      ? (event.clientX - bounds.left) / bounds.width
+      : (event.clientY - bounds.top) / bounds.height
+  resize(splitter, value * 100)
+}
+
+function startDrag(splitter: Splitter, event: PointerEvent) {
+  if (event.button !== 0) return
+  const handle = event.currentTarget as HTMLElement
+  handle.focus()
+  handle.setPointerCapture(event.pointerId)
+  dragSplitter(splitter, event)
+}
+
+function resizeWithKey(splitter: Splitter, event: KeyboardEvent) {
+  const less = splitter.axis === 'x' ? 'ArrowLeft' : 'ArrowUp'
+  const more = splitter.axis === 'x' ? 'ArrowRight' : 'ArrowDown'
+  const current = splitter.value.value
+  const values: Record<string, number> = {
+    [less]: current - 4,
+    [more]: current + 4,
+    Home: splitter.min,
+    End: splitter.max,
+  }
+  const value = values[event.key]
+  if (typeof value !== 'number') return
+  event.preventDefault()
+  resize(splitter, value)
+}
 
 const preset = computed(() => presets[selected.value])
 const dirty = computed(() => source.value !== presetSource(selected.value))
@@ -54,6 +122,8 @@ function reset() {
   pause()
   step.value = 0
   source.value = presetSource(selected.value)
+  if (editor.value) editor.value.scrollTop = 0
+  editorScroll.value = 0
   if (lineNumbers.value) lineNumbers.value.scrollTop = 0
 }
 
@@ -65,20 +135,18 @@ function edit(event: Event) {
 }
 
 function syncLines(event: Event) {
-  if (lineNumbers.value)
-    lineNumbers.value.scrollTop = (
-      event.target as HTMLTextAreaElement
-    ).scrollTop
+  editorScroll.value = (event.target as HTMLTextAreaElement).scrollTop
+  if (lineNumbers.value) lineNumbers.value.scrollTop = editorScroll.value
 }
 
 onUnmounted(pause)
 </script>
 
 <template>
-  <header class="page-intro">
+  <header class="page-intro lab-intro">
     <p class="eyebrow"><UiIcon name="playground" /> JAVASCRIPT WORKBENCH</p>
     <h1 id="project-title">代码实验室</h1>
-    <p>逐行观察 JavaScript 的变量绑定、对象状态和控制台输出。</p>
+    <p>逐行观察变量绑定、对象状态和控制台输出。</p>
   </header>
 
   <section class="panel lab" aria-label="JavaScript 实验工作区">
@@ -114,13 +182,30 @@ onUnmounted(pause)
       </div>
     </div>
 
-    <div class="lab-grid">
-      <section class="lab-editor" aria-labelledby="editor-title">
+    <div
+      ref="grid"
+      class="lab-grid"
+      :style="{
+        '--editor-size': editorSize + '%',
+        '--visual-size': visualSize + '%',
+      }"
+    >
+      <section
+        id="lab-editor-pane"
+        class="lab-editor"
+        aria-labelledby="editor-title"
+      >
         <div class="lab-panel-heading">
           <h2 id="editor-title"><UiIcon name="code" /> experiment.js</h2>
           <span class="mono muted">JavaScript</span>
         </div>
         <div class="editor-area">
+          <div
+            v-if="step"
+            class="execution-highlight"
+            aria-hidden="true"
+            :style="{ '--step-offset': (step - 1) * 25 - editorScroll + 'px' }"
+          />
           <div ref="lineNumbers" class="editor-lines" aria-hidden="true">
             <div
               v-for="number in source.split('\n').length"
@@ -132,6 +217,7 @@ onUnmounted(pause)
           </div>
           <textarea
             id="lab-editor"
+            ref="editor"
             aria-labelledby="editor-title"
             aria-describedby="simulation-info"
             :value="source"
@@ -147,7 +233,33 @@ onUnmounted(pause)
         </div>
       </section>
 
-      <section class="lab-visual" aria-labelledby="visual-title">
+      <div
+        v-for="splitter in splitters"
+        :key="splitter.axis"
+        class="lab-splitter"
+        :class="`lab-splitter-${splitter.axis}`"
+        role="separator"
+        tabindex="0"
+        :aria-orientation="splitter.axis === 'x' ? 'vertical' : 'horizontal'"
+        :aria-label="splitter.label"
+        :aria-controls="splitter.controls"
+        :aria-valuemin="splitter.min"
+        :aria-valuemax="splitter.max"
+        :aria-valuenow="splitter.value.value"
+        @pointerdown="startDrag(splitter, $event)"
+        @pointermove="
+          ($event.currentTarget as HTMLElement).hasPointerCapture(
+            $event.pointerId,
+          ) && dragSplitter(splitter, $event)
+        "
+        @keydown="resizeWithKey(splitter, $event)"
+      />
+
+      <section
+        id="lab-visual-pane"
+        class="lab-visual"
+        aria-labelledby="visual-title"
+      >
         <div class="lab-panel-heading">
           <h2 id="visual-title"><UiIcon name="layers" /> 状态可视化</h2>
           <span class="mono muted"
@@ -155,9 +267,9 @@ onUnmounted(pause)
           >
         </div>
         <div class="visual-body">
-          <MemoryDiagram :frame="frame" />
+          <MemoryDiagram :frame="frame" :previous="preset.frames[step - 2]" />
           <p class="experiment-note" role="status">
-            {{ frame?.note ?? '等待开始。' }}
+            {{ frame ? `第 ${step} 行 · ${frame.note}` : '等待开始。' }}
           </p>
         </div>
       </section>
@@ -182,8 +294,8 @@ onUnmounted(pause)
       <p id="simulation-info" :class="{ 'edit-warning': dirty }" role="status">
         {{
           dirty
-            ? '编辑仅用于草稿。恢复预设后可继续受控模拟。'
-            : '受控模拟 · 按所选预设展示状态，编辑区不执行 JavaScript。'
+            ? '草稿不会参与模拟。恢复预设后可继续。'
+            : '受控模拟 · 只播放预设。编辑草稿不会参与执行。'
         }}
       </p>
       <span class="shortcut"

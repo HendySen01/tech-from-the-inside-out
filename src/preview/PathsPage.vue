@@ -1,15 +1,32 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import UiIcon from '../components/UiIcon.vue'
-import { lessons, type LessonId } from './lessons'
+import { lessonEdges, lessons, type LessonId } from './lessons'
 
 defineProps<{ completed: LessonId[] }>()
 const selected = ref<LessonId>('references')
+const listMode = ref(false)
 const node = computed(
   () => lessons.find(({ id }) => id === selected.value) ?? lessons[0],
 )
-const prerequisite = computed(() => lessons[lessons.indexOf(node.value) - 1])
-const subsequent = computed(() => lessons[lessons.indexOf(node.value) + 1])
+const prerequisites = computed(() =>
+  lessons.filter(({ id }) =>
+    lessonEdges.some(({ from, to }) => from === id && to === selected.value),
+  ),
+)
+const subsequent = computed(() =>
+  lessons.filter(({ id }) =>
+    lessonEdges.some(({ from, to }) => from === selected.value && to === id),
+  ),
+)
+
+// Coordinates match the four button slots on the graph canvas.
+const edgePaths: Record<string, string> = {
+  'values-references': 'M 190 70 H 306',
+  'references-copies': 'M 380 104 V 175',
+  'references-check': 'M 357 104 C 340 158 160 122 143 175',
+  'copies-check': 'M 310 210 H 194',
+}
 </script>
 
 <template>
@@ -26,8 +43,81 @@ const subsequent = computed(() => lessons[lessons.indexOf(node.value) + 1])
           <h2 id="path-heading">JavaScript · 值与对象</h2>
           <p>{{ completed.length }} / {{ lessons.length }} 个节点已完成</p>
         </div>
+        <div
+          class="segmented path-view-switch"
+          role="group"
+          aria-label="路线视图"
+        >
+          <button
+            type="button"
+            :aria-pressed="!listMode"
+            @click="listMode = false"
+          >
+            路线图
+          </button>
+          <button
+            type="button"
+            :aria-pressed="listMode"
+            @click="listMode = true"
+          >
+            列表
+          </button>
+        </div>
       </div>
-      <ol class="path-nodes">
+      <div v-if="!listMode" class="path-graph" aria-label="知识路线图">
+        <svg
+          class="path-edges"
+          viewBox="0 0 500 280"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <defs>
+            <marker
+              id="path-arrow"
+              viewBox="0 0 12 12"
+              refX="10"
+              refY="6"
+              markerWidth="8"
+              markerHeight="8"
+              orient="auto"
+            >
+              <path
+                d="M 2 2 L 10 6 L 2 10"
+                fill="none"
+                stroke="context-stroke"
+                stroke-width="1.5"
+              />
+            </marker>
+          </defs>
+          <path
+            v-for="{ from, to } in lessonEdges"
+            :key="`${from}-${to}`"
+            :d="edgePaths[`${from}-${to}`]"
+            :class="{ 'related-edge': from === selected || to === selected }"
+            marker-end="url(#path-arrow)"
+            vector-effect="non-scaling-stroke"
+          />
+        </svg>
+        <button
+          v-for="lesson in lessons"
+          :key="lesson.id"
+          type="button"
+          class="graph-node"
+          :class="`graph-${lesson.id}`"
+          :aria-pressed="selected === lesson.id"
+          @click="selected = lesson.id"
+        >
+          <strong>{{ lesson.title }}</strong>
+          <small v-if="completed.includes(lesson.id)"
+            ><UiIcon name="check" />已完成</small
+          >
+          <small v-else>{{ lesson.duration }}</small>
+        </button>
+      </div>
+      <p v-if="!listMode" class="path-legend">
+        箭头从先修节点指向后续节点。选择节点查看具体关系。
+      </p>
+      <ol class="path-nodes" :class="{ 'path-list-fallback': !listMode }">
         <li v-for="(lesson, index) in lessons" :key="lesson.id">
           <button
             type="button"
@@ -69,10 +159,12 @@ const subsequent = computed(() => lessons[lessons.indexOf(node.value) + 1])
             <dt>学习状态</dt>
             <dd>{{ completed.includes(node.id) ? '已完成' : '待学习' }}</dd>
           </div>
-          <div v-if="prerequisite">
+          <div>
             <dt>先修节点</dt>
-            <dd>
+            <dd v-if="prerequisites.length" class="node-relations">
               <button
+                v-for="prerequisite in prerequisites"
+                :key="prerequisite.id"
                 type="button"
                 class="text-link"
                 @click="selected = prerequisite.id"
@@ -80,16 +172,19 @@ const subsequent = computed(() => lessons[lessons.indexOf(node.value) + 1])
                 {{ prerequisite.title }}
               </button>
             </dd>
+            <dd v-else>可直接开始</dd>
           </div>
-          <div v-if="subsequent">
+          <div v-if="subsequent.length">
             <dt>后续节点</dt>
-            <dd>
+            <dd class="node-relations">
               <button
+                v-for="next in subsequent"
+                :key="next.id"
                 type="button"
                 class="text-link"
-                @click="selected = subsequent.id"
+                @click="selected = next.id"
               >
-                {{ subsequent.title }}
+                {{ next.title }}
               </button>
             </dd>
           </div>

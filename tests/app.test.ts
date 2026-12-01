@@ -5,6 +5,7 @@ import { createApp, nextTick } from 'vue'
 afterEach(() => {
   document.body.replaceChildren()
   window.history.replaceState(null, '', '/')
+  localStorage.clear()
 })
 
 test('steps the selected preset and disables playback after a draft edit', async () => {
@@ -32,6 +33,7 @@ test('steps the selected preset and disables playback after a draft edit', async
       await nextTick()
     }
     expect(root.querySelector('.console-result')?.textContent).toContain('1 2')
+    expect(root.querySelector('.execution-highlight')).not.toBeNull()
 
     const editor = root.querySelector<HTMLTextAreaElement>('#lab-editor')!
     editor.value = 'console.log("draft")'
@@ -39,6 +41,7 @@ test('steps the selected preset and disables playback after a draft edit', async
     await nextTick()
     expect(control('运行模拟').disabled).toBe(true)
     expect(root.querySelector('.console-result')).toBeNull()
+    expect(root.querySelector('.execution-highlight')).toBeNull()
 
     control('恢复预设').click()
     await nextTick()
@@ -46,6 +49,82 @@ test('steps the selected preset and disables playback after a draft edit', async
     expect(editor.value).toContain('const b = { ...a }')
   } finally {
     app.unmount()
+  }
+})
+
+test('uses the same prerequisites for route edges, node details, and the classroom link', async () => {
+  window.history.replaceState(null, '', '/preview/paths')
+  const root = document.createElement('div')
+  document.body.append(root)
+  const { default: App } = await import('../src/App.vue')
+  const app = createApp(App)
+  app.mount(root)
+
+  try {
+    root.querySelector<HTMLButtonElement>('.graph-check')!.click()
+    await nextTick()
+    expect(
+      root.querySelector('.graph-check')?.getAttribute('aria-pressed'),
+    ).toBe('true')
+    expect(root.querySelectorAll('.path-edges > .related-edge')).toHaveLength(2)
+    expect(
+      [...root.querySelectorAll('.node-relations button')].map((button) =>
+        button.textContent?.trim(),
+      ),
+    ).toEqual(['对象与引用', '浅拷贝与嵌套对象'])
+    expect(root.querySelector('.path-detail a')?.getAttribute('href')).toBe(
+      '/preview/classroom#check',
+    )
+  } finally {
+    app.unmount()
+  }
+})
+
+test('restores the two quiz answers and practice draft independently', async () => {
+  window.history.replaceState(null, '', '/preview/classroom#check')
+  const root = document.createElement('div')
+  document.body.append(root)
+  const { default: App } = await import('../src/App.vue')
+
+  const first = createApp(App)
+  first.mount(root)
+  try {
+    root
+      .querySelector<HTMLInputElement>('input[name="reference-understanding"]')!
+      .click()
+    root
+      .querySelector<HTMLInputElement>(
+        'input[name="nested-output"][value="2 2"]',
+      )!
+      .click()
+    const draft = root.querySelector<HTMLTextAreaElement>('#practice-answer')!
+    draft.value = 'const draft = { ...config, meta: { ...config.meta } }'
+    draft.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(root.querySelectorAll('.quiz-feedback.correct')).toHaveLength(2)
+    root.querySelector<HTMLButtonElement>('.lesson-question button')!.click()
+    await nextTick()
+    expect(root.querySelectorAll('.quiz-feedback.correct')).toHaveLength(1)
+  } finally {
+    first.unmount()
+  }
+
+  const reloaded = createApp(App)
+  reloaded.mount(root)
+  try {
+    expect(
+      root.querySelector('input[name="reference-understanding"]:checked'),
+    ).toBeNull()
+    expect(
+      root.querySelector<HTMLInputElement>(
+        'input[name="nested-output"]:checked',
+      )?.value,
+    ).toBe('2 2')
+    expect(
+      root.querySelector<HTMLTextAreaElement>('#practice-answer')?.value,
+    ).toContain('...config.meta')
+  } finally {
+    reloaded.unmount()
   }
 })
 
