@@ -6,7 +6,16 @@
   --color-border: #313343;
   --color-accent: #9d90ff;
   --color-text: #e5e7eb;
-  --color-text-muted: #9ca3af;
+  --color-text-muted: #a7abbc;
+  --color-text-dim: #9096ad;
+  --color-code: #10111a;
+  --color-line: #282a38;
+  --color-glass: #191a28d9;
+  --color-teal: #86dbc5;
+  --color-yellow: #ecda8d;
+  --color-panel-top: #ffffff0a;
+  --layout-sidebar: 226px;
+  --layout-header: 64px;
 
   --font-sans: Inter, 'Noto Sans SC', system-ui, 'Microsoft YaHei', sans-serif;
   --font-code: 'JetBrains Mono', ui-monospace, Consolas, monospace;

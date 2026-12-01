@@ -1,0 +1,104 @@
+<script setup lang="ts">
+import UiIcon from '../components/UiIcon.vue'
+import { lessons, type LessonId } from './lessons'
+
+defineProps<{ completed: LessonId[]; courseLink: string }>()
+</script>
+
+<template>
+  <section class="hero glass">
+    <div class="hero-content">
+      <p class="eyebrow">
+        <span class="status-dot" /> DEVELOPER LEARNING WORKSPACE
+      </p>
+      <h1 id="project-title" lang="en">
+        Tech from the<br /><em>Inside Out.</em>
+      </h1>
+      <p class="hero-description">
+        从原理出发，用代码验证。沿着 JavaScript
+        路线，把看不见的运行机制变成可以观察和操作的实验。
+      </p>
+      <div class="actions">
+        <a :href="courseLink" class="button primary"
+          >{{ completed.length ? '继续学习' : '开始学习' }}<UiIcon name="arrow"
+        /></a>
+        <a href="/preview/paths" class="button"
+          ><UiIcon name="paths" />浏览路线</a
+        >
+      </div>
+    </div>
+    <div class="hero-art" aria-hidden="true">
+      <div class="orbit orbit-outer"></div>
+      <div class="orbit orbit-middle"></div>
+      <div class="orbit orbit-inner"></div>
+      <div class="art-axis art-axis-x"></div>
+      <div class="art-axis art-axis-y"></div>
+      <div class="art-layer art-layer-bottom"></div>
+      <div class="art-layer art-layer-middle"></div>
+      <div class="art-layer art-layer-top"><span>{ }</span></div>
+      <div class="art-chip art-chip-a">a</div>
+      <div class="art-chip art-chip-b">b</div>
+      <div class="art-chip art-chip-code">&lt;/&gt;</div>
+      <div class="art-caption">JS / VALUE → REFERENCE</div>
+    </div>
+  </section>
+
+  <section class="overview-section" aria-labelledby="learning-title">
+    <div class="section-heading">
+      <div>
+        <h2 id="learning-title">学习工作台</h2>
+        <p>沿路线建立概念，在课堂和实验中验证。</p>
+      </div>
+    </div>
+    <div class="overview-grid">
+      <article class="panel overview-course">
+        <div class="course-card-top">
+          <span class="js-mark">JS</span>
+          <div>
+            <h3>JavaScript · 值与对象</h3>
+            <p>4 个知识节点 · 3 个实验室预设</p>
+          </div>
+          <a
+            href="/preview/paths"
+            class="icon-link"
+            aria-label="查看 JavaScript 学习路线"
+            ><UiIcon name="diagonal"
+          /></a>
+        </div>
+        <ul class="overview-lessons">
+          <li v-for="lesson in lessons" :key="lesson.id">
+            <a :href="`/preview/classroom#${lesson.id}`">
+              <span
+                class="lesson-dot"
+                :class="{ done: completed.includes(lesson.id) }"
+              >
+                <UiIcon v-if="completed.includes(lesson.id)" name="check" />
+              </span>
+              {{ lesson.title
+              }}<span class="row-tail">{{
+                completed.includes(lesson.id) ? '已完成' : lesson.duration
+              }}</span>
+            </a>
+          </li>
+        </ul>
+      </article>
+      <article class="panel overview-lab">
+        <div class="course-card-top">
+          <span class="feature-icon"><UiIcon name="playground" /></span>
+          <div>
+            <h3>代码实验室</h3>
+            <p>读代码，逐步观察变量变化</p>
+          </div>
+        </div>
+        <pre
+          class="mini-code"
+        ><code><span class="syntax-key">const</span> a = { count: <span class="syntax-number">1</span> }
+<span class="syntax-key">const</span> b = a
+b.count = <span class="syntax-number">2</span></code></pre>
+        <a href="/preview/playground" class="text-link"
+          >打开实验室 <UiIcon name="arrow"
+        /></a>
+      </article>
+    </div>
+  </section>
+</template>

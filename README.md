@@ -13,7 +13,9 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-在浏览器打开终端显示的本地地址，默认是 `http://localhost:5173/`。Phase 00 入口显示项目名称和理念，直接启动即可。macOS、Linux 或 Windows Command Prompt 可将 `npm.cmd` 写成 `npm`。
+在浏览器打开终端显示的本地地址，默认是 `http://localhost:5173/`。Phase 01A 的学习首页、学习路线、交互课堂和代码实验室分别位于 `/preview/overview`、`/preview/paths`、`/preview/classroom`、`/preview/playground`。课程进度保存在当前浏览器。实验室按三个教学预设播放受控模拟，编辑区用于记录 JavaScript 草稿。
+
+macOS、Linux 或 Windows Command Prompt 可将 `npm.cmd` 写成 `npm`。
 
 ```powershell
 npm.cmd run check    # 格式、静态检查、类型、基础测试、生产构建
