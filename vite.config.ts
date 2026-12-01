@@ -4,6 +4,8 @@ import { defineConfig, loadEnv, type Connect } from 'vite'
 import { createAuthEndpoint } from './server/auth/http.ts'
 import { localClientIpHeader } from './server/auth/runtime.ts'
 import { createCoursesEndpoint } from './server/courses.ts'
+import { transactionDatabaseProvider } from './server/db/transactional.ts'
+import { createLearningEndpoint } from './server/learning/http.ts'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), [
@@ -12,13 +14,19 @@ export default defineConfig(({ mode }) => {
     'BETTER_AUTH_',
   ])
   const handle = createCoursesEndpoint(env)
-  const handleAuth = toNodeHandler(createAuthEndpoint(env))
+  const database = transactionDatabaseProvider(env)
+  const handleAuth = toNodeHandler(createAuthEndpoint(env, database))
+  const handleLearning = toNodeHandler(createLearningEndpoint(env, database))
   const apiMiddleware: Connect.NextHandleFunction = async (
     request,
     response,
     next,
   ) => {
     const path = request.url?.split('?')[0]
+    if (path === '/api/learning') {
+      await handleLearning(request, response)
+      return
+    }
     if (path === '/api/auth' || path?.startsWith('/api/auth/')) {
       request.headers[localClientIpHeader] = request.socket.remoteAddress
       await handleAuth(request, response)

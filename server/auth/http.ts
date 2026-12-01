@@ -1,8 +1,13 @@
 import { authProvider, localClientIpHeader } from './runtime.ts'
 import { readAuthEnv } from '../env.ts'
+import { transactionDatabaseProvider } from '../db/transactional.ts'
 import type { WorkspaceUser } from '../../shared/auth.ts'
+import {
+  jsonError as failure,
+  mutationRequestError,
+  privateHeaders as noStore,
+} from './request.ts'
 
-const noStore = { 'Cache-Control': 'private, no-store' }
 const mutations = new Set([
   '/api/auth/sign-up/email',
   '/api/auth/sign-in/email',
@@ -16,14 +21,11 @@ const publicErrors = new Set([
   'PASSWORD_TOO_LONG',
 ])
 
-function failure(error: string, status: number, extraHeaders?: HeadersInit) {
-  const headers = new Headers(extraHeaders)
-  headers.set('Cache-Control', noStore['Cache-Control'])
-  return Response.json({ error }, { status, headers })
-}
-
-export function createAuthEndpoint(env: NodeJS.ProcessEnv) {
-  const auth = authProvider(env)
+export function createAuthEndpoint(
+  env: NodeJS.ProcessEnv,
+  database = transactionDatabaseProvider(env),
+) {
+  const auth = authProvider(env, database)
 
   return async (request: Request) => {
     const path = new URL(request.url).pathname
@@ -49,16 +51,8 @@ export function createAuthEndpoint(env: NodeJS.ProcessEnv) {
       }
 
       const { BETTER_AUTH_URL } = readAuthEnv(env)
-      if (
-        request.headers.get('origin') !== BETTER_AUTH_URL ||
-        request.headers.get('sec-fetch-site') === 'cross-site'
-      ) {
-        return failure('untrusted_origin', 403)
-      }
-      const contentType = request.headers.get('content-type')?.split(';')[0]
-      if (contentType?.trim().toLowerCase() !== 'application/json') {
-        return failure('unsupported_media_type', 415)
-      }
+      const requestError = mutationRequestError(request, BETTER_AUTH_URL)
+      if (requestError) return requestError
       const ip =
         env.VERCEL === '1' ? 'x-vercel-forwarded-for' : localClientIpHeader
       if (!request.headers.get(ip)) return failure('auth_unavailable', 503)

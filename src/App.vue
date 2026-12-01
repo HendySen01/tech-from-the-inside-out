@@ -44,8 +44,7 @@ async function restoreSession(reset = false) {
     if (!current) location.replace(login)
   } catch {
     if (pending.signal.aborted) return
-    user.value = null
-    sessionError.value = true
+    if (!user.value) sessionError.value = true
   }
 }
 
@@ -120,6 +119,7 @@ onUnmounted(() => {
     :signing-out="signingOut"
     :sign-out-error="signOutError"
     @sign-out="signOut"
+    @session-changed="restoreSession(true)"
   />
   <AuthLayout v-else>
     <h1 id="auth-title">个人工作区</h1>

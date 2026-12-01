@@ -5,9 +5,9 @@ import { coursesPayload, type CourseSummary } from '../../shared/courses'
 import { javascript } from '../../shared/javascript'
 import { useLearningScope } from './learning-scope'
 import { lessons, type LessonId } from './lessons'
-import { presets } from './simulation'
+import { presets } from '../../shared/simulation'
 
-defineProps<{ completed: LessonId[]; courseLink: string }>()
+defineProps<{ completed: LessonId[]; courseLink: string; resuming: boolean }>()
 const { pageUrl } = useLearningScope()
 
 const course = shallowRef<CourseSummary>()
@@ -73,7 +73,8 @@ const upcoming = [
       </p>
       <div class="actions">
         <a :href="courseLink" class="button primary"
-          >{{ completed.length ? '继续学习' : '开始学习' }}<UiIcon name="arrow"
+          >{{ completed.length || resuming ? '继续学习' : '开始学习'
+          }}<UiIcon name="arrow"
         /></a>
         <a :href="pageUrl('paths')" class="button"
           ><UiIcon name="paths" />浏览路线</a
@@ -109,7 +110,9 @@ const upcoming = [
           <span class="js-mark" aria-hidden="true">JS</span>
           <span
             ><strong>{{ course?.title ?? javascript.title }}</strong
-            ><small>进入课程</small></span
+            ><small>{{
+              completed.length === lessons.length ? '课程已完成' : '进入课程'
+            }}</small></span
           >
           <UiIcon name="arrow" />
         </a>

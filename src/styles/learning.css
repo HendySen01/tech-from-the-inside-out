@@ -1,0 +1,71 @@
+.learning-sync {
+  padding: 2px clamp(16px, 4vw, 58px);
+  border-bottom: 1px solid var(--color-line);
+  background: #171820;
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+}
+
+.learning-sync-line,
+.learning-conflict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 10px;
+  min-height: 33px;
+}
+
+.learning-sync .button {
+  min-height: 28px;
+  padding: 3px 8px;
+  font-size: inherit;
+}
+
+.learning-conflict {
+  padding-block: 6px;
+  border-top: 1px solid var(--color-line);
+}
+
+.learning-conflict details {
+  flex: 1 0 min(100%, 240px);
+  min-width: 0;
+}
+
+.learning-conflict summary {
+  color: var(--color-text);
+}
+
+.learning-versions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.learning-versions > div {
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-code);
+}
+
+.learning-versions pre {
+  max-height: 8rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.learning-result,
+.quiz-history {
+  font-size: 0.8rem;
+}
+
+.experiment > .learning-result {
+  margin: 0 0 8px;
+}
+
+.quiz-history ol {
+  padding-inline-start: 1.25rem;
+}

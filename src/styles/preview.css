@@ -1575,6 +1575,10 @@ kbd {
 }
 
 @media (min-width: 1051px) {
+  .workspace-body:has(> .learning-sync) .main-workbench {
+    height: calc(100dvh - var(--layout-header) - 38px);
+  }
+
   .main-workbench {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);

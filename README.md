@@ -41,7 +41,7 @@ npm.cmd run dev
 
 `db:status` 先检查实际分支与迁移日志。更新环境变量后重启本地服务。打开 `/api/courses` 可查看已发布的课程目录。首页会读取该目录，连接不可用时仍可使用内置样课。迁移生成使用 `npm.cmd run db:generate -- --name=变更名`，提交前检查生成的 SQL。
 
-访客可访问 `/preview/*`。从「个人工作区」进入登录，或直接打开 `/register` 创建 development 账户。个人工作区的完成状态、答题和草稿按账户保存在当前浏览器。认证模型变更先用 `npm.cmd run auth:generate` 从 Better Auth 生成，再生成 Drizzle 迁移。
+访客可访问 `/preview/*`，访客记录保存在本机。从「个人工作区」进入登录，或直接打开 `/register` 创建 development 账户。个人工作区将完成状态、答题和草稿按账户同步到 Neon。已有账户可选择「导入本机旧记录」，离线编辑可在原标签页重试或在新标签页恢复本机草稿。认证模型变更先用 `npm.cmd run auth:generate` 从 Better Auth 生成，再生成 Drizzle 迁移。
 
 ## 目录与文档
 

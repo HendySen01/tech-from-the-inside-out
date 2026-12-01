@@ -1,5 +1,12 @@
-export type PresetId =
-  'alias' | 'copy' | 'primitive' | 'nested' | 'nested-copy' | 'rebind'
+export const presetIds = [
+  'alias',
+  'copy',
+  'primitive',
+  'nested',
+  'nested-copy',
+  'rebind',
+] as const
+export type PresetId = (typeof presetIds)[number]
 type Target = 'A' | 'B' | 'C' | 'D'
 
 export type Frame = {
@@ -163,15 +170,6 @@ export const presets: Record<PresetId, Preset> = {
     ],
   },
 }
-
-export const presetIds = [
-  'alias',
-  'copy',
-  'primitive',
-  'nested',
-  'nested-copy',
-  'rebind',
-] satisfies PresetId[]
 
 export function presetSource(id: PresetId): string {
   return presets[id].lines.join('\n')

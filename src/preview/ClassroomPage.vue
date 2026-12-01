@@ -1,29 +1,47 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { learningTextLimit } from '../../shared/learning'
 import LessonComplete from '../components/LessonComplete.vue'
 import LessonExperiment from '../components/LessonExperiment.vue'
 import LessonQuiz from '../components/LessonQuiz.vue'
 import UiIcon from '../components/UiIcon.vue'
 import { useLearningScope } from './learning-scope'
 import { lessons, type LessonId } from './lessons'
-import { presetSource } from './simulation'
+import { presetSource } from '../../shared/simulation'
 
 defineProps<{ completed: LessonId[]; storageWarning: boolean }>()
 defineEmits<{ toggleComplete: [id: LessonId] }>()
 
-const { pageUrl, storageKey } = useLearningScope()
+const { pageUrl, storageKey, sync } = useLearningScope()
 const practiceKey = storageKey('answers.v1.copy-practice')
-const practice = ref('')
+const guestPractice = ref('')
+const practice = computed(() => {
+  if (!sync) return guestPractice.value
+  const saved = sync.current('practice:copy-practice')
+  return saved?.kind === 'practice' ? saved.text : ''
+})
 const practiceStatus = ref('')
-try {
-  practice.value = localStorage.getItem(practiceKey) ?? ''
-  if (practice.value) practiceStatus.value = '已恢复本机草稿。'
-} catch {
-  practiceStatus.value = '此浏览器无法恢复草稿。'
+if (!sync) {
+  try {
+    guestPractice.value = localStorage.getItem(practiceKey) ?? ''
+    if (guestPractice.value) practiceStatus.value = '已恢复本机草稿。'
+  } catch {
+    practiceStatus.value = '此浏览器无法恢复草稿。'
+  }
 }
 
 function updatePractice(event: Event) {
-  practice.value = (event.target as HTMLTextAreaElement).value
+  const text = (event.target as HTMLTextAreaElement).value
+  if (sync) {
+    sync.set({ kind: 'practice', text })
+    if (sync.ready.value)
+      sync.set({
+        kind: 'position',
+        target: { page: 'classroom', lesson: 'check' },
+      })
+    return
+  }
+  guestPractice.value = text
   try {
     if (practice.value) localStorage.setItem(practiceKey, practice.value)
     else localStorage.removeItem(practiceKey)
@@ -107,6 +125,7 @@ function updatePractice(event: Event) {
           是用来追踪身份的标签，箭头表示引用关系，帮助你预测读写涉及哪个对象。
         </p>
         <LessonExperiment
+          id="primitive-values"
           title="原始值实验"
           :modes="['primitive']"
           prompt="预测给 b 重新赋值后，a 会读到几。"
@@ -149,6 +168,7 @@ function updatePractice(event: Event) {
           </li>
         </ol>
         <LessonExperiment
+          id="reference-operations"
           title="同一份设置的三种操作"
           :modes="['alias', 'copy', 'rebind']"
           prompt="每种方式都从 count = 1 开始。先预测输出，再观察哪条箭头或哪个属性发生变化。"
@@ -181,6 +201,7 @@ function updatePractice(event: Event) {
           <code>meta</code> 对象的箭头。
         </p>
         <LessonExperiment
+          id="nested-copying"
           title="复制外层与复制修改路径"
           :modes="['nested', 'nested-copy']"
           prompt="先预测 a.meta.count。沿 b → 外层对象 → meta → 嵌套对象读图，再比较两种输出。"
@@ -208,12 +229,6 @@ function updatePractice(event: Event) {
         <LessonQuiz
           id="reference-understanding"
           question="共享引用时，b.count = 2 改动了什么？"
-          :options="[
-            '对象 A 的 count',
-            '只有 b 的变量绑定',
-            'a 和 b 的两个对象',
-          ]"
-          correct="对象 A 的 count"
           feedback="答对了。两个绑定继续指向对象 A。"
           hint="沿着 b 的箭头找到写入发生的位置。"
           explanation="b.count 是对象属性的位置。赋值更新对象 A 的属性，a 和 b 的绑定仍指向 A。"
@@ -223,8 +238,6 @@ function updatePractice(event: Event) {
           id="nested-output"
           question="这段代码最后输出什么？"
           :code="presetSource('nested')"
-          :options="['1 2', '2 2', '1 1']"
-          correct="2 2"
           feedback="答对了。两次读取到达同一个嵌套对象。"
           hint="先画出 A.meta 和 B.meta 的箭头，再追踪 count 写到哪里。"
           explanation="展开只复制外层。两边的 meta 都指向对象 C，因此把 C.count 改成 2 后，两次读取都得到 2。"
@@ -245,12 +258,13 @@ function updatePractice(event: Event) {
           <textarea
             id="practice-answer"
             :value="practice"
+            :maxlength="sync ? learningTextLimit : undefined"
             rows="5"
             spellcheck="false"
             aria-describedby="practice-prompt"
             @input="updatePractice"
           />
-          <p class="muted" role="status">
+          <p v-if="!sync" class="muted" role="status">
             {{ practiceStatus || '输入会保存在此浏览器。' }}
           </p>
           <details class="explanation">

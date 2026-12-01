@@ -1,6 +1,11 @@
 import { inject, provide, type InjectionKey } from 'vue'
+import { useLearningSync, type LearningSync } from '../learning/sync'
 
-function learningScope(userId?: string) {
+function learningScope(userId?: string): {
+  pageUrl: (page: string) => string
+  storageKey: (key: string) => string
+  sync?: LearningSync
+} {
   const base = userId ? '/workspace' : '/preview'
   const namespace = userId
     ? `inside-out.workspace.${encodeURIComponent(userId)}`
@@ -14,8 +19,17 @@ function learningScope(userId?: string) {
 const scopeKey: InjectionKey<ReturnType<typeof learningScope>> =
   Symbol('learning scope')
 
-export function provideLearningScope(userId?: string) {
+export function provideLearningScope(
+  userId?: string,
+  onSessionChanged = () => {},
+) {
   const scope = learningScope(userId)
+  if (userId)
+    scope.sync = useLearningSync(
+      userId,
+      scope.storageKey('pending-learning.v1'),
+      onSessionChanged,
+    )
   provide(scopeKey, scope)
   return scope
 }

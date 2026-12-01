@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
-import type { Frame } from '../preview/simulation'
+import type { Frame } from '../../shared/simulation'
 
 const props = defineProps<{ frame?: Frame; previous?: Frame }>()
 const arrowId = useId()

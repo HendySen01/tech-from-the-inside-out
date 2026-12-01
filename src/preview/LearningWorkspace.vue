@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import UiIcon from '../components/UiIcon.vue'
 import type { WorkspaceUser } from '../../shared/auth'
+import { lessonIds } from '../../shared/learning'
+import { readLegacyLearning } from '../learning/legacy'
+import SyncStatus from '../learning/SyncStatus.vue'
 import { provideLearningScope } from './learning-scope'
 import ClassroomPage from './ClassroomPage.vue'
 import OverviewPage from './OverviewPage.vue'
@@ -14,8 +17,10 @@ const props = defineProps<{
   signingOut?: boolean
   signOutError?: string
 }>()
-defineEmits<{ signOut: [] }>()
-const { pageUrl, storageKey } = provideLearningScope(props.user?.id)
+const emit = defineEmits<{ signOut: []; sessionChanged: [] }>()
+const { pageUrl, storageKey, sync } = provideLearningScope(props.user?.id, () =>
+  emit('sessionChanged'),
+)
 
 const pages = [
   { id: 'overview', title: '学习首页', component: OverviewPage },
@@ -29,22 +34,73 @@ const page =
     ({ id }) => location.pathname.replace(/\/$/, '') === pageUrl(id),
   ) ?? pages[0]
 const progressKey = storageKey('lessons.v1')
-const completed = ref(readProgress(progressKey))
+const guestCompleted = ref(sync ? [] : readProgress(progressKey))
+const completed = computed(() =>
+  sync
+    ? lessonIds.filter((lesson) => {
+        const change = sync.current(`completion:${lesson}`)
+        return change?.kind === 'completion' && change.done
+      })
+    : guestCompleted.value,
+)
+const legacy = sync ? readLegacyLearning(storageKey) : []
 const storageWarning = ref(false)
 const nextLesson = computed(
   () => lessons.find(({ id }) => !completed.value.includes(id)) ?? lessons[0],
 )
-const courseLink = computed(() => pageUrl(`classroom#${nextLesson.value.id}`))
+const lastPosition = computed(() => {
+  const change = sync?.current('position')
+  return change?.kind === 'position' ? change.target : undefined
+})
+const courseLink = computed(() => {
+  const target = lastPosition.value
+  if (target?.page === 'playground')
+    return pageUrl(`playground?preset=${target.preset}`)
+  return pageUrl(`classroom#${target?.lesson ?? nextLesson.value.id}`)
+})
 
-function toggleComplete(id: LessonId) {
-  completed.value = completed.value.includes(id)
-    ? completed.value.filter((lesson) => lesson !== id)
-    : [...completed.value, id]
-  storageWarning.value = !saveProgress(progressKey, completed.value)
+function recordClassroomPosition(lesson: LessonId) {
+  if (sync?.ready.value)
+    sync.set({ kind: 'position', target: { page: 'classroom', lesson } })
 }
 
+function recordClassroomAnchor() {
+  const lesson = lessonIds.find((id) => id === location.hash.slice(1))
+  if (lesson) recordClassroomPosition(lesson)
+}
+
+function toggleComplete(id: LessonId) {
+  if (sync) {
+    sync.set({
+      kind: 'completion',
+      lesson: id,
+      done: !completed.value.includes(id),
+    })
+    recordClassroomPosition(id)
+    return
+  }
+  guestCompleted.value = completed.value.includes(id)
+    ? completed.value.filter((lesson) => lesson !== id)
+    : [...completed.value, id]
+  storageWarning.value = !saveProgress(progressKey, guestCompleted.value)
+}
+
+if (sync && page.id === 'classroom') {
+  watch(sync.ready, (ready) => {
+    if (ready)
+      recordClassroomPosition(
+        lessonIds.find((id) => id === location.hash.slice(1)) ??
+          nextLesson.value.id,
+      )
+  })
+  onUnmounted(() =>
+    window.removeEventListener('hashchange', recordClassroomAnchor),
+  )
+}
 onMounted(async () => {
   document.title = `${page.title} · Tech from the Inside Out`
+  if (sync && page.id === 'classroom')
+    window.addEventListener('hashchange', recordClassroomAnchor)
   await nextTick()
   const anchor = location.hash.slice(1)
   if (!anchor) return
@@ -123,6 +179,7 @@ onMounted(async () => {
       <p v-if="signOutError" class="auth-error account-error" role="alert">
         {{ signOutError }}
       </p>
+      <SyncStatus v-if="sync" :sync="sync" :legacy="legacy" />
       <main
         id="main-content"
         class="main-content"
@@ -134,6 +191,7 @@ onMounted(async () => {
           v-if="page.id === 'overview'"
           :completed="completed"
           :course-link="courseLink"
+          :resuming="!!lastPosition"
         />
         <PathsPage v-else-if="page.id === 'paths'" :completed="completed" />
         <ClassroomPage

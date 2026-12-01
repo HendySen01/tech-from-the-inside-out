@@ -1,29 +1,53 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { quizzes, type QuizId } from '../../shared/learning'
 import { useLearningScope } from '../preview/learning-scope'
 
 const props = defineProps<{
-  id: string
+  id: QuizId
   question: string
-  options: string[]
-  correct: string
   feedback: string
   hint: string
   explanation: string
   code?: string
 }>()
-const key = useLearningScope().storageKey(`answers.v1.${props.id}`)
-const answer = ref('')
+const { storageKey, sync } = useLearningScope()
+const quiz = quizzes[props.id]
+const key = storageKey(`answers.v1.${props.id}`)
+const guestAnswer = ref('')
+const correct = quiz.options.find(({ id }) => id === quiz.correct)?.label
 const storageWarning = ref(false)
-try {
-  const saved = localStorage.getItem(key)
-  if (saved !== null && props.options.includes(saved)) answer.value = saved
-} catch {
-  storageWarning.value = true
+if (!sync) {
+  try {
+    const saved = localStorage.getItem(key)
+    if (quiz.options.some(({ label }) => label === saved))
+      guestAnswer.value = saved ?? ''
+  } catch {
+    storageWarning.value = true
+  }
 }
 
+const answer = computed(() => {
+  if (!sync) return guestAnswer.value
+  const change = sync.current(`answer:${props.id}`)
+  return change?.kind === 'answer'
+    ? (quiz.options.find(({ id }) => id === change.choice)?.label ?? '')
+    : ''
+})
+const history = computed(() => sync?.history.value[props.id])
+
 function setAnswer(value: string) {
-  answer.value = value
+  if (sync) {
+    const choice = quiz.options.find(({ label }) => label === value)?.id ?? null
+    sync.set({ kind: 'answer', question: props.id, choice })
+    if (sync.ready.value)
+      sync.set({
+        kind: 'position',
+        target: { page: 'classroom', lesson: quiz.lesson },
+      })
+    return
+  }
+  guestAnswer.value = value
   try {
     if (value) localStorage.setItem(key, value)
     else localStorage.removeItem(key)
@@ -43,15 +67,19 @@ function setAnswer(value: string) {
     ><code>{{ code }}</code></pre>
     <fieldset class="quiz">
       <legend>{{ question }}</legend>
-      <label v-for="option in options" :key="option" class="quiz-option">
+      <label
+        v-for="option in quiz.options"
+        :key="option.id"
+        class="quiz-option"
+      >
         <input
           type="radio"
           :name="id"
-          :value="option"
-          :checked="answer === option"
-          @change="setAnswer(option)"
+          :value="option.label"
+          :checked="answer === option.label"
+          @change="setAnswer(option.label)"
         />
-        <span>{{ option }}</span>
+        <span>{{ option.label }}</span>
       </label>
     </fieldset>
     <p
@@ -76,6 +104,20 @@ function setAnswer(value: string) {
     >
       重做题目
     </button>
+    <details v-if="history?.first" class="explanation quiz-history">
+      <summary>答题记录 · {{ history.recent[0]?.number }} 次</summary>
+      <p>
+        首次 {{ history.first.score }} / 1 · 最近
+        {{ history.recent[0]?.score }} / 1
+      </p>
+      <ol aria-label="最近答题记录">
+        <li v-for="attempt in history.recent" :key="attempt.number">
+          第 {{ attempt.number }} 次 ·
+          {{ quiz.options.find(({ id }) => id === attempt.choice)?.label }} ·
+          {{ attempt.score }} / 1
+        </li>
+      </ol>
+    </details>
     <p v-if="storageWarning" class="muted" role="status">
       此浏览器无法保存答案，当前页面仍保留作答。
     </p>

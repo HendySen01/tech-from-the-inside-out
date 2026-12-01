@@ -1,14 +1,32 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import MemoryDiagram from '../components/MemoryDiagram.vue'
 import UiIcon from '../components/UiIcon.vue'
-import { presetIds, presets, presetSource, type PresetId } from './simulation'
+import { learningTextLimit } from '../../shared/learning'
+import {
+  presetIds,
+  presets,
+  presetSource,
+  type PresetId,
+} from '../../shared/simulation'
+import { useLearningScope } from './learning-scope'
 
+const { sync } = useLearningScope()
 const linkedPreset = presetIds.find(
   (id) => id === new URLSearchParams(location.search).get('preset'),
 )
 const selected = ref<PresetId>(linkedPreset ?? 'alias')
-const source = ref(presetSource(selected.value))
+const guestSource = ref(presetSource(selected.value))
+const source = computed(() => {
+  if (!sync) return guestSource.value
+  const draft = sync.current(`draft:${selected.value}`)
+  return draft?.kind === 'draft' && draft.text !== null
+    ? draft.text
+    : presetSource(selected.value)
+})
+const lastRun = computed(
+  () => sync?.records.value[`experiment:lab:${selected.value}`]?.output,
+)
 const step = ref(0)
 const running = ref(false)
 const lineNumbers = ref<HTMLElement>()
@@ -103,7 +121,11 @@ function pause() {
 function advance() {
   if (dirty.value || finished.value) return
   step.value += 1
-  if (finished.value) pause()
+  if (finished.value) {
+    pause()
+    sync?.set({ kind: 'experiment', experiment: 'lab', preset: selected.value })
+    recordPosition()
+  }
 }
 
 function toggleRun() {
@@ -118,20 +140,44 @@ function toggleRun() {
   if (running.value) timer = setInterval(advance, 650)
 }
 
-function reset() {
+function resetPlayback() {
   pause()
   step.value = 0
-  source.value = presetSource(selected.value)
   if (editor.value) editor.value.scrollTop = 0
   editorScroll.value = 0
   if (lineNumbers.value) lineNumbers.value.scrollTop = 0
+}
+
+function recordPosition() {
+  if (sync?.ready.value)
+    sync.set({
+      kind: 'position',
+      target: { page: 'playground', preset: selected.value },
+    })
+}
+
+function selectPreset() {
+  resetPlayback()
+  guestSource.value = presetSource(selected.value)
+  recordPosition()
+}
+
+function reset() {
+  if (sync && dirty.value)
+    sync.set({ kind: 'draft', preset: selected.value, text: null })
+  selectPreset()
 }
 
 function edit(event: Event) {
   const target = event.target as HTMLTextAreaElement
   pause()
   step.value = 0
-  source.value = target.value
+  if (sync) {
+    sync.set({ kind: 'draft', preset: selected.value, text: target.value })
+    recordPosition()
+  } else {
+    guestSource.value = target.value
+  }
 }
 
 function syncLines(event: Event) {
@@ -140,6 +186,15 @@ function syncLines(event: Event) {
 }
 
 onUnmounted(pause)
+if (sync) {
+  watch(sync.ready, (ready) => {
+    if (ready) recordPosition()
+  })
+  watch(source, () => {
+    pause()
+    step.value = 0
+  })
+}
 </script>
 
 <template>
@@ -153,12 +208,15 @@ onUnmounted(pause)
     <div class="lab-toolbar">
       <div class="preset-picker">
         <label for="lab-preset">教学预设</label>
-        <select id="lab-preset" v-model="selected" @change="reset">
+        <select id="lab-preset" v-model="selected" @change="selectPreset">
           <option v-for="id in presetIds" :key="id" :value="id">
             {{ presets[id].title }}
           </option>
         </select>
       </div>
+      <small v-if="lastRun" class="muted learning-result"
+        >上次同步输出 <code>{{ lastRun }}</code></small
+      >
       <div class="actions">
         <button
           type="button"
@@ -221,6 +279,7 @@ onUnmounted(pause)
             aria-labelledby="editor-title"
             aria-describedby="simulation-info"
             :value="source"
+            :maxlength="sync ? learningTextLimit : undefined"
             spellcheck="false"
             autocomplete="off"
             autocapitalize="off"
