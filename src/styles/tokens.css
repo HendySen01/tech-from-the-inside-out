@@ -1,0 +1,20 @@
+:root {
+  color-scheme: dark;
+
+  --color-background: #101116;
+  --color-surface: #181a23;
+  --color-border: #313343;
+  --color-accent: #9d90ff;
+  --color-text: #e5e7eb;
+  --color-text-muted: #9ca3af;
+
+  --font-sans: Inter, 'Noto Sans SC', system-ui, 'Microsoft YaHei', sans-serif;
+  --font-code: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-8: 2rem;
+  --radius-control: 6px;
+  --radius-panel: 8px;
+  --radius-overlay: 10px;
+}
