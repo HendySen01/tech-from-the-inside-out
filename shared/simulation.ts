@@ -24,13 +24,30 @@ export type MemoryFrame = {
   a: number | Target
   b: number | Target | null
   objects: { id: Target; count?: number; meta?: Target }[]
+  access?: { read?: ('a' | 'b')[]; write?: 'a' | 'b' }
   output?: string
 }
 
 type Bindings = { name: string; value: number }[]
 
+export type StateEntry =
+  { name: string; value: string } | { name: string; target: string }
+export type ObjectState = { id: string; properties: StateEntry[] }
+export type Evaluation = {
+  input: string
+  operation: string
+  result: string
+}
+
 export type ExecutionState =
   | { kind: 'values'; entries: { name: string; value: string }[] }
+  | {
+      kind: 'graph'
+      bindings: StateEntry[]
+      objects: ObjectState[]
+      evaluation?: Evaluation
+    }
+  | { kind: 'evaluation'; steps: Evaluation[] }
   | { kind: 'stack'; frames: { name: string; bindings?: Bindings }[] }
   | {
       kind: 'scope'
@@ -177,9 +194,28 @@ export const presets: Record<PresetId, Preset> = {
     lines: ['let a = 1', 'let b = a', 'b = 2', 'console.log(a, b)'],
     frames: [
       { note: '将数字 1 赋给 a。', a: 1, b: null, objects: [] },
-      { note: '读取 a 的值，将数字 1 赋给 b。', a: 1, b: 1, objects: [] },
-      { note: '重新给 b 赋值，a 仍然是 1。', a: 1, b: 2, objects: [] },
-      { note: '读取两个变量的值。', a: 1, b: 2, objects: [], output: '1 2' },
+      {
+        note: '先读 a，再用读到的值初始化 b。',
+        a: 1,
+        b: 1,
+        objects: [],
+        access: { read: ['a'], write: 'b' },
+      },
+      {
+        note: '现在只给 b 赋新值，a 仍是 1。',
+        a: 1,
+        b: 2,
+        objects: [],
+        access: { write: 'b' },
+      },
+      {
+        note: '分别读取 a 和 b。',
+        a: 1,
+        b: 2,
+        objects: [],
+        output: '1 2',
+        access: { read: ['a', 'b'] },
+      },
     ],
   },
   nested: nestedPreset(false),

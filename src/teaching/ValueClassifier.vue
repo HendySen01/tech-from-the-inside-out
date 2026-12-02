@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { shallowRef } from 'vue'
 import type { BlockOf } from '../../shared/teaching/schema'
 
 defineProps<{ block: BlockOf<'value-classifier'> }>()
@@ -70,7 +70,7 @@ const branches = [
         source: '[2, 4]',
         type: 'Object',
         tag: 'object',
-        note: '数组是对象的一种。用 Array.isArray(value) 确认识别结果。',
+        note: '数组属于 Object。要判断一个值是不是数组，可以用 Array.isArray(value)。',
       },
       {
         label: '普通对象',
@@ -90,34 +90,50 @@ const branches = [
   },
 ]
 
-const selected = ref(branches[0].examples[0])
+const selected = shallowRef(branches[0].examples[0])
 </script>
 
 <template>
   <h2>{{ block.title }}</h2>
   <p>{{ block.prompt }}</p>
   <div class="classifier">
-    <div class="classifier-branches">
-      <fieldset
-        v-for="branch in branches"
-        :key="branch.name"
-        :class="branch.tone"
-      >
-        <legend>{{ branch.name }}</legend>
-        <div class="classifier-options">
-          <button
+    <p class="tree-root path-active">JavaScript 的值</p>
+    <ul class="classifier-branches" aria-label="JavaScript 类型分类树">
+      <li v-for="branch in branches" :key="branch.name" :class="branch.tone">
+        <p
+          class="tree-branch"
+          :class="{ 'path-active': branch.examples.includes(selected) }"
+        >
+          {{ branch.name }}
+        </p>
+        <ul class="classifier-options">
+          <li
             v-for="example in branch.examples"
             :key="example.label"
-            type="button"
-            class="button"
-            :aria-pressed="selected.label === example.label"
-            @click="selected = example"
+            :class="{ 'path-active': selected === example }"
           >
-            {{ example.label }}
-          </button>
-        </div>
-      </fieldset>
-    </div>
+            <button
+              type="button"
+              class="button"
+              :aria-pressed="selected === example"
+              @click="selected = example"
+            >
+              <span>
+                {{ example.label }}
+                <small
+                  v-if="
+                    branch.tone === 'primitive' &&
+                    example.label.toLowerCase() !== example.type.toLowerCase()
+                  "
+                  >{{ example.type }}</small
+                >
+              </span>
+              <code>{{ example.source }}</code>
+            </button>
+          </li>
+        </ul>
+      </li>
+    </ul>
     <div class="classifier-result" role="status" aria-atomic="true">
       <dl>
         <div>
@@ -127,7 +143,7 @@ const selected = ref(branches[0].examples[0])
           </dd>
         </div>
         <div>
-          <dt>ECMAScript 语言类型</dt>
+          <dt>语言类型</dt>
           <dd>
             <code>{{ selected.type }}</code>
           </dd>
@@ -152,43 +168,85 @@ const selected = ref(branches[0].examples[0])
   border-radius: 12px;
   background: var(--color-surface);
 }
+.tree-root,
+.tree-branch {
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  padding: 5px 9px;
+  font-size: 0.83rem;
+  font-weight: 650;
+}
+.tree-root {
+  width: fit-content;
+  margin: 0 auto;
+}
 .classifier-branches {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   gap: 12px;
-}
-fieldset {
-  min-width: 0;
   margin: 0;
-  padding: 3px 10px 10px;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
+  padding: 14px 0 0;
+  list-style: none;
+  position: relative;
 }
-fieldset:has(button[aria-pressed='true']) {
-  border-color: #625685;
+.classifier-branches::before {
+  content: '';
+  position: absolute;
+  height: 14px;
+  left: 50%;
+  top: 0;
+  border-left: 1px solid var(--color-accent);
 }
-legend {
-  padding-inline: 5px;
-  font-size: 0.83rem;
-  font-weight: 650;
+.classifier-branches > li {
+  min-width: 0;
+  border-top: 1px solid var(--color-border);
+  padding-top: 6px;
 }
-.primitive legend {
-  color: #cec4ff;
+.classifier-branches > li:has(.tree-branch.path-active),
+.path-active {
+  border-color: var(--color-accent);
 }
-.object legend {
-  color: var(--color-teal);
+.tree-branch {
+  margin: 0;
 }
 .classifier-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  display: grid;
+  gap: 4px;
+  list-style: none;
+  padding: 0;
+  margin: 0 0 0 10px;
+  border-left: 1px solid var(--color-border);
+}
+.classifier-options > li {
+  position: relative;
+  padding-left: 12px;
+}
+.classifier-options > li::before {
+  content: '';
+  position: absolute;
+  width: 12px;
+  left: 0;
+  top: 50%;
+  border-top: 1px solid var(--color-border);
+}
+.classifier-options > li.path-active::before {
+  border-color: var(--color-accent);
 }
 .classifier-options .button {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
   min-height: 34px;
   padding: 4px 9px;
   font-size: 0.8rem;
 }
-.classifier-options .button[aria-pressed='true'] {
+.classifier-options small {
+  color: var(--color-text-muted);
+}
+.classifier-options .button[aria-pressed='true'],
+.tree-root.path-active,
+.tree-branch.path-active {
   border-color: var(--color-accent);
   background: #30284b;
   color: #f1eaff;
@@ -205,6 +263,11 @@ dl {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   margin: 0;
+}
+dl > div {
+  padding: 6px;
+  border-radius: 5px;
+  background: #30284b;
 }
 dt {
   color: var(--color-text-muted);
@@ -224,6 +287,12 @@ dd {
 @media (max-width: 560px) {
   .classifier-branches {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .tree-root {
+    margin-left: 0;
+  }
+  .classifier-branches::before {
+    left: 12px;
   }
 }
 </style>

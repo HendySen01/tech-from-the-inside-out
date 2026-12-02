@@ -1,4 +1,80 @@
-import type { Frame, Preset } from './simulation.ts'
+import type {
+  Evaluation,
+  Frame,
+  ObjectState,
+  Preset,
+  StateEntry,
+} from './simulation.ts'
+
+function value(name: string, value: string): StateEntry {
+  return { name, value }
+}
+
+function reference(name: string, target: string): StateEntry {
+  return { name, target }
+}
+
+function object(id: string, ...properties: StateEntry[]): ObjectState {
+  return { id, properties }
+}
+
+function graph(
+  line: number,
+  note: string,
+  bindings: StateEntry[],
+  objects: ObjectState[] = [],
+  output?: string,
+  evaluation?: Evaluation,
+): Frame {
+  return {
+    line,
+    note,
+    state: { kind: 'graph', bindings, objects, evaluation },
+    output,
+  }
+}
+
+function evaluate(
+  line: number,
+  note: string,
+  steps: Evaluation[],
+  output?: string,
+): Frame {
+  return { line, note, state: { kind: 'evaluation', steps }, output }
+}
+
+const draftLabel = value('label', '"draft"')
+const originalLabel = value('oldLabel', '"draft"')
+const savedLabel = value('label', '"saved"')
+const settings = reference('settings', 'A')
+const shared = reference('shared', 'A')
+const originalSettings = object('A', draftLabel)
+const editedSettings = object('A', value('label', '"archived"'))
+
+const view = reference('view', 'A')
+const snapshot = reference('snapshot', 'D')
+const next = reference('next', 'G')
+const viewRoot = object('A', reference('meta', 'B'), reference('theme', 'C'))
+const viewTheme = object('C', value('dark', 'true'))
+const originalView = [viewRoot, object('B', value('count', '1')), viewTheme]
+const snapshotObjects = [
+  object('D', reference('meta', 'E'), reference('theme', 'F')),
+  object('E', value('count', '1')),
+  object('F', value('dark', 'true')),
+]
+const nextObjects = [
+  object('G', reference('meta', 'H'), reference('theme', 'C')),
+  object('H', value('count', '2')),
+]
+const changedView = [viewRoot, object('B', value('count', '3')), viewTheme]
+
+const savedCart = reference('saved', 'A')
+const draftCart = reference('draft', 'B')
+const cartInput = value('input', '"02"')
+const savedRoot = object('A', reference('item', 'C'))
+const draftRoot = object('B', reference('item', 'C'))
+const originalItem = object('C', value('quantity', '1'))
+const editedItem = object('C', value('quantity', '2'))
 
 function observe(
   line: number,
@@ -59,37 +135,40 @@ export const valuesAndObjectsPresets = {
       'console.log(oldLabel, label, settings.label)',
     ],
     frames: [
-      observe(1, 'label 绑定到字符串 "draft"。', { label: '"draft"' }),
-      observe(2, 'oldLabel 得到字符串值。', {
-        label: '"draft"',
-        oldLabel: '"draft"',
-      }),
-      observe(3, '创建对象 A，label 属性取声明时的字符串值。', {
-        settings: '对象 A',
-        'A.label': '"draft"',
-      }),
-      observe(4, 'settings 与 shared 都取得 A 这个对象值。', {
-        settings: '对象 A',
-        shared: '对象 A',
-      }),
-      observe(5, '只改 label 的绑定，oldLabel 和 A.label 仍保存 "draft"。', {
-        label: '"saved"',
-        oldLabel: '"draft"',
-        'A.label': '"draft"',
-      }),
-      observe(6, '沿 shared 找到 A，给它的属性写入新字符串。', {
-        shared: '对象 A',
-        'A.label': '"archived"',
-        label: '"saved"',
-      }),
-      observe(
+      graph(1, '把字符串 "draft" 赋给 label。', [draftLabel]),
+      graph(2, '读取 label，把当时的字符串存到 oldLabel。', [
+        draftLabel,
+        originalLabel,
+      ]),
+      graph(
+        3,
+        '新建对象 A。它的 label 属性也拿到当时的字符串。',
+        [draftLabel, originalLabel, settings],
+        [originalSettings],
+      ),
+      graph(
+        4,
+        'settings 和 shared 都指向 A。',
+        [draftLabel, originalLabel, settings, shared],
+        [originalSettings],
+      ),
+      graph(
+        5,
+        '给变量 label 换一个值。看 oldLabel 和 A.label 有没有变化。',
+        [savedLabel, originalLabel, settings, shared],
+        [originalSettings],
+      ),
+      graph(
+        6,
+        '沿 shared 找到 A，再给 A 的 label 属性换一个值。',
+        [savedLabel, originalLabel, settings, shared],
+        [editedSettings],
+      ),
+      graph(
         7,
-        '最后一个值经 settings 访问同一个 A。',
-        {
-          oldLabel: '"draft"',
-          label: '"saved"',
-          'settings.label': '"archived"',
-        },
+        'settings 也指向 A，所以最后读到的是 "archived"。',
+        [savedLabel, originalLabel, settings, shared],
+        [editedSettings],
         'draft saved archived',
       ),
     ],
@@ -104,21 +183,49 @@ export const valuesAndObjectsPresets = {
       'console.log(joined, accepted, raw === count, raw == count)',
     ],
     frames: [
-      observe(1, '表单传来字符串 "02"，前导零是字符串的一部分。', {
-        raw: '"02"',
-      }),
-      observe(2, '加号在这里走字符串拼接，数字 1 转为字符串。', {
-        joined: '"021"',
-      }),
-      observe(3, 'Number 将字符串解析为数字 2，原绑定仍持有字符串。', {
-        raw: '"02"',
-        count: '2',
-      }),
-      observe(4, '两侧都是数字 2，全等成立。', { accepted: 'true' }),
-      observe(
+      evaluate(1, '引号内的 0 是字符串的一部分。', [
+        {
+          input: '"02"',
+          operation: '把字符串赋给 raw',
+          result: 'raw = "02"（String）',
+        },
+      ]),
+      evaluate(2, '这里的加号把两段文本接了起来。', [
+        {
+          input: '"02"（String）+ 1（Number）',
+          operation: '把 1 转成 "1"，再拼接',
+          result: '"021"（String）',
+        },
+      ]),
+      evaluate(3, 'raw 仍是原来的字符串。', [
+        {
+          input: '"02"（String）',
+          operation: 'Number(raw) 按数字读取',
+          result: '2（Number）',
+        },
+      ]),
+      evaluate(4, '两边都是数字 2。', [
+        {
+          input: '2（Number）=== 2（Number）',
+          operation: '直接比较同类型的值',
+          result: 'true',
+        },
+      ]),
+      evaluate(
         5,
-        'String 和 Number 不全等。宽松相等在这个组合中将字符串转换成数字。',
-        { 'raw === count': 'false', 'raw == count': 'true' },
+        '这两种比较用的是同一对输入，求值规则不同。',
+        [
+          {
+            input: '"02"（String）=== 2（Number）',
+            operation: '不同类型，直接返回 false',
+            result: 'false',
+          },
+          {
+            input: '"02"（String）== 2（Number）',
+            operation: '把 "02" 转成 2，再比较',
+            result: 'true',
+          },
+        ],
         '021 true false true',
       ),
     ],
@@ -133,42 +240,41 @@ export const valuesAndObjectsPresets = {
       'console.log(snapshot.meta.count, next.meta.count, next.theme === view.theme)',
     ],
     frames: [
-      observe(1, '当前视图的 meta 和 theme 都是独立对象。', {
-        'view.meta.count': '1',
-        'view.theme.dark': 'true',
-      }),
-      observe(2, '结构化克隆这份普通数据，快照的两个子对象都独立。', {
-        'snapshot.meta === view.meta': 'false',
-        'snapshot.theme === view.theme': 'false',
-      }),
-      observe(3, '新视图把根和 meta 换成新对象，未修改的 theme 继续共享。', {
-        'next.meta.count': '2',
-        'next.meta === view.meta': 'false',
-        'next.theme === view.theme': 'true',
-      }),
-      observe(
-        4,
-        '用原对象写入探针检查隔离。两个独立的 meta 都不受这次写入影响。',
-        {
-          'view.meta.count': '3',
-          'snapshot.meta.count': '1',
-          'next.meta.count': '2',
-        },
+      graph(
+        1,
+        '从 view 的对象 A 出发，meta 指向 B，theme 指向 C。',
+        [view],
+        originalView,
       ),
-      observe(
+      graph(
+        2,
+        '比较 A 和 D：快照的两个属性都连到了新对象。',
+        [view, snapshot],
+        [...originalView, ...snapshotObjects],
+      ),
+      graph(
+        3,
+        '比较 A 和 G：meta 连到新对象 H，theme 仍连到 C。',
+        [view, snapshot, next],
+        [...originalView, ...snapshotObjects, ...nextObjects],
+      ),
+      graph(
+        4,
+        '对照三个 meta：这次故意把旧对象 B 的 count 改成 3，E 和 H 的值保持原样。',
+        [view, snapshot, next],
+        [...changedView, ...snapshotObjects, ...nextObjects],
+      ),
+      graph(
         5,
-        '独立快照与选定路径都隔离了数量。主题身份对比仍为 true。',
-        {
-          'snapshot.meta.count': '1',
-          'next.meta.count': '2',
-          'next.theme === view.theme': 'true',
-        },
+        '快照读 E，新视图读 H。两个视图的 theme 还是同一个 C。',
+        [view, snapshot, next],
+        [...changedView, ...snapshotObjects, ...nextObjects],
         '1 2 true',
       ),
     ],
   },
   'cart-review': {
-    title: '购物车草稿污染已提交数据',
+    title: '草稿为什么改到了已保存的数量？',
     lines: [
       'const saved = { item: { quantity: 1 } }',
       'const draft = { ...saved }',
@@ -177,23 +283,41 @@ export const valuesAndObjectsPresets = {
       'console.log(saved.item.quantity, draft.item.quantity)',
     ],
     frames: [
-      observe(1, '已提交购物车持有商品对象 A。', {
-        'saved.item': '对象 A',
-        'A.quantity': '1',
-      }),
-      observe(2, '展开创建了新的购物车根对象，item 仍指向 A。', {
-        'draft === saved': 'false',
-        'draft.item === saved.item': 'true',
-      }),
-      observe(3, '表单里的输入是字符串。', { input: '"02"' }),
-      observe(4, 'Number 把 "02" 换算为数字 2。属性写入落在共享的 A。', {
-        'A.quantity': '2',
-        'draft.item': '对象 A',
-      }),
-      observe(
+      graph(
+        1,
+        '已保存的购物车是 A，里面的商品是 C。',
+        [savedCart],
+        [savedRoot, originalItem],
+      ),
+      graph(
+        2,
+        '草稿获得新外层 B，商品仍指向 C。',
+        [savedCart, draftCart],
+        [savedRoot, draftRoot, originalItem],
+      ),
+      graph(
+        3,
+        '输入框给出字符串 "02"。预测下一行会把什么值写到哪里。',
+        [savedCart, draftCart, cartInput],
+        [savedRoot, draftRoot, originalItem],
+      ),
+      graph(
+        4,
+        '转换得到数字 2。沿 draft → B → item → C，改的是 C 的 quantity。',
+        [savedCart, draftCart, cartInput],
+        [savedRoot, draftRoot, editedItem],
+        undefined,
+        {
+          input: '"02"（String）',
+          operation: 'Number(input)',
+          result: '2（Number）',
+        },
+      ),
+      graph(
         5,
-        '两个根对象读同一个商品对象，已提交的数量也变了。',
-        { 'saved.item.quantity': '2', 'draft.item.quantity': '2' },
+        '两条读取路线在 C 汇合，所以已保存数量也成了 2。',
+        [savedCart, draftCart, cartInput],
+        [savedRoot, draftRoot, editedItem],
         '2 2',
       ),
     ],

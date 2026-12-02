@@ -43,6 +43,17 @@ function changed(object: MemoryFrame['objects'][number]) {
   const previous = props.previous?.objects.find(({ id }) => id === object.id)
   return previous !== undefined && previous.count !== object.count
 }
+
+const incoming = computed(
+  () =>
+    props.frame?.objects.map(({ id }) => ({
+      id,
+      count:
+        Object.values(bindings.value ?? {}).filter((value) => value === id)
+          .length +
+        (props.frame?.objects.filter(({ meta }) => meta === id).length ?? 0),
+    })) ?? [],
+)
 </script>
 
 <template>
@@ -104,6 +115,8 @@ function changed(object: MemoryFrame['objects'][number]) {
           <small v-if="typeof value === 'string'">→ 对象 {{ value }}</small>
           <small v-else-if="value === null">未绑定</small>
           <strong v-else class="memory-value mono">{{ value }}</strong>
+          <small v-if="frame.access?.read?.includes(variable)">读取</small>
+          <small v-if="frame.access?.write === variable">写入</small>
         </div>
         <div
           v-for="object in frame.objects"
@@ -123,6 +136,12 @@ function changed(object: MemoryFrame['objects'][number]) {
             >count <strong>{{ object.count }}</strong></code
           >
           <small v-if="changed(object)" class="state-label">属性已更新</small>
+          <small
+            v-else-if="
+              incoming.some(({ id, count }) => id === object.id && count > 1)
+            "
+            >共享</small
+          >
         </div>
       </div>
     </template>

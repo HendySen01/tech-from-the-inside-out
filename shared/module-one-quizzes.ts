@@ -1,7 +1,7 @@
 export const moduleOneQuizzes = {
   'types-understand': {
     lesson: 'value-types',
-    title: '理解题 · 类型与标签',
+    title: '标签相同，类型也相同吗？',
     options: [
       { id: 'both-object', label: '都是 Object，因为标签都是 "object"' },
       { id: 'null-and-object', label: '分别是 Null 和 Object，标签相同' },
@@ -10,7 +10,7 @@ export const moduleOneQuizzes = {
   },
   'types-compare': {
     lesson: 'value-types',
-    title: '对比题 · 筛出有限数',
+    title: '哪种检查只接受有限的数字？',
     options: [
       { id: 'check-type', label: "typeof input === 'number'" },
       { id: 'check-nan', label: '!Number.isNaN(input)' },
@@ -28,7 +28,7 @@ export const moduleOneQuizzes = {
   },
   'types-transfer': {
     lesson: 'value-types',
-    title: '迁移检验',
+    title: '怎样确认它是数组？',
     options: [
       { id: 'typeof-array', label: "typeof input === 'array'" },
       { id: 'typeof-object', label: "typeof input === 'object'" },
@@ -46,7 +46,7 @@ export const moduleOneQuizzes = {
   },
   'binding-transfer': {
     lesson: 'values',
-    title: '迁移检验',
+    title: '这个变量需要换值吗？',
     options: [
       { id: 'later-write', label: 'const 声明后允许一次独立赋值' },
       { id: 'freeze-all', label: 'const 会冻结其绑定的所有对象' },
@@ -64,7 +64,7 @@ export const moduleOneQuizzes = {
   },
   'primitive-transfer': {
     lesson: 'primitive-object',
-    title: '迁移检验',
+    title: '大写结果去了哪里？',
     options: [
       { id: 'overwrite-string', label: '原字符串的字符被原地改写' },
       { id: 'new-string', label: '原字符串不变，方法返回新值' },
@@ -82,7 +82,7 @@ export const moduleOneQuizzes = {
   },
   'conversion-transfer': {
     lesson: 'conversion',
-    title: '迁移检验',
+    title: '怎样区分空白和零？',
     options: [
       { id: 'reject-empty', label: '先排除空白，再转换并校验整数' },
       { id: 'boolean-test', label: '只看 Boolean(raw)' },
@@ -100,7 +100,7 @@ export const moduleOneQuizzes = {
   },
   'identity-transfer': {
     lesson: 'references',
-    title: '迁移检验',
+    title: '属性一样，就是同一个对象吗？',
     options: [
       { id: 'same-shape', label: 'true，形状相同' },
       { id: 'same-properties', label: 'true，属性值相同' },
@@ -118,7 +118,7 @@ export const moduleOneQuizzes = {
   },
   'spread-transfer': {
     lesson: 'copies',
-    title: '迁移检验',
+    title: '展开会复制哪些属性？',
     options: [
       { id: 'all-properties', label: '所有属性和原型' },
       { id: 'own-enumerable', label: '自身可枚举属性值' },
@@ -136,7 +136,7 @@ export const moduleOneQuizzes = {
   },
   'deep-transfer': {
     lesson: 'deep-copy',
-    title: '迁移检验',
+    title: '怎样让没改过的主题继续共享？',
     options: [
       { id: 'json-roundtrip', label: '对全部对象执行 JSON 往返' },
       { id: 'copy-path', label: '新建根和被改的分支，保留未变分支' },
@@ -154,7 +154,7 @@ export const moduleOneQuizzes = {
   },
   'cart-transfer': {
     lesson: 'check',
-    title: '迁移检验',
+    title: '哪种修改能保住旧数量？',
     options: [
       { id: 'root-only', label: '只复制购物车根对象' },
       { id: 'direct-write', label: '直接给旧商品写入字符串' },

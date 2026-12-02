@@ -5,6 +5,7 @@ import {
   type TeachingCourse,
 } from '../../shared/teaching/schema'
 import UiIcon from '../components/UiIcon.vue'
+import { focusLocation } from '../preview/location-focus'
 import LessonRenderer from './LessonRenderer.vue'
 
 const props = withDefaults(
@@ -86,7 +87,7 @@ watch(
   { immediate: true },
 )
 
-async function followAnchor() {
+async function followAnchor(initial = false) {
   const anchor = fragment()
   const [id] = anchor.split('--')
   if (id && !lessons.value.some(({ lesson }) => lesson.id === id)) return
@@ -100,10 +101,13 @@ async function followAnchor() {
   const heading = target?.querySelector<HTMLElement>('h1, h2, summary')
   target?.scrollIntoView?.()
   if (heading) {
-    // The fragment locates the section. Focus the title so the whole section never gets an outline.
     if (heading.matches('h1, h2')) heading.tabIndex = -1
-    heading.focus({ preventScroll: true })
+    focusLocation(heading, initial)
   }
+}
+
+function onHashChange() {
+  void followAnchor()
 }
 
 let initialFocusTimer = 0
@@ -111,18 +115,18 @@ let initialFocusTimer = 0
 function followInitialAnchor() {
   // Chrome can finish native fragment navigation after Vue mounts and clear focus.
   initialFocusTimer = window.setTimeout(() => {
-    if (fragment() === initialAnchor) void followAnchor()
+    if (fragment() === initialAnchor) void followAnchor(true)
   })
 }
 
 onMounted(() => {
-  window.addEventListener('hashchange', followAnchor)
+  window.addEventListener('hashchange', onHashChange)
   if (!initialAnchor) return
   if (document.readyState === 'complete') followInitialAnchor()
   else window.addEventListener('load', followInitialAnchor, { once: true })
 })
 onUnmounted(() => {
-  window.removeEventListener('hashchange', followAnchor)
+  window.removeEventListener('hashchange', onHashChange)
   window.removeEventListener('load', followInitialAnchor)
   window.clearTimeout(initialFocusTimer)
 })

@@ -22,3 +22,7 @@ kbd {
   outline: 2px solid var(--color-accent);
   outline-offset: 3px;
 }
+
+[data-initial-anchor-focus]:focus {
+  outline: none;
+}

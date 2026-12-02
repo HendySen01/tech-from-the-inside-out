@@ -2,15 +2,23 @@
 import { computed } from 'vue'
 import type { Frame } from '../../shared/simulation'
 import MemoryDiagram from './MemoryDiagram.vue'
+import ObjectStateDiagram from './ObjectStateDiagram.vue'
+import EvaluationFlow from './EvaluationFlow.vue'
 
 const props = defineProps<{ frame?: Frame; previous?: Frame }>()
 const state = computed(() =>
   props.frame && 'state' in props.frame ? props.frame.state : undefined,
 )
+const priorState = computed(() =>
+  props.previous && 'state' in props.previous
+    ? props.previous.state
+    : undefined,
+)
 const headings = {
   stack: '调用栈 · 栈顶在上',
   scope: '作用域链 · 从内向外',
   values: '当前观察值',
+  evaluation: '运算过程',
 }
 </script>
 
@@ -19,6 +27,11 @@ const headings = {
     v-if="!state"
     :frame="frame && 'objects' in frame ? frame : undefined"
     :previous="previous && 'objects' in previous ? previous : undefined"
+  />
+  <ObjectStateDiagram
+    v-else-if="state.kind === 'graph'"
+    :graph="state"
+    :previous="priorState?.kind === 'graph' ? priorState : undefined"
   />
   <div
     v-else
@@ -65,6 +78,10 @@ const headings = {
         </div>
       </li>
     </ol>
+    <EvaluationFlow
+      v-else-if="state.kind === 'evaluation'"
+      :steps="state.steps"
+    />
     <dl v-else class="execution-values">
       <div v-for="{ name, value } in state.entries" :key="name">
         <dt>

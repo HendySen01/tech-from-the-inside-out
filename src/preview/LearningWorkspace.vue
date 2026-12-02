@@ -6,6 +6,7 @@ import { lessonIds } from '../../shared/learning'
 import { readLegacyLearning } from '../learning/legacy'
 import SyncStatus from '../learning/SyncStatus.vue'
 import { provideLearningScope } from './learning-scope'
+import { focusLocation } from './location-focus'
 import ClassroomPage from './ClassroomPage.vue'
 import OverviewPage from './OverviewPage.vue'
 import PathsPage from './PathsPage.vue'
@@ -114,7 +115,7 @@ onMounted(async () => {
   if (!anchor) return
   const target = document.getElementById(anchor)
   target?.scrollIntoView?.()
-  target?.focus({ preventScroll: true })
+  if (target?.tabIndex === -1) focusLocation(target, true)
 })
 </script>
 

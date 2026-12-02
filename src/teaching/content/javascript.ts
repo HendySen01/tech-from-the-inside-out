@@ -31,15 +31,13 @@ const content: Partial<
         type: 'explanation',
         id: 'settings-draft',
         paragraphs: [
-          text(
-            '假设设置页先从当前配置创建一份编辑草稿。你只修改草稿中的计数，预览却马上变了。要判断哪里共享了数据，先问每个变量当前存着什么值。',
-          ),
+          text('把正在执行的行和状态图对照着看。写入 b 时，a 还是原来的值。'),
         ],
       },
       {
         type: 'concept',
         id: 'names-and-identity',
-        title: '把名字、值和对象身份分开',
+        title: '回看赋值的两个动作',
         paragraphs: [
           text(
             '可以把变量绑定想象成一张表。执行 ',
@@ -59,7 +57,7 @@ const content: Partial<
             ' 的绑定改变。',
           ),
           text(
-            '对象值带有身份。同样的属性内容可以出现在两个不同对象里。图中的 A、B、C 和 D 是用来追踪身份的标签，箭头表示引用关系，帮助你预测读写涉及哪个对象。',
+            '接下来会遇到对象值。赋值的步骤依旧是先读取右边，再写入左边。拿到同一个对象后，两处读取它的属性时会怎样？后面会用一张图验证。',
           ),
         ],
       },
@@ -85,18 +83,18 @@ const content: Partial<
         id: 'shared-settings',
         paragraphs: [
           text(
-            '编辑草稿时，如果只执行 ',
+            '执行 ',
             code('const b = a'),
-            '，',
+            ' 后，可以从 ',
             code('b'),
-            ' 得到的是原来那个对象。读图时先找变量名，再沿箭头找对象身份，最后读对象卡片上的属性。',
+            ' 的箭头找到对象，再读对象里的属性。两条箭头汇合时，两次读取都到同一处。',
           ),
         ],
       },
       {
         type: 'concept',
         id: 'property-write',
-        title: '跟着一次属性写入',
+        title: '从变量找到要改的属性',
         steps: [
           text(
             code('const a = { count: 1 }'),
@@ -176,9 +174,12 @@ const content: Partial<
         paragraphs: [
           text(
             code('{ ...a }'),
-            ' 创建新外层对象，并把源对象的自有可枚举属性值复制过去。',
+            ' 只读取对象自身且允许被枚举的属性。继承来的属性不在其中，Symbol 键只要符合这两个条件也会被读到。',
+          ),
+          text(
+            '如果读取属性时调用了 getter（读取时执行的函数），新对象得到的是它返回的值。',
             code('meta'),
-            ' 的值本身引用了一个对象，复制这个属性后，两张外层卡片各有一条指向同一个嵌套对象的箭头。',
+            ' 在这里也是一个属性值，复制后两条箭头仍通往同一个对象。',
           ),
         ],
       },
@@ -187,7 +188,7 @@ const content: Partial<
         id: 'nested-walkthrough',
         experimentId: 'nested-copying',
         runner: 'step-simulation',
-        title: '复制外层与复制修改路径',
+        title: '对照外层复制和两层复制',
         modes: ['nested', 'nested-copy'],
         prompt:
           '先预测 a.meta.count。沿 b → 外层对象 → meta → 嵌套对象读图，再比较两种输出。',
@@ -195,20 +196,20 @@ const content: Partial<
       {
         type: 'comparison',
         id: 'draft-copy-path',
-        title: '设置草稿怎样避免提前修改原数据？',
+        title: '同一个改动，两种结果',
         cases: [
           {
             description: text(
-              '编辑器需要在用户点击保存前保留原配置。只复制外层时，写入草稿的 ',
+              '只复制外层时，修改 b 的 ',
               code('meta.count'),
-              ' 会同时影响原预览。',
+              '，从 a 也能读到新值。',
             ),
           },
           {
             description: text(
               '复制外层和本次要修改的 ',
               code('meta'),
-              ' 后，可以独立编辑计数，其他字段仍沿用原来的值。',
+              ' 后，两边的 count 可以分别修改。',
             ),
           },
         ],
@@ -468,7 +469,7 @@ const content: Partial<
         id: 'scope-experiment',
         experimentId: 'scope-lookup',
         runner: 'step-simulation',
-        title: '逐层跟踪名字查找',
+        title: '沿作用域查找变量',
         prompt:
           '停在第 6 行观察两次查找。同一行可以对应多个状态，注意 rate 在哪一层找到。',
         modes: ['lexical-scope'],
