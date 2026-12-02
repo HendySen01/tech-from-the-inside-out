@@ -150,8 +150,8 @@ const knowledge = ref<KnowledgeSettings>({
 const stageSettings = ref<Record<Unit, Pick<Settings, 'model' | 'thinking'>>>({
   plan: { model: 'deepseek-flash', thinking: 'none' },
   body: { model: 'deepseek-v4-pro', thinking: 'none' },
-  lab: { model: 'deepseek-v4-pro', thinking: 'high' },
-  assessment: { model: 'deepseek-v4-pro', thinking: 'high' },
+  lab: { model: 'deepseek-v4-pro', thinking: 'none' },
+  assessment: { model: 'deepseek-v4-pro', thinking: 'none' },
 })
 const liveLabels = {
   connected: '正在接收',

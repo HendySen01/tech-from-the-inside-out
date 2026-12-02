@@ -21,9 +21,13 @@ import {
 } from '../server/course-generation/provider.ts'
 import { type StreamProgress } from '../server/course-generation/responses-stream.ts'
 import {
+  materialize,
   modularPrompt,
   units,
+  validateUnit,
 } from '../server/course-generation/modular-protocol.ts'
+import { labFrames } from '../shared/teaching/configured-lab.ts'
+import { responsesOutputSchema } from '../server/course-generation/responses-schema.ts'
 import { performStudioAction } from '../server/course-generation/studio-actions.ts'
 import {
   studioJobs,
@@ -523,7 +527,7 @@ test('keeps the prompt prefix stable across topics and keeps dynamic evidence at
   }
 })
 
-test('projects a single configured experiment for lesson ten', () => {
+test('projects only the lesson ten experiment choices and shares the teaching prefix', () => {
   const lessonTen = selectLesson('javascript', '10')
   const { prompt, outputSchema } = modularPrompt(
     lessonTen,
@@ -532,12 +536,132 @@ test('projects a single configured experiment for lesson ten', () => {
     true,
     [],
   )
-  const schema = JSON.stringify(outputSchema)
-  expect(schema).toContain('"const":"configured-lab"')
-  expect(schema).not.toContain('"const":"configured-diagram"')
+  const schema = JSON.stringify(responsesOutputSchema(false, outputSchema))
+  expect(JSON.parse(schema).required).toEqual([
+    'title',
+    'prompt',
+    'input',
+    'cases',
+  ])
+  expect(schema).not.toMatch(/graph|actions|runner|experimentId/)
+  expect(Buffer.byteLength(schema)).toBeLessThan(1000)
   const planPrompt = modularPrompt(lessonTen, 'plan', undefined, true, [])
-  const stableLines = planPrompt.prompt.system.split('\n').slice(0, 5)
-  expect(prompt.system.split('\n').slice(0, 5)).toEqual(stableLines)
+  const stableLines = planPrompt.prompt.system.split('\n').slice(0, 7)
+  expect(prompt.system.split('\n').slice(0, 7)).toEqual(stableLines)
+  expect(Buffer.byteLength(stableLines.join('\n'))).toBeGreaterThan(812)
+  const assessment = modularPrompt(lessonTen, 'assessment', undefined, true, [])
+  const quizSchema = responsesOutputSchema(false, assessment.outputSchema)
+  expect(quizSchema.required).toEqual([
+    'prediction',
+    'practice',
+    'functionValue',
+    'chooseForm',
+  ])
+  expect(
+    Object.values(
+      quizSchema.properties as Record<string, { type: string }>,
+    ).map(({ type }) => type),
+  ).toEqual(['object', 'object', 'object', 'object'])
+})
+
+test('compiles lesson ten choices into a repeatable parameter and return trace', () => {
+  const lessonTen = selectLesson('javascript', '10')
+  const plan = {
+    additionalObjectives: ['能区分返回行为'],
+    priorKnowledge: ['函数调用与返回值'],
+    scenario: '用同一整数做翻倍',
+    durationMinutes: 25,
+  }
+  const spec = {
+    title: '换一个实参',
+    prompt: '先预测三个方案的调用结果，再逐步观察。',
+    input: { min: -4, initial: 3, max: 8 },
+    cases: [
+      { form: 'block-no-return', label: '块体没有 return' },
+      { form: 'expression', label: '表达式体' },
+      { form: 'block-return', label: '块体写出 return' },
+    ],
+  }
+  const convert = (value: unknown) =>
+    validateUnit(JSON.stringify(value), 'lab', lessonTen, plan, true, true).lab!
+  const [experiment] = materialize(convert(spec).observations)
+  expect(experiment.block.type).toBe('configured-lab')
+  if (experiment.block.type !== 'configured-lab') throw new Error('Missing lab')
+  const { config } = experiment.block
+  expect(config.scenarios.map(({ id }) => id)).toEqual(
+    spec.cases.map(({ form }) => form),
+  )
+  for (const mode of config.scenarios) {
+    for (const n of [-4, 0, 3, 8]) {
+      const frames = labFrames(config, mode, { n })
+      const printed =
+        mode.id === 'block-no-return' ? 'undefined' : String(n * 2)
+      expect(frames[2].values.get('product')).toBe(n * 2)
+      expect(
+        frames.slice(0, -1).every(({ output }) => output.length === 0),
+      ).toBe(true)
+      expect(frames.at(-1)?.output).toEqual([printed])
+      expect(mode.code[(frames[1].line ?? 0) - 1]).toContain('double(n)')
+    }
+  }
+  expect(() =>
+    convert({ ...spec, cases: [spec.cases[0], ...spec.cases.slice(0, 2)] }),
+  ).toThrow()
+  expect(() =>
+    convert({ ...spec, input: { ...spec.input, initial: 0 } }),
+  ).toThrow()
+})
+
+test('requires code rather than citation URLs for lesson ten assessment exercises', () => {
+  const lessonTen = selectLesson('javascript', '10')
+  const plan = {
+    additionalObjectives: [],
+    priorKnowledge: ['函数调用与返回值'],
+    scenario: '用同一整数做翻倍',
+    durationMinutes: 25,
+  }
+  const question = {
+    title: '预测结果',
+    question: '这段代码输出什么？',
+    options: ['8', 'undefined'],
+    correctOptionIndex: 0,
+    correctFeedback: '表达式体返回乘积。',
+    hint: '先算 4 乘以 2。',
+    analysis: { label: '计算结果', body: '表达式的值作为返回值。' },
+    objectiveIndices: [0],
+  }
+  const spec = {
+    prediction: { ...question, code: 'console.log((n => n * 2)(4))' },
+    practice: {
+      title: '改实参',
+      prompt: '试试 -3 和 0。',
+      responseLabel: '你的预测',
+      starterCode: 'const double = (n) => n * 2',
+      analysis: question.analysis,
+      objectiveIndices: [0],
+    },
+    functionValue: { ...question, title: '变量里的函数' },
+    chooseForm: { ...question, title: '选择声明或表达式' },
+  }
+  const convert = (value: unknown) =>
+    validateUnit(
+      JSON.stringify(value),
+      'assessment',
+      lessonTen,
+      plan,
+      true,
+      true,
+    ).assessment!
+  expect(materialize(convert(spec).prediction)[0].block).toMatchObject({
+    type: 'prediction',
+    sample: { language: 'javascript', source: spec.prediction.code },
+  })
+  expect(() =>
+    convert({ ...spec, prediction: { ...spec.prediction, code: url } }),
+  ).toThrow()
+  expect(() =>
+    convert({ ...spec, practice: { ...spec.practice, starterCode: url } }),
+  ).toThrow()
 })
 
 test('streams hybrid fixtures, archives a failed stage, resumes only missing stages and records citations', async () => {
