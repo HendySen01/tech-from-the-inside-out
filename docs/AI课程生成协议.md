@@ -10,17 +10,21 @@ npm run course -- validate javascript scope --revision 1
 npm run course -- preview javascript scope --revision 1
 npm run course -- generate javascript 11 --block draft-js-11-b2 --revision 1
 npm run course -- validate javascript 11 --revision 2
+npm run course -- preview javascript 09 --revision 1 --example function-call
+npm run course -- preview javascript 09 --revision 1 --example inventory
 ```
 
 打开预览命令打印的本机地址。预览固定在启动时选中的版本，可以操作受控实验、选择题、解析和练习。再次生成同一课时会重用最新的结构合格草稿。单块生成必须显式指定最新版本和内容块 ID，成功后创建新版本。可以按旧版本预览或校验。默认路径为 `.cache/course-generation/javascript/<课次>/r00001.json`，任务状态追加到同一根目录的 `jobs/<任务ID>.jsonl`。文件已被 Git 忽略。
+
+两个 `--example` 选项从现有第 09 课离线校订第 1 版读取课件，在预览内存中替换实验环节。`function-call` 提供本课交互实验，`inventory` 对照同一运行器在库存对象上的表现。两项预览均保留原草稿和 `invalid-output` 任务记录。
 
 ## Prompt 与结构化输出
 
 [Prompt 组装](../server/course-generation/protocol.ts) 将指令与数据分为两条消息。上下文包含 56 课的目录和先修图、目标课节在总纲中的完整相关行、Phase 04A.2 教学协议、Module 1 已验收的变量与绑定课、[能力目录](教学组件能力目录.md)、按模块选择的官方技术资料及从运行时 Schema 生成的 JSON Schema。替换内容块时带上当前完整课节、原环节及目标 ID，现有私有评分键留在本地。材料来源限签入仓库的公开内容，身份配置和学习记录留在学习工作区。
 
-Prompt 版本为 `javascript-lesson-v2`。第 09 课使用 Module 1 的第 02 课样例及其直接先修第 08 课。修改指令、输出协议或能力约束时更新版本。大纲、参考课和文档变化也会反映在实际消息的 SHA-256 摘要中。
+Prompt 版本为 `javascript-lesson-v3`。第 09 课使用 Module 1 的第 02 课样例及其直接先修第 08 课。完整模型输出示例来自 [第 11 课六环节 JSON](../shared/teaching/examples/scope-generation.json)，由 Mock 和协议测试共同消费。声明式组件的完整 JSON 与生成 Schema 一起注入。版本与上下文 SHA-256 记录在任务回执中。
 
-以下为单块输出示例。完整课节返回 `objectives`、`priorKnowledge`、`durationMinutes` 和 `items`，并覆盖六个环节。
+以下为单块输出示例。完整课节返回 `objectives`、`priorKnowledge`、`durationMinutes` 和 `items`，按 Understand、Predict、Experiment、Explain、Build、Review 排列。
 
 ```json
 {
@@ -43,14 +47,20 @@ Prompt 版本为 `javascript-lesson-v2`。第 09 课使用 Module 1 的第 02 �
 
 ## 结构校验与人工审核
 
-- 严格检查版本、未知字段、教学环节完整性和顺序、块与活动标识、总纲目标和先修身份、已存在的链接及允许的预设和帧。评分键必须逐题匹配有效选项，非题目块禁止提供评分键。
+- JSON 语法失败记为 `json-error`。Schema 失败记为 `schema-error`。Schema 直接约束环节与组件组合、题块必填 `correctOption`、练习与题块必填 `objectiveIndices`，以及声明式组件的字段和配置。
+- 教学规则失败记为 `rules-error`，包括环节缺失或乱序、评分键找不到有效选项、总纲目标不一致、非法预设或不可预览链接。链接可选当前课和有可预览正文的已开放课或预习课，路线中未开放条目只能用正文文字提及。
+- 练习和题目以从 0 起算的 `objectiveIndices` 指向已声明目标。整课所有可作答块应覆盖全部目标，一个块可覆盖多个目标。覆盖由结构化映射检查，题量由目标决定。审核者仍须确认题目要求确实衡量该目标，确认开场保留预测悬念，且评分键、解析和实际结果一致。
 - 拒绝常见活动标记、脚本注入模式及危险执行指令。受控 Vue 组件只插值显示文本。实验回放固定预设，生成代码始终当作文本处理。文本检查用于防误入，无法凭静态规则证明任意代码安全或正确。
 - 教学审核需追溯规范和资料，独立推导代码输出及错误路径，交叉核对每个选项、正确键、反馈和实验最后一帧。使用独立的已审查样例作为预期，浏览器确认中文节奏、窄屏、键盘和实验行为。结构合格与教学审核分别留证。发现错误时替换局部并复审相关题目和解释。
 - 未来 Course Studio 会保留作者、审核人、出处、审核结论与差异。发布以经过审核的课程版本为单位。旧发布版本及评分规则可追溯，回滚切换公开版本指针，已记录成绩继续由原版本解释。生成任务无法取得发布权限。
 
 ## DeepSeek 配置与首次试跑
 
-DeepSeek 官方当前推荐的 API ID 是 `deepseek-flash`，对应 DeepSeek-V4.1-Flash-1017。适配器使用非流式 `POST /chat/completions`、非思考模式及 `response_format: { "type": "json_object" }`。JSON 模式负责 JSON 格式，引擎独立检查 Schema、空白输出、截断和结束原因。官方表列出 100 万上下文和最多 384K 输出，当前 CLI 请求限制更小。另有 Responses API 的 JSON Schema 模式，本阶段采用已验证请求形状的 Chat JSON 模式。 [模型与价格](https://api-docs.deepseek.com/quick_start/pricing/) · [Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/) · [JSON Output](https://api-docs.deepseek.com/guides/json_mode/) · [Responses API](https://api-docs.deepseek.com/api/create-response/)
+DeepSeek 调用继续使用 `deepseek-flash`。`DEEPSEEK_OUTPUT_MODE` 默认 `chat-json`，发送非流式 `POST /chat/completions`，显式关闭思考并选择 `response_format.type: json_object`。引擎独立检查响应结束原因、是否空白、JSON、Schema 和业务规则。 [模型与价格](https://api-docs.deepseek.com/quick_start/pricing/) · [Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/) · [JSON Output](https://api-docs.deepseek.com/guides/json_mode/)
+
+`responses-json-schema` 为显式选择，发送 `POST /responses` 及 `text.format.type: json_schema`，使用 `reasoning.effort: none`，从 assistant 的 `output_text` 内容段按顺序取得正文。DeepSeek 文档给出了请求形状，完整关键字矩阵仍待供应商验证。客户端从本地 Schema 投影基本字段、必填、联合和枚举，元组位置、模式、边界与跨字段关系继续由本地校验负责。Mock 验证了整课与单块请求、计量、截断和拒绝工具返回。失败按原模式留档。 [Responses API](https://api-docs.deepseek.com/api/create-response/)
+
+Function Calling Strict Mode 使用 Beta 工具接口，要求闭合对象的每个属性都必填，且官方明确不支持字符串长度和数组项数约束。当前课件包含可选字段、定长元组等结构，直接传现有 Zod 导出的 Schema 无法保持兼容。本阶段采用 Responses 的可选适配和保留的 Chat JSON；未接入 Beta 工具调用。 [Function Calling Strict Mode](https://api-docs.deepseek.com/guides/tool_calls/#strict-mode-beta)
 
 在本项目的 `.env.course-generation.local` 或当前服务端进程设置必需的 `DEEPSEEK_API_KEY`。可选项见 [.env.example](../.env.example)。配置只在显式付费调用时读取，项目浏览器环境前缀已关闭。真实调用须获得单独授权并显式传入 `--provider deepseek --allow-paid`。
 

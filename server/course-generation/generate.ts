@@ -145,6 +145,7 @@ export function generateDraft({
           const response = await provider.complete({
             ...prompt,
             maxTokens: limits.maxTokens,
+            singleBlock: Boolean(blockId),
             signal: requestSignal,
             recordResponse: ({ rawText: original, ...details }) => {
               rawText = original

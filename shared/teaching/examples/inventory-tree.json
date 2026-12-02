@@ -1,0 +1,58 @@
+{
+  "type": "configured-diagram",
+  "id": "inventory-tree",
+  "title": "库存更新涉及哪些值？",
+  "graph": {
+    "layout": "tree",
+    "nodes": [
+      {
+        "id": "state",
+        "label": "库存更新",
+        "kind": "category"
+      },
+      {
+        "id": "inputs",
+        "label": "输入",
+        "kind": "category"
+      },
+      {
+        "id": "delta",
+        "label": "库存增减",
+        "kind": "variable"
+      },
+      {
+        "id": "stock",
+        "label": "库存对象",
+        "kind": "object"
+      },
+      {
+        "id": "count",
+        "label": "原始数量",
+        "kind": "variable",
+        "initial": 5
+      }
+    ],
+    "edges": [
+      {
+        "from": "state",
+        "to": "inputs",
+        "label": "分类"
+      },
+      {
+        "from": "inputs",
+        "to": "delta",
+        "label": "输入值"
+      },
+      {
+        "from": "state",
+        "to": "stock",
+        "label": "分类"
+      },
+      {
+        "from": "stock",
+        "to": "count",
+        "label": "对象属性"
+      }
+    ]
+  }
+}

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { counts, type Attempt } from './protocol.ts'
+import { responsesOutputSchema } from './responses-schema.ts'
 
 export const maxPromptBytes = 100_000
 export const maxOutputBytes = 96_000
@@ -7,6 +8,11 @@ const deepSeekRequestOptions = {
   response_format: { type: 'json_object' },
   thinking: { type: 'disabled' },
   stream: false,
+} as const
+const responsesRequestOptions = {
+  reasoning: { effort: 'none' },
+  stream: false,
+  text: { format: { type: 'json_schema', name: 'course_generation_output' } },
 } as const
 type Usage = z.infer<typeof counts>
 type ModelOutput = { text: string; usage: Usage | null }
@@ -34,12 +40,14 @@ export class ModelError extends Error {
 export type ModelProvider = {
   name: 'mock' | 'deepseek'
   model: string
-  requestOptions?: typeof deepSeekRequestOptions
+  requestOptions?:
+    typeof deepSeekRequestOptions | typeof responsesRequestOptions
   estimate(usage: Usage): number
   complete(request: {
     system: string
     user: string
     maxTokens: number
+    singleBlock?: boolean
     signal: AbortSignal
     recordResponse?: (response: ModelResponse) => void
   }): Promise<ModelOutput>
@@ -63,6 +71,9 @@ const limits = z.object({
 const deepSeekConfig = z.object({
   DEEPSEEK_API_KEY: z.string().regex(/^sk-[a-zA-Z0-9_-]{16,200}$/),
   DEEPSEEK_MODEL: z.literal('deepseek-flash').default('deepseek-flash'),
+  DEEPSEEK_OUTPUT_MODE: z
+    .enum(['chat-json', 'responses-json-schema'])
+    .default('chat-json'),
 })
 
 export function readLimits(env: NodeJS.ProcessEnv) {
@@ -93,6 +104,70 @@ const chatEnvelope = z.object({
   choices: z.array(z.unknown()),
   usage: z.unknown().optional(),
 })
+const responsesEnvelope = z.object({
+  model: z.string(),
+  status: z.string(),
+  incomplete_details: z.object({ reason: z.string() }).nullish(),
+  output: z.array(
+    z.object({
+      type: z.string(),
+      role: z.string().optional(),
+      content: z.unknown().optional(),
+    }),
+  ),
+  usage: z.unknown().optional(),
+})
+const responsesUsage = z.object({
+  input_tokens: z.number().int().nonnegative(),
+  output_tokens: z.number().int().nonnegative(),
+  input_tokens_details: z
+    .object({ cached_tokens: z.number().int().nonnegative() })
+    .nullish(),
+})
+const responseText = z.array(
+  z.object({ type: z.literal('output_text'), text: z.string() }),
+)
+
+function readResponsesContent(
+  body: unknown,
+  diagnostics: ModelResponse,
+): ModelOutput {
+  const response = responsesEnvelope.safeParse(body)
+  if (!response.success) throw new ModelError('invalid-output')
+  const { model, status, output, incomplete_details } = response.data
+  const metering = responsesUsage.safeParse(response.data.usage)
+  const parsedUsage = metering.success
+    ? counts.safeParse({
+        input: metering.data.input_tokens,
+        output: metering.data.output_tokens,
+        cachedInput: metering.data.input_tokens_details?.cached_tokens,
+      })
+    : undefined
+  const usage = parsedUsage?.success ? parsedUsage.data : null
+  diagnostics.model = model
+  diagnostics.finishReason = incomplete_details?.reason ?? status
+  diagnostics.reasoningReturned = output.some(
+    ({ type }) => type === 'reasoning',
+  )
+  const messages = output.filter(({ type }) => type === 'message')
+  const content = responseText.safeParse(messages[0]?.content)
+  if (messages.length === 1 && content.success)
+    diagnostics.rawText = content.data.map(({ text }) => text).join('')
+  if (
+    status === 'incomplete' &&
+    incomplete_details?.reason === 'max_output_tokens'
+  )
+    throw new ModelError('truncated', usage)
+  if (status !== 'completed') throw new ModelError('rejected', usage)
+  if (
+    output.some(({ type }) => type !== 'message' && type !== 'reasoning') ||
+    messages.length !== 1 ||
+    messages[0].role !== 'assistant' ||
+    !content.success
+  )
+    throw new ModelError('invalid-output', usage)
+  return { text: diagnostics.rawText ?? '', usage }
+}
 
 async function cappedJson(response: Response) {
   const reader = response.body?.getReader()
@@ -126,19 +201,55 @@ export function deepSeekProvider(
 ): ModelProvider {
   const config = deepSeekConfig.safeParse(env)
   if (!config.success)
-    throw new Error('请配置服务端 DEEPSEEK_API_KEY 和受支持的 DEEPSEEK_MODEL。')
-  const { DEEPSEEK_API_KEY, DEEPSEEK_MODEL } = config.data
+    throw new Error(
+      '请配置服务端 DEEPSEEK_API_KEY、DEEPSEEK_MODEL 和 DEEPSEEK_OUTPUT_MODE。',
+    )
+  const { DEEPSEEK_API_KEY, DEEPSEEK_MODEL, DEEPSEEK_OUTPUT_MODE } = config.data
+  const structured = DEEPSEEK_OUTPUT_MODE === 'responses-json-schema'
   return {
     name: 'deepseek',
     model: DEEPSEEK_MODEL,
-    requestOptions: deepSeekRequestOptions,
+    requestOptions: structured
+      ? responsesRequestOptions
+      : deepSeekRequestOptions,
     // USD peak rates per million tokens, from the official pricing table on 2026-12-02.
     estimate: ({ input, output, cachedInput = 0 }) =>
       ((input - cachedInput) * 0.3 + cachedInput * 0.006 + output * 1.2) /
       1_000_000,
-    async complete({ system, user, maxTokens, signal, recordResponse }) {
+    async complete({
+      system,
+      user,
+      maxTokens,
+      singleBlock = false,
+      signal,
+      recordResponse,
+    }) {
+      const body = structured
+        ? {
+            model: DEEPSEEK_MODEL,
+            instructions: system,
+            input: user,
+            max_output_tokens: maxTokens,
+            ...responsesRequestOptions,
+            text: {
+              format: {
+                ...responsesRequestOptions.text.format,
+                schema: responsesOutputSchema(singleBlock),
+              },
+            },
+          }
+        : {
+            model: DEEPSEEK_MODEL,
+            messages: [
+              { role: 'system', content: system },
+              { role: 'user', content: user },
+            ],
+            ...deepSeekRequestOptions,
+            max_tokens: maxTokens,
+          }
       const response = await request(
-        'https://api.deepseek.com/chat/completions',
+        'https://api.deepseek.com' +
+          (structured ? '/responses' : '/chat/completions'),
         {
           method: 'POST',
           signal,
@@ -147,15 +258,7 @@ export function deepSeekProvider(
             Authorization: 'Bearer ' + DEEPSEEK_API_KEY,
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({
-            model: DEEPSEEK_MODEL,
-            messages: [
-              { role: 'system', content: system },
-              { role: 'user', content: user },
-            ],
-            ...deepSeekRequestOptions,
-            max_tokens: maxTokens,
-          }),
+          body: JSON.stringify(body),
         },
       )
       const diagnostics: ModelResponse = { httpStatus: response.status }
@@ -170,7 +273,9 @@ export function deepSeekProvider(
                 : 'rejected',
           )
         }
-        const envelope = chatEnvelope.safeParse(await cappedJson(response))
+        const payload = await cappedJson(response)
+        if (structured) return readResponsesContent(payload, diagnostics)
+        const envelope = chatEnvelope.safeParse(payload)
         if (!envelope.success) throw new ModelError('invalid-output')
         diagnostics.model = envelope.data.model
         const metering = chatUsage.safeParse(envelope.data.usage)

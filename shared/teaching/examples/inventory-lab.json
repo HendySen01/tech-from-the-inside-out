@@ -1,0 +1,154 @@
+{
+  "type": "configured-lab",
+  "id": "inventory-lab",
+  "experimentId": "inventory-experiment",
+  "runner": "state-steps",
+  "title": "观察库存对象的字段怎样更新",
+  "prompt": "选择库存变动，再逐步核对 stock.count、next 和最终日志。delta 来自所选输入。",
+  "config": {
+    "graph": {
+      "layout": "tree",
+      "nodes": [
+        {
+          "id": "state",
+          "label": "本次更新",
+          "kind": "category"
+        },
+        {
+          "id": "stock",
+          "label": "stock",
+          "kind": "object"
+        },
+        {
+          "id": "count",
+          "label": "stock.count",
+          "kind": "variable",
+          "initial": 5
+        },
+        {
+          "id": "delta",
+          "label": "delta",
+          "kind": "variable"
+        },
+        {
+          "id": "next",
+          "label": "next",
+          "kind": "variable"
+        }
+      ],
+      "edges": [
+        {
+          "from": "state",
+          "to": "stock",
+          "label": "对象"
+        },
+        {
+          "from": "stock",
+          "to": "count",
+          "label": "属性"
+        },
+        {
+          "from": "state",
+          "to": "delta",
+          "label": "输入"
+        },
+        {
+          "from": "state",
+          "to": "next",
+          "label": "计算结果"
+        }
+      ]
+    },
+    "inputs": [
+      {
+        "type": "select",
+        "id": "delta-input",
+        "label": "库存变动",
+        "initial": "restock",
+        "options": [
+          {
+            "id": "restock",
+            "label": "入库 2 件",
+            "value": 2
+          },
+          {
+            "id": "sale",
+            "label": "售出 2 件",
+            "value": -2
+          }
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "update",
+        "label": "更新库存",
+        "code": [
+          "const stock = { count: 5 }",
+          "const next = stock.count + delta",
+          "stock.count = next",
+          "console.log(stock.count)"
+        ],
+        "steps": [
+          {
+            "line": 2,
+            "label": "读取输入 delta，计算新库存。",
+            "actions": [
+              {
+                "op": "assign",
+                "to": "delta",
+                "from": {
+                  "kind": "input",
+                  "id": "delta-input"
+                }
+              },
+              {
+                "op": "arithmetic",
+                "operator": "add",
+                "to": "next",
+                "left": {
+                  "kind": "node",
+                  "id": "count"
+                },
+                "right": {
+                  "kind": "node",
+                  "id": "delta"
+                }
+              }
+            ],
+            "focus": ["count"]
+          },
+          {
+            "line": 3,
+            "label": "把新值写入对象属性。",
+            "actions": [
+              {
+                "op": "assign",
+                "to": "count",
+                "from": {
+                  "kind": "node",
+                  "id": "next"
+                }
+              }
+            ],
+            "focus": ["next"]
+          },
+          {
+            "line": 4,
+            "label": "打印更新后的库存。",
+            "actions": [
+              {
+                "op": "log",
+                "value": {
+                  "kind": "node",
+                  "id": "count"
+                }
+              }
+            ],
+            "focus": ["count"]
+          }
+        ]
+      }
+    ]
+  }
+}

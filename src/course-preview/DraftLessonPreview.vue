@@ -9,6 +9,7 @@ const draft = shallowRef<{
   lesson: TeachingLesson
   revision: number
   origin?: 'edited'
+  exampleLabel?: string
   capabilityGaps: string[]
   moduleTitle: string
   lessonNumber: number
@@ -59,6 +60,7 @@ onMounted(async () => {
           <template v-if="draft.origin === 'edited'">离线校订 · </template>
           待教学审核
         </h2>
+        <p v-if="draft.exampleLabel && !reference">{{ draft.exampleLabel }}</p>
         <a v-if="reference" class="text-link" :href="'#' + draft.lesson.id"
           >返回草稿</a
         >

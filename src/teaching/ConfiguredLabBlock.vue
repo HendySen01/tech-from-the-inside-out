@@ -1,0 +1,275 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { labFrames } from '../../shared/teaching/configured-lab'
+import type { BlockOf, LessonAddress } from '../../shared/teaching/schema'
+import ConfiguredGraph from './ConfiguredGraph.vue'
+
+const props = defineProps<{
+  block: BlockOf<'configured-lab'>
+  address: LessonAddress
+}>()
+const panelId = computed(
+  () => props.address.lessonId + '--' + props.block.id + '-controls',
+)
+const config = computed(() => props.block.config)
+const selected = ref(props.block.config.scenarios[0].id)
+const choices = ref<Record<string, string | number | null>>({})
+const step = ref(0)
+const inputError = ref('')
+const scenario = computed(
+  () =>
+    config.value.scenarios.find(({ id }) => id === selected.value) ??
+    config.value.scenarios[0],
+)
+const frames = computed(() =>
+  labFrames(config.value, scenario.value, choices.value),
+)
+const frame = computed(() => frames.value[step.value])
+watch(config, () => {
+  selected.value = config.value.scenarios[0].id
+  reset()
+})
+
+function rewind() {
+  inputError.value = ''
+  step.value = 0
+}
+
+function reset() {
+  choices.value = {}
+  rewind()
+}
+
+function changeInput(id: string, value: string | number | null) {
+  choices.value = { ...choices.value, [id]: value }
+  rewind()
+}
+
+function changeInteger(
+  entry: Extract<(typeof config.value.inputs)[number], { type: 'integer' }>,
+  event: Event,
+) {
+  const element = event.target as HTMLInputElement
+  const value = element.valueAsNumber
+  if (!Number.isInteger(value) || value < entry.min || value > entry.max) {
+    element.value = String(choices.value[entry.id] ?? entry.initial)
+    inputError.value = `${entry.label}请输入 ${entry.min} 到 ${entry.max} 的整数。`
+    return
+  }
+  changeInput(entry.id, value)
+}
+</script>
+
+<template>
+  <section class="configured-lab" :aria-labelledby="panelId + '-title'">
+    <h2 :id="panelId + '-title'">{{ block.title }}</h2>
+    <p>{{ block.prompt }}</p>
+    <p class="lab-note">受控模拟。代码用于对照步骤。</p>
+    <div class="lab-controls">
+      <label v-if="config.scenarios.length > 1">
+        实验方案
+        <select v-model="selected" @change="rewind">
+          <option
+            v-for="item in config.scenarios"
+            :key="item.id"
+            :value="item.id"
+          >
+            {{ item.label }}
+          </option>
+        </select>
+      </label>
+      <div v-for="entry in config.inputs" :key="entry.id" class="lab-input">
+        <label :for="panelId + '-' + entry.id">{{ entry.label }}</label>
+        <select
+          v-if="entry.type === 'select'"
+          :id="panelId + '-' + entry.id"
+          :value="choices[entry.id] ?? entry.initial"
+          @change="
+            changeInput(entry.id, ($event.target as HTMLSelectElement).value)
+          "
+        >
+          <option
+            v-for="option in entry.options"
+            :key="option.id"
+            :value="option.id"
+          >
+            {{ option.label }}
+          </option>
+        </select>
+        <template v-else>
+          <input
+            :id="panelId + '-' + entry.id"
+            type="number"
+            :min="entry.min"
+            :max="entry.max"
+            :step="1"
+            :disabled="choices[entry.id] === null"
+            :value="
+              choices[entry.id] === null
+                ? ''
+                : (choices[entry.id] ?? entry.initial)
+            "
+            @change="changeInteger(entry, $event)"
+          />
+          <label v-if="entry.allowMissing" class="omission"
+            ><input
+              type="checkbox"
+              :checked="choices[entry.id] === null"
+              @change="
+                changeInput(
+                  entry.id,
+                  ($event.target as HTMLInputElement).checked
+                    ? null
+                    : entry.initial,
+                )
+              "
+            />省略{{ entry.label }}</label
+          >
+        </template>
+      </div>
+    </div>
+    <p v-if="inputError" role="alert">{{ inputError }}</p>
+    <div class="lab-actions">
+      <button
+        class="button secondary"
+        type="button"
+        :disabled="step === frames.length - 1"
+        @click="step += 1"
+      >
+        执行下一步
+      </button>
+      <button
+        class="button secondary"
+        type="button"
+        @click="step = step === frames.length - 1 ? 0 : frames.length - 1"
+      >
+        {{ step === frames.length - 1 ? '回到起点' : '运行至结束' }}
+      </button>
+      <button class="button secondary" type="button" @click="reset">
+        重置实验
+      </button>
+    </div>
+    <p role="status" class="lab-status">
+      {{ step }} / {{ frames.length - 1 }} 步<span v-if="frame.line">
+        · 第 {{ frame.line }} 行</span
+      >
+      · {{ frame.label }}
+    </p>
+    <div class="lab-workspace">
+      <div class="lab-code" tabindex="0" aria-label="源码与当前行">
+        <div
+          v-for="(line, index) in scenario.code"
+          :key="index"
+          class="lab-code-line"
+          :class="{ 'lab-code-active': frame.line === index + 1 }"
+          :aria-current="frame.line === index + 1 ? 'step' : undefined"
+        >
+          <span aria-hidden="true">{{ index + 1 }}</span><code>{{ line }}</code>
+        </div>
+      </div>
+      <ConfiguredGraph :graph="config.graph" :frame="frame" />
+    </div>
+    <div class="lab-output" aria-label="控制台输出">
+      <h3>控制台输出</h3>
+      <ol v-if="frame.output.length">
+        <li v-for="(value, index) in frame.output" :key="index">
+          <code>{{ value }}</code>
+        </li>
+      </ol>
+      <p v-else class="lab-note">暂无输出</p>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.configured-lab {
+  min-width: 0;
+}
+.lab-note {
+  color: var(--color-text-muted);
+}
+.lab-controls,
+.lab-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+  align-items: start;
+  margin-block: 0.8rem;
+}
+.lab-controls label,
+.lab-input {
+  display: grid;
+  gap: 0.25rem;
+  max-width: 100%;
+}
+.lab-controls .omission {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.lab-controls :is(select, input[type='number']) {
+  max-width: 100%;
+  width: 12rem;
+  padding: 0.35rem 0.5rem;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 0.35rem;
+  font: inherit;
+}
+.lab-status {
+  border-inline-start: 2px solid var(--color-accent);
+  padding-inline-start: 0.7rem;
+}
+.lab-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.8rem;
+}
+.lab-code,
+.lab-output {
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 0.45rem;
+  background: var(--color-surface);
+  padding: 0.65rem;
+}
+.lab-code {
+  overflow: auto;
+  align-self: start;
+}
+.lab-code-line {
+  display: grid;
+  grid-template-columns: 2rem max-content;
+  min-width: max-content;
+  padding-block: 0.15rem;
+  border-inline-start: 2px solid transparent;
+}
+.lab-code-line > span {
+  color: var(--color-text-muted);
+  text-align: center;
+}
+.lab-code-line code {
+  white-space: pre;
+}
+.lab-code-active {
+  border-inline-start-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+}
+.lab-output {
+  margin-block-start: 0.8rem;
+}
+.lab-output h3,
+.lab-output p {
+  margin-block: 0;
+}
+.lab-output ol {
+  margin-block-end: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 700px) {
+  .lab-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

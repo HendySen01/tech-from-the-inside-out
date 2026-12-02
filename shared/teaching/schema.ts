@@ -1,5 +1,6 @@
 import { z } from 'zod/mini'
 import { presetIds, presets } from '../simulation.ts'
+import { configuredGraph, configuredLab } from './configured-lab.ts'
 
 export const teachingSchemaVersion = 1
 export const teachingId = z
@@ -106,6 +107,21 @@ export const teachingBlock = z.discriminatedUnion('type', [
     id: teachingId,
     title: z.optional(shortText),
     cases: z.array(comparisonItem).check(z.minLength(2), z.maxLength(10)),
+  }),
+  z.strictObject({
+    type: z.literal('configured-diagram'),
+    id: teachingId,
+    title: shortText,
+    graph: configuredGraph,
+  }),
+  z.strictObject({
+    type: z.literal('configured-lab'),
+    id: teachingId,
+    experimentId: teachingId,
+    runner: z.literal('state-steps'),
+    title: shortText,
+    prompt: prose,
+    config: configuredLab,
   }),
   z.strictObject({
     type: z.literal('value-classifier'),
@@ -271,7 +287,7 @@ function relationshipError(data: TeachingCourse) {
             ? `question:${block.questionId}`
             : block.type === 'practice'
               ? `practice:${block.practiceId}`
-              : block.type === 'experiment'
+              : block.type === 'experiment' || block.type === 'configured-lab'
                 ? `experiment:${block.experimentId}`
                 : undefined
         if (activity && activities.has(activity))

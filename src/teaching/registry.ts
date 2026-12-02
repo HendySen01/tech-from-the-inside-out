@@ -5,12 +5,16 @@ import LessonQuiz from '../components/LessonQuiz.vue'
 import LessonPractice from './LessonPractice.vue'
 import StaticBlock from './StaticBlock.vue'
 import ValueClassifier from './ValueClassifier.vue'
+import ConfiguredDiagramBlock from './ConfiguredDiagramBlock.vue'
+import ConfiguredLabBlock from './ConfiguredLabBlock.vue'
 
 const renderers = {
   explanation: StaticBlock,
   concept: StaticBlock,
   code: StaticBlock,
   diagram: StaticBlock,
+  'configured-diagram': ConfiguredDiagramBlock,
+  'configured-lab': ConfiguredLabBlock,
   experiment: LessonExperiment,
   comparison: StaticBlock,
   'comparison-table': StaticBlock,

@@ -1,0 +1,323 @@
+{
+  "type": "configured-lab",
+  "id": "call-lab",
+  "experimentId": "call-experiment",
+  "runner": "state-steps",
+  "title": "单步跟踪实参、日志和返回值",
+  "prompt": "inputArgs 由实参面板提供。先预测 result，再对比两种方案。试着改数量或省略第二个实参，分别观察参数、乘积、调用结果和控制台。",
+  "config": {
+    "graph": {
+      "layout": "relations",
+      "nodes": [
+        {
+          "id": "arg-unit",
+          "label": "第 1 个实参",
+          "kind": "argument"
+        },
+        {
+          "id": "arg-count",
+          "label": "第 2 个实参",
+          "kind": "argument"
+        },
+        {
+          "id": "price",
+          "label": "price",
+          "kind": "parameter"
+        },
+        {
+          "id": "count",
+          "label": "count",
+          "kind": "parameter"
+        },
+        {
+          "id": "subtotal",
+          "label": "subtotal",
+          "kind": "variable"
+        },
+        {
+          "id": "result",
+          "label": "result",
+          "kind": "result"
+        }
+      ],
+      "edges": [
+        {
+          "from": "arg-unit",
+          "to": "price",
+          "label": "按位置绑定"
+        },
+        {
+          "from": "arg-count",
+          "to": "count",
+          "label": "按位置绑定"
+        },
+        {
+          "from": "price",
+          "to": "subtotal",
+          "label": "参与乘法"
+        },
+        {
+          "from": "count",
+          "to": "subtotal",
+          "label": "参与乘法"
+        },
+        {
+          "from": "subtotal",
+          "to": "result",
+          "label": "显式返回时传递"
+        }
+      ]
+    },
+    "inputs": [
+      {
+        "type": "integer",
+        "id": "unit-price",
+        "label": "单价",
+        "min": 0,
+        "max": 100,
+        "initial": 20,
+        "allowMissing": false
+      },
+      {
+        "type": "integer",
+        "id": "quantity",
+        "label": "数量",
+        "min": 0,
+        "max": 10,
+        "initial": 3,
+        "allowMissing": true
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "log-only",
+        "label": "函数体只打印",
+        "code": [
+          "function total(price, count) {",
+          "  const subtotal = price * count",
+          "  console.log(subtotal)",
+          "}",
+          "const result = total(...inputArgs)",
+          "console.log(result)"
+        ],
+        "steps": [
+          {
+            "line": 5,
+            "label": "调用处先求值 inputArgs 中的实参。",
+            "actions": [
+              {
+                "op": "assign",
+                "to": "arg-unit",
+                "from": {
+                  "kind": "input",
+                  "id": "unit-price"
+                }
+              },
+              {
+                "op": "assign",
+                "to": "arg-count",
+                "from": {
+                  "kind": "input",
+                  "id": "quantity"
+                }
+              }
+            ]
+          },
+          {
+            "line": 1,
+            "label": "按位置初始化 price 和 count。省略第二实参时，count 得到 undefined。",
+            "actions": [
+              {
+                "op": "assign",
+                "to": "price",
+                "from": {
+                  "kind": "node",
+                  "id": "arg-unit"
+                }
+              },
+              {
+                "op": "assign",
+                "to": "count",
+                "from": {
+                  "kind": "node",
+                  "id": "arg-count"
+                }
+              }
+            ],
+            "focus": ["arg-unit", "arg-count"]
+          },
+          {
+            "line": 2,
+            "label": "计算乘积。若 count 是 undefined，数值转换产生 NaN。",
+            "actions": [
+              {
+                "op": "arithmetic",
+                "operator": "multiply",
+                "to": "subtotal",
+                "left": {
+                  "kind": "node",
+                  "id": "price"
+                },
+                "right": {
+                  "kind": "node",
+                  "id": "count"
+                }
+              }
+            ],
+            "focus": ["price", "count"]
+          },
+          {
+            "line": 3,
+            "label": "函数体把乘积写到控制台。",
+            "actions": [
+              {
+                "op": "log",
+                "value": {
+                  "kind": "node",
+                  "id": "subtotal"
+                }
+              }
+            ],
+            "focus": ["subtotal"]
+          },
+          {
+            "line": 4,
+            "label": "函数体执行完毕，调用表达式得到 undefined。",
+            "actions": [
+              {
+                "op": "assign",
+                "to": "result",
+                "from": {
+                  "kind": "value",
+                  "value": null
+                }
+              }
+            ]
+          },
+          {
+            "line": 6,
+            "label": "调用结束后，最后一行打印 result。",
+            "actions": [
+              {
+                "op": "log",
+                "value": {
+                  "kind": "node",
+                  "id": "result"
+                }
+              }
+            ],
+            "focus": ["result"]
+          }
+        ]
+      },
+      {
+        "id": "explicit-return",
+        "label": "函数体显式 return",
+        "code": [
+          "function total(price, count) {",
+          "  const subtotal = price * count",
+          "  return subtotal",
+          "}",
+          "const result = total(...inputArgs)",
+          "console.log(result)"
+        ],
+        "steps": [
+          {
+            "line": 5,
+            "label": "调用处先求值 inputArgs 中的实参。",
+            "actions": [
+              {
+                "op": "assign",
+                "to": "arg-unit",
+                "from": {
+                  "kind": "input",
+                  "id": "unit-price"
+                }
+              },
+              {
+                "op": "assign",
+                "to": "arg-count",
+                "from": {
+                  "kind": "input",
+                  "id": "quantity"
+                }
+              }
+            ]
+          },
+          {
+            "line": 1,
+            "label": "按位置初始化 price 和 count。省略第二实参时，count 得到 undefined。",
+            "actions": [
+              {
+                "op": "assign",
+                "to": "price",
+                "from": {
+                  "kind": "node",
+                  "id": "arg-unit"
+                }
+              },
+              {
+                "op": "assign",
+                "to": "count",
+                "from": {
+                  "kind": "node",
+                  "id": "arg-count"
+                }
+              }
+            ],
+            "focus": ["arg-unit", "arg-count"]
+          },
+          {
+            "line": 2,
+            "label": "计算乘积。若 count 是 undefined，数值转换产生 NaN。",
+            "actions": [
+              {
+                "op": "arithmetic",
+                "operator": "multiply",
+                "to": "subtotal",
+                "left": {
+                  "kind": "node",
+                  "id": "price"
+                },
+                "right": {
+                  "kind": "node",
+                  "id": "count"
+                }
+              }
+            ],
+            "focus": ["price", "count"]
+          },
+          {
+            "line": 3,
+            "label": "return 把乘积交回调用处。",
+            "actions": [
+              {
+                "op": "assign",
+                "to": "result",
+                "from": {
+                  "kind": "node",
+                  "id": "subtotal"
+                }
+              }
+            ],
+            "focus": ["subtotal"]
+          },
+          {
+            "line": 6,
+            "label": "调用结束后，最后一行打印 result。",
+            "actions": [
+              {
+                "op": "log",
+                "value": {
+                  "kind": "node",
+                  "id": "result"
+                }
+              }
+            ],
+            "focus": ["result"]
+          }
+        ]
+      }
+    ]
+  }
+}

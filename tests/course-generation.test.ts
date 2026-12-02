@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 import { expect, test, vi } from 'vitest'
+import { ZodError } from 'zod'
 import {
   generationCatalog,
   selectLesson,
@@ -57,6 +58,17 @@ test('uses the official 56-lesson plan and versioned prompt with a strict Schema
   expect(input.acceptedModuleOneExample.id).toBe('values')
   expect(input.schema.properties.items).toBeDefined()
   expect(input.schema.additionalProperties).toBe(false)
+  expect(applyOutput(JSON.stringify(input.jsonExample), target).stages).toEqual(
+    [
+      'understand',
+      'predict',
+      'experiment',
+      'explain',
+      'build',
+      'review',
+      'review',
+    ],
+  )
   expect(input.linkableLessons).toContainEqual({
     id: 'scope',
     title: '词法作用域',
@@ -65,6 +77,12 @@ test('uses the official 56-lesson plan and versioned prompt with a strict Schema
   const lesson09 = JSON.parse(
     buildPrompt(selectLesson('javascript', '09')).user,
   )
+  expect(
+    lesson09.linkableLessons.map(({ id }: { id: string }) => id),
+  ).toContain('lesson-09')
+  expect(
+    lesson09.linkableLessons.map(({ id }: { id: string }) => id),
+  ).not.toContain('lesson-10')
   expect(
     lesson09.prerequisiteExamples.map(({ id }: { id: string }) => id),
   ).toEqual(['check'])
@@ -219,6 +237,79 @@ test('requires a capability gap and a manual procedure when a preset is unavaila
   data.capabilityGaps = ['提供可切换查找路径的状态图']
   expect(applyOutput(JSON.stringify(data), target).capabilityGaps).toEqual(
     data.capabilityGaps,
+  )
+})
+
+test('retains the malformed model excerpt as a repeatable offline rejection', async () => {
+  const raw = readFileSync(
+    new URL('./fixtures/deepseek-lesson-09-invalid.txt', import.meta.url),
+    'utf8',
+  )
+  const lesson09 = selectLesson('javascript', '09')
+  expect(() => applyOutput(raw, lesson09)).toThrow(SyntaxError)
+  const options = { ...request(), target: lesson09 }
+  const transport = vi.fn(async () =>
+    Response.json({
+      model: 'deepseek-flash',
+      choices: [{ finish_reason: 'stop', message: { content: raw } }],
+    }),
+  )
+  const provider = deepSeekProvider(
+    { DEEPSEEK_API_KEY: ['sk', 'offline_fixture_only'].join('-') },
+    transport,
+  )
+  await expect(
+    generateDraft({ ...options, model: () => provider }),
+  ).rejects.toThrow('invalid-output')
+  expect(readJob(options.root).at(-1)).toMatchObject({
+    calls: 1,
+    status: 'failed',
+    attempts: [{ validation: 'json-error' }],
+  })
+  expect(draftStore(options.root, lesson09).latest()).toBeUndefined()
+})
+
+test('requires score keys and legal stage blocks in Schema and checks stage order, live links and objective coverage separately', async () => {
+  const raw = await fixture()
+  const missing = JSON.parse(raw)
+  delete missing.items[1].correctOption
+  expect(() => applyOutput(JSON.stringify(missing), target)).toThrow(ZodError)
+  const extra = JSON.parse(raw)
+  extra.items[4].correctOption = 'fake-answer'
+  expect(() => applyOutput(JSON.stringify(extra), target)).toThrow(ZodError)
+  const misplaced = JSON.parse(raw)
+  const cell = [{ kind: 'text', text: '值' }]
+  misplaced.items[2].block = {
+    type: 'comparison-table',
+    id: 'table',
+    title: '对比',
+    headings: ['输入', '做法', '结果'],
+    rows: [
+      [cell, cell, cell],
+      [cell, cell, cell],
+    ],
+  }
+  expect(() => applyOutput(JSON.stringify(misplaced), target)).toThrow(ZodError)
+  const ordered = JSON.parse(raw)
+  ordered.items.splice(2, 2, ordered.items[3], ordered.items[2])
+  expect(() => applyOutput(JSON.stringify(ordered), target)).toThrow('教学闭环')
+  const unopened = JSON.parse(raw)
+  unopened.items[6].block.links[0].lessonId = 'lesson-10'
+  expect(() => applyOutput(JSON.stringify(unopened), target)).toThrow(
+    '链接目标',
+  )
+  const uncovered = JSON.parse(raw)
+  uncovered.items[4].objectiveIndices = [0]
+  expect(() => applyOutput(JSON.stringify(uncovered), target)).toThrow(
+    '未被练习覆盖',
+  )
+  uncovered.items[4].objectiveIndices = [0, 1]
+  expect(
+    applyOutput(JSON.stringify(uncovered), target).objectiveCoverage,
+  ).toEqual({ 'draft-js-11-b2': [0], 'draft-js-11-b5': [0, 1] })
+  uncovered.items[4].objectiveIndices = [2]
+  expect(() => applyOutput(JSON.stringify(uncovered), target)).toThrow(
+    '不存在的学习目标',
   )
 })
 
@@ -406,4 +497,124 @@ test('archives the raw response separately from the validated draft', async () =
   const rawFile = draft.generation.attempts[0].response!.rawFile!
   expect(readFileSync(join(options.root, 'jobs', rawFile), 'utf8')).toBe(raw)
   expect(draftStore(options.root, target).load(1).lesson).toEqual(draft.lesson)
+})
+
+const responsesEnv = {
+  DEEPSEEK_API_KEY: ['sk', 'offline_fixture_only'].join('-'),
+  DEEPSEEK_OUTPUT_MODE: 'responses-json-schema',
+}
+
+test('uses the opt-in Responses transport with a conservative generation Schema', async () => {
+  const original = await fixture()
+  const response = () =>
+    Response.json({
+      model: 'deepseek-flash',
+      status: 'completed',
+      output: [
+        {
+          type: 'message',
+          role: 'assistant',
+          content: [
+            { type: 'output_text', text: original.slice(0, 80) },
+            { type: 'output_text', text: original.slice(80) },
+          ],
+        },
+      ],
+      usage: {
+        input_tokens: 1000,
+        output_tokens: 250,
+        input_tokens_details: { cached_tokens: 10 },
+      },
+    })
+  const transport = vi.fn<typeof fetch>(async () => response())
+  const provider = deepSeekProvider(responsesEnv, transport)
+  const options = request()
+  const { draft } = await generateDraft({ ...options, model: () => provider })
+  const [url, init] = transport.mock.calls[0]
+  expect(url).toBe('https://api.deepseek.com/responses')
+  const body = JSON.parse(String(init?.body))
+  expect(body).toMatchObject({
+    model: 'deepseek-flash',
+    max_output_tokens: 6000,
+    stream: false,
+    reasoning: { effort: 'none' },
+    text: {
+      format: {
+        type: 'json_schema',
+        schema: { type: 'object', required: expect.arrayContaining(['items']) },
+      },
+    },
+  })
+  expect(body).not.toHaveProperty('tools')
+  expect(body.text.format).not.toHaveProperty('strict')
+  const schema = JSON.stringify(body.text.format.schema)
+  expect(schema).toContain(
+    '"required":["stage","block","correctOption","objectiveIndices"]',
+  )
+  expect(schema).not.toMatch(
+    /"(?:\$ref|prefixItems|pattern|minItems|maxItems|oneOf)":/,
+  )
+  expect(draft.generation.attempts[0]).toMatchObject({
+    validation: 'passed',
+    response: { finishReason: 'completed', reasoningReturned: false },
+    usage: { input: 1000, output: 250, cachedInput: 10 },
+  })
+  await provider.complete({
+    system: 'json',
+    user: '{}',
+    maxTokens: 6000,
+    singleBlock: true,
+    signal: controller().signal,
+  })
+  const blockRequest = JSON.parse(String(transport.mock.calls[1][1]?.body))
+  expect(blockRequest.text.format.schema.required).toContain('item')
+  expect(blockRequest.text.format.schema.required).not.toContain('items')
+})
+
+test('archives incomplete Responses text and rejects tool output without switching transport', async () => {
+  const options = request()
+  const raw = '{"items":['
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockImplementationOnce(async () =>
+      Response.json({
+        model: 'deepseek-flash',
+        status: 'incomplete',
+        incomplete_details: { reason: 'max_output_tokens' },
+        output: [
+          {
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: raw }],
+          },
+        ],
+      }),
+    )
+    .mockImplementationOnce(async () =>
+      Response.json({
+        model: 'deepseek-flash',
+        status: 'completed',
+        output: [{ type: 'function_call' }],
+      }),
+    )
+  const provider = deepSeekProvider(responsesEnv, transport)
+  await expect(
+    generateDraft({ ...options, model: () => provider }),
+  ).rejects.toThrow('truncated')
+  const attempt = readJob(options.root).at(-1).attempts[0]
+  expect(attempt.response.finishReason).toBe('max_output_tokens')
+  expect(
+    readFileSync(join(options.root, 'jobs', attempt.response.rawFile), 'utf8'),
+  ).toBe(raw)
+  await expect(
+    provider.complete({
+      system: 'json',
+      user: '{}',
+      maxTokens: 6000,
+      signal: controller().signal,
+    }),
+  ).rejects.toMatchObject({ status: 'invalid-output' })
+  expect(transport.mock.calls.map(([url]) => url)).toEqual(
+    Array(2).fill('https://api.deepseek.com/responses'),
+  )
 })

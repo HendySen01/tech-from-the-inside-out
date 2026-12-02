@@ -13,7 +13,7 @@ const root = fileURLToPath(
   new URL('../.cache/course-generation/', import.meta.url),
 )
 const usage =
-  'npm run course -- <generate|validate|preview> javascript <课次|课节ID> [--revision N] [--block ID] [--provider mock|deepseek] [--allow-paid]'
+  'npm run course -- <generate|validate|preview> javascript <课次|课节ID> [--revision N] [--block ID] [--provider mock|deepseek] [--allow-paid] [--example function-call|inventory]'
 
 async function main() {
   const { positionals, values } = parseArgs({
@@ -22,6 +22,7 @@ async function main() {
       provider: { type: 'string' },
       revision: { type: 'string' },
       block: { type: 'string' },
+      example: { type: 'string' },
       'allow-paid': { type: 'boolean' },
     },
   })
@@ -29,6 +30,13 @@ async function main() {
   if (
     positionals.length !== 3 ||
     !['generate', 'validate', 'preview'].includes(command)
+  )
+    throw new Error(usage)
+  const example = values.example
+  if (
+    example !== undefined &&
+    (command !== 'preview' ||
+      (example !== 'function-call' && example !== 'inventory'))
   )
     throw new Error(usage)
   const revision =
@@ -64,7 +72,7 @@ async function main() {
     }
     const { startPreview } =
       await import('../server/course-generation/preview.ts')
-    await startPreview(draft)
+    await startPreview(draft, example)
     return
   }
   const provider = values.provider ?? 'mock'

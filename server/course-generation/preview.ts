@@ -7,10 +7,52 @@ import vue from '@vitejs/plugin-vue'
 import { isQuizChoice, quizIds } from '../../shared/learning.ts'
 import { scoreQuiz } from '../teaching/grading.ts'
 import { selectLesson } from './catalog.ts'
-import type { Draft } from './protocol.ts'
+import { configuredExamples } from './configured-examples.ts'
+import { validateGenerated, type Draft } from './protocol.ts'
 
-export async function startPreview(draft: Draft) {
+const previewExamples = {
+  'function-call': {
+    label: '第 09 课交互实验',
+    blocks: [configuredExamples.functionCall],
+  },
+  inventory: {
+    label: '组件复用验证 · 库存对象',
+    blocks: [configuredExamples.inventoryTree, configuredExamples.inventory],
+  },
+}
+
+export async function startPreview(
+  draft: Draft,
+  example?: keyof typeof previewExamples,
+) {
   const target = selectLesson(draft.course, draft.lesson.id)
+  const exampleLabel = example && previewExamples[example].label
+  if (example) {
+    if (draft.lesson.id !== 'lesson-09' || draft.origin !== 'edited')
+      throw new Error('实验验收预览需要第 09 课的离线校订稿。')
+    const blocks = [...draft.lesson.blocks]
+    const replaceable = blocks.flatMap((block, index) =>
+      draft.stages[index] === 'experiment' && block.type === 'concept'
+        ? [index]
+        : [],
+    )
+    if (replaceable.length < previewExamples[example].blocks.length)
+      throw new Error('离线校订稿缺少预览所需的手工推演块。')
+    previewExamples[example].blocks.forEach((block, index) => {
+      const position = replaceable[index]
+      const id = blocks[position].id
+      blocks[position] =
+        block.type === 'configured-lab'
+          ? { ...block, id, experimentId: id + '-r' + draft.revision + '-e' }
+          : { ...block, id }
+    })
+    draft = {
+      ...draft,
+      lesson: { ...draft.lesson, blocks },
+      capabilityGaps: [],
+    }
+    validateGenerated(draft, target, draft.revision)
+  }
   const result = await build({
     configFile: false,
     envFile: false,
@@ -49,6 +91,7 @@ export async function startPreview(draft: Draft) {
     lesson: draft.lesson,
     revision: draft.revision,
     origin: draft.origin,
+    exampleLabel,
     capabilityGaps: draft.capabilityGaps,
     moduleTitle: target.module,
     lessonNumber: Number(target.number),
