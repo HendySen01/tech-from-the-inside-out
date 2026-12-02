@@ -16,13 +16,14 @@ import { changeLifecycle } from './publication.ts'
 import {
   hybridModularVersion,
   streamingModularVersion,
+  validateUnit,
 } from './modular-protocol.ts'
 import { deepSeekProvider } from './provider.ts'
 import { deepSeekKnowledge } from './knowledge-provider.ts'
 import { knowledgeAction, knowledgeLibrary } from './knowledge-library.ts'
 import { mockKnowledge } from './knowledge-mock.ts'
 import { studioStream, type StudioUpdate } from './studio-stream.ts'
-import { studioQualityReviews } from '../db/studio-schema.ts'
+import { studioDrafts, studioQualityReviews } from '../db/studio-schema.ts'
 import { requireUnprotected } from './protocol.ts'
 import {
   studioBusy,
@@ -51,11 +52,21 @@ const qualityReview = z.strictObject({
   outcome: z.enum(['passed', 'changes-needed']),
   note: z.string().trim().min(1).max(2000),
 })
+const unitCorrection = z.strictObject({
+  kind: z.literal('unit-correction'),
+  runId: z.uuid(),
+  unit: z.enum(['body', 'lab', 'assessment']),
+  jobId: z.uuid(),
+  attempt: z.number().int().min(0).max(2),
+  text: z.string().trim().min(1).max(40_000),
+  note: z.string().trim().min(1).max(600),
+})
 const actionSchema = z.union([
   studioAction,
   lifecycle,
   knowledgeAction,
   qualityReview,
+  unitCorrection,
 ])
 const priorTrial = 'phase-04b2r'
 const trial = 'phase-04b2r-hybrid'
@@ -131,7 +142,7 @@ export function createStudioEndpoint(
   env: NodeJS.ProcessEnv,
   database = transactionDatabaseProvider(env),
   authorize?: (headers: Headers) => Promise<string | null | false>,
-  trialKey?: string,
+  deepSeekKey?: string,
 ) {
   const activeTasks = new Map<string, AbortController>()
   const auth = authProvider(env, database)
@@ -147,7 +158,8 @@ export function createStudioEndpoint(
   return async (request: Request) => {
     const url = new URL(request.url)
     const allowPaid = Boolean(
-      trialKey && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname),
+      deepSeekKey?.trim() &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname),
     )
     const route = url.searchParams.get('view')
     const mutation = route === 'action' || route === 'cancel'
@@ -172,19 +184,35 @@ export function createStudioEndpoint(
     }
 
     if (route === 'catalog') {
-      return json({
-        lessons: [...generationCatalog, studioTestLesson].map(
-          ({ id, number, title, module, status }) => ({
-            id,
-            number,
-            title,
-            module,
-            status,
-          }),
-        ),
-        allowPaid,
-        testLesson: studioTestLesson.id,
-      })
+      try {
+        const db = await database()
+        const versions = await db
+          .selectDistinctOn([studioDrafts.lesson], {
+            lesson: studioDrafts.lesson,
+            phase: studioDrafts.phase,
+          })
+          .from(studioDrafts)
+          .orderBy(studioDrafts.lesson, desc(studioDrafts.revision))
+        const phases = new Map(
+          versions.map(({ lesson, phase }) => [lesson, phase]),
+        )
+        return json({
+          lessons: [...generationCatalog, studioTestLesson].map(
+            ({ id, number, title, module, status }) => ({
+              id,
+              number,
+              title,
+              module,
+              status,
+              phase: phases.get(id),
+            }),
+          ),
+          allowPaid,
+          testLesson: studioTestLesson.id,
+        })
+      } catch {
+        return jsonError('studio_unavailable', 503)
+      }
     }
     const query = url.searchParams
     let target
@@ -321,7 +349,39 @@ export function createStudioEndpoint(
         const parsed = actionSchema.safeParse(await readBody(request))
         if (!parsed.success) return jsonError('操作格式无效或请求过大。', 422)
         const action = parsed.data
-        const providerEnv = { DEEPSEEK_API_KEY: trialKey }
+        const providerEnv = { DEEPSEEK_API_KEY: deepSeekKey }
+        const useRealSources = query.get('provider') === 'deepseek'
+        const paid =
+          'settings' in action &&
+          'provider' in action.settings &&
+          action.settings.provider === 'deepseek'
+        if (
+          'settings' in action &&
+          'provider' in action.settings &&
+          action.settings.provider === 'mock' &&
+          target.id !== studioTestLesson.id
+        )
+          return jsonError('Mock 生成请使用开发测试课程。', 422)
+        const paidAvailable = allowPaid && target.id !== studioTestLesson.id
+        if ((paid || useRealSources) && !paidAvailable)
+          return jsonError(
+            'DeepSeek 需要本机开发服务、服务端 API Key 和正式课节。',
+            422,
+          )
+        if (
+          paid &&
+          (action.kind !== 'modular' ||
+            !taskKey ||
+            !action.settings.knowledge ||
+            action.compact ||
+            action.simulateFailure ||
+            action.settings.output !== 'responses-json-schema' ||
+            (!action.only && !action.runId))
+        )
+          return jsonError(
+            '请选择独立模块、联网设置和 Responses 流式生成。',
+            422,
+          )
         const run = (
           signal: AbortSignal,
           send?: (update: StudioUpdate) => void,
@@ -337,11 +397,87 @@ export function createStudioEndpoint(
             )
               return library.act(
                 action,
-                allowPaid && target.id === 'lesson-10'
+                useRealSources
                   ? deepSeekKnowledge(providerEnv)
                   : mockKnowledge(target),
                 signal,
               )
+            if (action.kind === 'unit-correction') {
+              const current = await store.read()
+              requireUnprotected(current?.content)
+              const { runId, unit, jobId, attempt, text, note } = action
+              const checkpoint = await store.loadCheckpoint(runId)
+              if (
+                (current && current.phase !== 'draft') ||
+                !checkpoint?.parts.plan ||
+                checkpoint.parts[unit] ||
+                checkpoint.baseRevision !== (current?.revision ?? 0)
+              )
+                throw new Error('请选择当前可编辑检查点中未通过的模块。')
+              const original = await store.raw(jobId, attempt, 'raw')
+              const receipt = original?.receipt
+              if (
+                !receipt ||
+                receipt.status !== 'failed' ||
+                receipt.runId !== runId ||
+                receipt.unit !== unit ||
+                receipt.provider !== 'deepseek' ||
+                !receipt.contextHash ||
+                receipt.promptVersion !== streamingModularVersion
+              )
+                throw new Error('找不到符合条件的 DeepSeek 原始失败记录。')
+              try {
+                Object.assign(
+                  checkpoint.parts,
+                  validateUnit(
+                    text,
+                    unit,
+                    target,
+                    checkpoint.parts.plan,
+                    true,
+                    true,
+                    checkpoint.provider === 'deepseek',
+                  ),
+                )
+              } catch (error) {
+                throw new Error(
+                  '校订未通过模块校验。' +
+                    (error instanceof Error ? error.message.slice(0, 280) : ''),
+                  { cause: error },
+                )
+              }
+              const {
+                model,
+                promptVersion,
+                contextHash,
+                targetBlock,
+                attempts,
+                references,
+                prefixHash,
+              } = receipt
+              checkpoint.receipts[unit] = {
+                provider: 'deepseek',
+                model,
+                promptVersion,
+                contextHash,
+                targetBlock: targetBlock ?? null,
+                jobId,
+                attempts,
+                references,
+                prefixHash,
+              }
+              checkpoint.unitCorrections ??= {}
+              checkpoint.unitCorrections[unit] = {
+                sourceJob: jobId,
+                editedAt: new Date().toISOString(),
+                changes: [note],
+              }
+              checkpoint.assemblyError = undefined
+              await studioStore(tx, target, actor, action.kind).saveCheckpoint(
+                checkpoint,
+              )
+              return
+            }
             if (action.kind === 'quality-review') {
               const draft = await store.read(action.revision)
               if (
@@ -376,15 +512,6 @@ export function createStudioEndpoint(
                 throw new Error('当前版本已锁定，请创建可编辑草稿。')
               if (action.kind === 'review' && !action.blockId)
                 throw new Error('请先提交教学审核。')
-              if (
-                action.kind === 'modular' &&
-                action.runId &&
-                action.settings.provider === 'mock' &&
-                (await persistence.trialJobs(priorTrial)).some(
-                  ({ runId }) => runId === action.runId,
-                )
-              )
-                throw new Error('真实验收检查点仅接受 DeepSeek 的下一阶段。')
               const v2 = action.kind === 'modular' && action.settings.knowledge
               if (v2 && action.kind === 'modular') {
                 requireUnprotected(latest?.content)
@@ -393,6 +520,18 @@ export function createStudioEndpoint(
                     action.runId,
                   )
                   if (!checkpoint) throw new Error('找不到当前课节的检查点。')
+                  const provider =
+                    checkpoint.provider ?? checkpoint.receipts.plan?.provider
+                  if (provider && provider !== action.settings.provider)
+                    throw new Error(
+                      '此检查点使用其他供应商，请选择同一生成模式。',
+                    )
+                  if (
+                    paid &&
+                    !action.only &&
+                    remainingUnits.some((unit) => !checkpoint.parts[unit])
+                  )
+                    throw new Error('请先完成剩余模块。')
                   const currentRevision = latest?.revision ?? 0
                   if (
                     checkpoint.baseRevision !== currentRevision &&
@@ -428,28 +567,8 @@ export function createStudioEndpoint(
                     ])
                   : signal
               let stageProvider
-              if (
-                'settings' in action &&
-                action.settings.provider === 'deepseek'
-              ) {
-                if (!allowPaid || target.id !== 'lesson-10')
-                  throw new Error(
-                    '仅经另行启用的本机工作台可对第 10 课调用 DeepSeek。',
-                  )
+              if (paid && 'settings' in action) {
                 const { settings } = action
-                if (
-                  action.kind !== 'modular' ||
-                  !send ||
-                  !action.only ||
-                  !v2 ||
-                  action.compact ||
-                  action.simulateFailure ||
-                  settings.output !== 'responses-json-schema' ||
-                  settings.retries !== 0
-                )
-                  throw new Error(
-                    '请选择单一模块、Responses SSE 和零自动重试。',
-                  )
                 stageProvider = (
                   unit: import('./modular-protocol.ts').ModelUnit,
                 ) => {
@@ -469,15 +588,16 @@ export function createStudioEndpoint(
                   )
                 }
               }
-              const retrieval = v2
-                ? await library.prepare(
-                    v2,
-                    stageProvider
-                      ? deepSeekKnowledge(providerEnv)
-                      : mockKnowledge(target),
-                    taskSignal,
-                  )
-                : undefined
+              const retrieval =
+                v2 && (!paid || (action.kind === 'modular' && action.only))
+                  ? await library.prepare(
+                      v2,
+                      stageProvider
+                        ? deepSeekKnowledge(providerEnv)
+                        : mockKnowledge(target),
+                      taskSignal,
+                    )
+                  : undefined
               if (retrieval) {
                 const { hits, misses, warnings } = retrieval
                 send?.({ type: 'retrieval', hits, misses, warnings })
@@ -485,7 +605,7 @@ export function createStudioEndpoint(
               await performStudioAction('', target, action, {
                 allowPaid: Boolean(stageProvider),
                 stageProvider,
-                evidence: retrieval?.evidence,
+                evidence: retrieval?.evidence ?? (paid ? [] : undefined),
                 signal: taskSignal,
                 onProgress: (unit, progress) =>
                   send?.({ type: 'progress', unit, progress }),

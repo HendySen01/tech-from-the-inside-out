@@ -27,6 +27,7 @@ export type Job = {
   limits?: Record<string, unknown>
   requestOptions?: Record<string, unknown>
   references?: Reference[]
+  contextHash?: string
   prefixHash?: string
   promptBytes?: number
 }
@@ -72,6 +73,7 @@ export function summarizeRun({
 }: ReturnType<typeof loadCheckpoint>) {
   return {
     ...metadata,
+    provider: metadata.provider ?? receipts.plan?.provider,
     completed: Object.keys(parts),
     jobs: Object.fromEntries(
       Object.entries(receipts).map(([unit, receipt]) => [unit, receipt.jobId]),

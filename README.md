@@ -26,7 +26,11 @@ npm run studio:admin -- grant --email author@example.test
 npm run studio:admin -- revoke --email author@example.test
 ```
 
-授予后刷新已登录页面，侧栏顶部即可进入 Course Studio。当前工作台使用 Mock，可选择第 09 课调试生成，或使用「Studio 测试课程」验收发布和回滚。测试课的课堂地址为 `/workspace/classroom?course=studio-test`，发布后也会出现在学习首页目录。第 09 课仅在作者工作台预览。
+授予后刷新已登录页面，侧栏顶部即可进入 Course Studio。要用真实 DeepSeek，在本机忽略的 `.env.course-generation.local` 写入 `DEEPSEEK_API_KEY`，再运行 `npm run dev`。启动后打开 `/studio`，从 56 节正式课中选择目标课，检查参考资料和生成参数，点击「生成教学规划」。随后逐项生成正文、实验和测评，完成测评后自动组装。失败时回到同一检查点补跑缺失模块。刷新保留生成记录、课节和浏览器常用配置。
+
+默认规划用 Flash，正文、实验和测评用 V4 Pro，均关闭思考。生成以流式传输，单次任务默认 300 秒，自动重试 0 次，联网默认按需。作者可以修改各阶段模型、思考和输出预算，然后保存常用配置。作者点击生成或显式使用资料检索、刷新时才发送相应的真实请求。
+
+测试课程在侧栏「开发测试」内使用 Mock，可验收发布和回滚。正式草稿的技术审核、中文教学审核和版本状态在 Studio 查看。
 
 通过本机命令显式导入旧档案。先确认选择的目录、已授权账户和 development 环境。
 

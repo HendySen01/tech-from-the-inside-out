@@ -17,7 +17,11 @@ const block = z.string().regex(/^draft-js-\d\d-b[1-9][0-9]?$/)
 const revision = z.number().int().min(1).max(99999)
 const model = z.enum(['deepseek-flash', 'deepseek-v4-pro'])
 const thinking = z.enum(['none', 'low', 'high', 'max'])
-export const stageSetting = z.strictObject({ model, thinking })
+export const stageSetting = z.strictObject({
+  model,
+  thinking,
+  maxTokens: z.number().int().min(2000).max(10000).optional(),
+})
 const settingsSchema = z.strictObject({
   provider: z.enum(['mock', 'deepseek']),
   model,
@@ -146,6 +150,8 @@ export function performStudioAction(
       persistence,
       target,
       limits,
+      providerName: settings.provider,
+      stageTokens: settings.stages,
       signal: options.signal,
       runId: action.runId,
       compact: action.compact,

@@ -1,13 +1,20 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { teachingBlock } from '../../shared/teaching/schema.ts'
-import { technicalReferences, type GenerationLesson } from './catalog.ts'
+import {
+  acceptedLessons,
+  generationCatalog,
+  technicalReferences,
+  type GenerationLesson,
+} from './catalog.ts'
 import { configuredExamples } from './configured-examples.ts'
 import { bodyMarkdownInstructions, parseBodyMarkdown } from './body-markdown.ts'
 import {
   arrowReturnLab,
   materializeArrowReturnLab,
 } from './arrow-return-lab.ts'
+import { materializeScopeLab, scopeLab } from './scope-lab.ts'
+import { materializeTraceLab, traceLab } from './trace-lab.ts'
 import type { Evidence } from '../../shared/studio-references.ts'
 import {
   gaps,
@@ -123,7 +130,7 @@ const hybridLab = z.strictObject({
 const streamingLab = z.strictObject({
   observations: items(
     'experiment',
-    ['configured-lab', 'configured-diagram', 'concept'],
+    ['configured-lab', 'configured-diagram', 'concept', 'experiment'],
     1,
     2,
   ),
@@ -142,7 +149,10 @@ const choice = {
   objectiveIndices,
 }
 const source = z.string().trim().min(1).max(12_000)
-const assessmentCode = source.refine((text) => !/^https?:\/\/\S+$/.test(text))
+const assessmentCode = source.refine(
+  (text) => !/^(?:\x60+\s*)?https?:\/\/\S+/i.test(text),
+  '请填写 JavaScript 源码。',
+)
 const hybridPrediction = z.strictObject({ ...choice, source })
 const practiceFields = {
   title: line,
@@ -170,6 +180,102 @@ const returnAssessment = z.strictObject({
   functionValue: hybridQuiz,
   chooseForm: hybridQuiz,
 })
+
+const compactChoice = z.strictObject({
+  title: line,
+  question: line,
+  options: choice.options,
+  answer: choice.correctOptionIndex,
+  hint: line,
+  explanation: prose,
+  objectives: objectiveIndices,
+})
+const compactAssessment = z.strictObject({
+  prediction: compactChoice.extend({ code: assessmentCode }),
+  practice: z.strictObject({
+    title: line,
+    task: prose,
+    starterCode: assessmentCode,
+    reference: prose,
+    objectives: objectiveIndices,
+  }),
+  understanding: compactChoice,
+  transfer: compactChoice,
+})
+const compactAssessmentExample = {
+  prediction: {
+    title: '先预测输出',
+    question: '下面的代码会打印什么？',
+    code: 'console.log(typeof 2)',
+    options: ['number', 'string'],
+    answer: 0,
+    hint: '观察被 typeof 检查的值。',
+    explanation: '被检查的值是数字 2，所以运算结果是字符串 number。',
+    objectives: [0],
+  },
+  practice: {
+    title: '换成字符串试试',
+    task: '把 2 改成字符串 2，先写出预测，再比较运行结果。',
+    starterCode: 'console.log(typeof 2)',
+    reference:
+      '改成 console.log(typeof "2")，输出 string，因为被检查的值现在是字符串。',
+    objectives: [0],
+  },
+  understanding: {
+    title: '区分值和类型标签',
+    question: 'typeof 表达式的结果是什么类型？',
+    options: ['数字', '字符串'],
+    answer: 1,
+    hint: '区分原来的值与 typeof 返回的标签。',
+    explanation: 'typeof 返回字符串形式的标签。',
+    objectives: [0],
+  },
+  transfer: {
+    title: '检查布尔值',
+    question: 'typeof false 的结果是什么？',
+    options: ['boolean', 'false'],
+    answer: 0,
+    hint: '找出 false 的语言类型。',
+    explanation: 'false 属于布尔类型，所以结果是字符串 boolean。',
+    objectives: [0],
+  },
+} satisfies z.infer<typeof compactAssessment>
+
+function compactAssessmentParts(data: z.infer<typeof compactAssessment>) {
+  const convert = ({
+    title,
+    question,
+    options,
+    answer,
+    hint,
+    explanation,
+    objectives,
+  }: z.infer<typeof compactChoice>) => ({
+    title,
+    question,
+    options,
+    hint,
+    correctOptionIndex: answer,
+    correctFeedback: '答对了。可以展开解析核对推理。',
+    analysis: { label: '查看解析', body: explanation },
+    objectiveIndices: objectives,
+  })
+  const { practice } = data
+  return materializeAssessment({
+    prediction: [{ ...convert(data.prediction), source: data.prediction.code }],
+    practice: [
+      {
+        title: practice.title,
+        prompt: practice.task,
+        source: practice.starterCode,
+        responseLabel: '记录你的预测和验证过程',
+        analysis: { label: '查看参考做法', body: practice.reference },
+        objectiveIndices: practice.objectives,
+      },
+    ],
+    review: [convert(data.understanding), convert(data.transfer)],
+  })
+}
 
 function materializeAssessment(data: z.infer<typeof hybridAssessment>) {
   const rich = (text: string) => [{ kind: 'text', text }]
@@ -246,7 +352,8 @@ export function materialize(entries: PartItem[]) {
         id,
         ...(question && { questionId: id, options }),
         ...(block.type === 'practice' && { practiceId: id }),
-        ...(block.type === 'configured-lab' && { experimentId: id }),
+        ...((block.type === 'configured-lab' ||
+          block.type === 'experiment') && { experimentId: id }),
       })
       const correctOption =
         correctOptionIndex === undefined
@@ -273,9 +380,16 @@ export function validateUnit(
   planning?: Plan,
   hybrid = false,
   streaming = false,
+  production = false,
 ): Parts {
+  const assessmentJson =
+    hybrid && streaming && production && unit === 'assessment'
+      ? raw.trim().match(/^```json\r?\n([\s\S]*?)\r?\n```$/i)?.[1]
+      : undefined
   let json: unknown =
-    hybrid && unit === 'body' ? parseBodyMarkdown(raw) : JSON.parse(raw)
+    hybrid && unit === 'body'
+      ? parseBodyMarkdown(raw)
+      : JSON.parse(assessmentJson ?? raw)
   requireSafeText(json)
   if (hybrid && unit === 'assessment') {
     if (streaming && target.id === 'lesson-10') {
@@ -290,7 +404,9 @@ export function validateUnit(
         practice: [{ ...practice, source: starterCode }],
         review: [functionValue, chooseForm],
       })
-    } else json = materializeAssessment(hybridAssessment.parse(json))
+    } else if (streaming && production)
+      json = compactAssessmentParts(compactAssessment.parse(json))
+    else json = materializeAssessment(hybridAssessment.parse(json))
   }
   if (unit === 'plan') {
     const result = plan.parse(json)
@@ -312,7 +428,8 @@ export function validateUnit(
     check(value.observations)
     if (
       !value.observations.some(
-        ({ block }) => block.type === 'configured-lab',
+        ({ block }) =>
+          block.type === 'configured-lab' || block.type === 'experiment',
       ) &&
       (!value.capabilityGaps.length ||
         !value.observations.some(({ block }) => block.type === 'concept'))
@@ -334,7 +451,11 @@ export function validateUnit(
     const result =
       streaming && hybrid && target.id === 'lesson-10'
         ? materializeArrowReturnLab(arrowReturnLab.parse(json))
-        : (streaming ? streamingLab : hybrid ? hybridLab : lab).parse(json)
+        : streaming && hybrid && production && target.id === 'scope'
+          ? materializeScopeLab(scopeLab.parse(json))
+          : streaming && hybrid && production
+            ? materializeTraceLab(traceLab.parse(json))
+            : (streaming ? streamingLab : hybrid ? hybridLab : lab).parse(json)
     checkLab(result)
     return { lab: result }
   }
@@ -393,22 +514,44 @@ export function modularPrompt(
   planning?: Plan,
   hybrid = false,
   evidence?: Evidence[],
+  production = false,
 ) {
   const includesLab = unit === 'lab' || unit === 'body-and-lab'
   const markdown = hybrid && unit === 'body'
   const returnLab =
     hybrid && evidence && unit === 'lab' && target.id === 'lesson-10'
+  const lexicalLab =
+    hybrid && evidence && production && unit === 'lab' && target.id === 'scope'
+  const projectedLab =
+    hybrid &&
+    evidence &&
+    production &&
+    unit === 'lab' &&
+    !returnLab &&
+    !lexicalLab
+  const compactEvaluation =
+    hybrid &&
+    evidence &&
+    production &&
+    unit === 'assessment' &&
+    target.id !== 'lesson-10'
   const schema =
     hybrid && unit === 'assessment'
       ? evidence && target.id === 'lesson-10'
         ? returnAssessment
-        : hybridAssessment
+        : compactEvaluation
+          ? compactAssessment
+          : hybridAssessment
       : hybrid && unit === 'lab'
         ? returnLab
           ? arrowReturnLab
-          : evidence
-            ? streamingLab
-            : hybridLab
+          : lexicalLab
+            ? scopeLab
+            : projectedLab
+              ? traceLab
+              : evidence
+                ? streamingLab
+                : hybridLab
         : unitSchemas[unit]
   const outputSchema = markdown
     ? undefined
@@ -424,14 +567,22 @@ export function modularPrompt(
       ? instructions.body + '\n' + instructions.lab
       : returnLab
         ? '设计一个数字翻倍的箭头函数实验。写一个简短的标题和引导预测的 prompt，不提前公布结果。input 给出能试负数、零和正数的整数范围与非零初值（min 为 -20 至 -1，max 为 1 至 20）。cases 为 expression、block-return、block-no-return 各给一个清楚的中文标签，按适合观察的顺序排列。程序依据 form 生成代码、操作步骤、连线和输出。'
-        : instructions[unit],
+        : lexicalLab
+          ? '写好两个实验的标题和引导问题。第一项使用课前已有 rate 和 total 逐层查找图解，第二项让学生比较同一块内调用下 read 定义在块外或块内。程序已提供全部源码、状态和打印结果。引导先预测，再单步观察命中和未命中。'
+          : projectedLab
+            ? '设计两到三个可单步对比的模拟方案。stateLabel 指明关注的状态，每个步骤给出源码行号、观察指引、真实状态和本步打印的整数、布尔值或字符串 output；本步未打印时 output 为 null。对象等复杂状态写在 state 或步骤说明中。每行代码单独填入数组，省略空行；核对源码行、状态和输出。程序生成组件、状态节点和操作。'
+            : compactEvaluation
+              ? '只返回裸 JSON 对象，从 { 开始，到 } 结束，禁止 Markdown 围栏及前后文字。恰好包含 prediction、practice、understanding、transfer 四个具名对象。严格复用示例字段。prediction.code 和 practice.starterCode 只放 JavaScript 代码。每个 answer 是本题 options 的零基下标，解析与选项必须一致。合理变化正确选项的位置。objectives 是实际覆盖的零基目标索引，所有目标须覆盖。练习包含独立预测、修改与验证，参考做法只写在 reference。'
+              : instructions[unit],
     hybrid && unit === 'lab'
       ? evidence
         ? !returnLab &&
+          !lexicalLab &&
+          !projectedLab &&
           '优先生成 1 个 configured-lab，可增加一个 configured-diagram。源码按独立行列出。用可调输入和对照方案展示当前机制。每步对应可观察的行与状态。若运行器无法表达机制，用 concept.steps 手工推演并注明缺口。引用必须指向现有输入或已初始化的节点。'
         : '只生成 1 个 configured-lab。图用 relations，源码按独立行列出。用多个方案观察显式返回、只打印、少传和多传。用可调数字输入。每个方案从展示调用行开始，依次对照实参求值、形参绑定、函数体、调用结果及输出。每个引用必须指向现有输入或先初始化的节点。kind 为 value 且 value 为 null 表示 undefined。多传实参也要求值。'
       : undefined,
-    hybrid && unit === 'assessment'
+    hybrid && unit === 'assessment' && !compactEvaluation
       ? '分析和实践提示用普通字符串。预测题代码、现象和目标必须一致。练习要求自己修改调用、预测并验证输出，并提供可核对的参考。'
       : undefined,
     !evidence &&
@@ -481,6 +632,48 @@ export function modularPrompt(
                 ]
               : []),
           ]
+        : target.id === 'scope'
+          ? [
+              '正课覆盖全局（经典脚本）、函数与块级作用域，强调 let/const 的块级作用域，明确模块的顶层也有自己的作用域。逐层追踪当前作用域及源码决定的外层关系，命中后停止，解释同名遮蔽。',
+              '本课用经典脚本的纯数字例子。主例：const value = 1；在块外定义 function read() { return value }；进入块、声明 const value = 2，再在块内 console.log(read())。对照只把 read 的定义移入块，调用仍在同一位置。解释为何调用者的局部绑定不会成为函数的外层词法作用域。',
+              '已有预习用脚本 rate = 2、外层块 rate = 3、内层块 total = 4，逐层追踪 total * rate。两个实验都由程序装配。第 10 课函数定义与调用是先修，闭包、提升、TDZ 留作后续。',
+              unit === 'plan'
+                ? 'additionalObjectives 固定写两项，一项区分全局、函数和块级作用域，一项用同名遮蔽解释逐层查找。首要目标由程序补入，涵盖定义与调用。'
+                : '',
+              unit === 'body'
+                ? '正文全篇恰好一个 JavaScript 围栏，放在 Understand 的段落之后，只写 read 主例；围栏结束后的下一个非空行必须是 # Explain。不要在 Understand 写第二个场景、围栏或答案。Explain 只用中文段落和行内代码，不得使用围栏。可用一小段文字描述课前 rate 和 total 图解。区分词法作用域（外层关系由源码位置确定）与逐层查找（沿该关系执行），经典脚本顶层就是全局作用域，并非它的外面还有一层全局作用域。'
+                : '',
+              unit === 'assessment'
+                ? '预测对照块外定义的主例。理解题检查作用域类别或遮蔽，迁移题改变一处定义位置或同名绑定。独立实践要求自己修改 starterCode 并比较输出。'
+                : '',
+            ].filter(Boolean)
+          : undefined,
+    assessmentExample: compactEvaluation ? compactAssessmentExample : undefined,
+    curriculum:
+      evidence && unit === 'plan'
+        ? generationCatalog
+            .filter(({ module }) => module === target.module)
+            .map(({ number, title, objective }) => ({
+              number,
+              title,
+              objective,
+            }))
+        : undefined,
+    teachingExamples:
+      evidence && target.id === 'scope' && (unit === 'plan' || unit === 'body')
+        ? ['value-types', 'values', 'scope'].flatMap((id) => {
+            const sample = acceptedLessons.find((item) => item.id === id)
+            if (!sample) return []
+            return [
+              {
+                title: sample.title,
+                objectives: sample.objectives,
+                opening: sample.blocks.find(
+                  ({ type }) => type === 'explanation' || type === 'concept',
+                ),
+              },
+            ]
+          })
         : undefined,
     links: linkableLessons(target),
     references: technicalReferences(target),

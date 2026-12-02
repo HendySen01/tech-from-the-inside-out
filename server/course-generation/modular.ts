@@ -30,6 +30,7 @@ export type Checkpoint = {
   lesson: string
   createdAt: string
   compact: boolean
+  provider?: ModelProvider['name']
   baseRevision: number
   assembledRevision?: number
   parts: Parts
@@ -62,6 +63,8 @@ export function generateModular({
   limits,
   signal,
   provider,
+  providerName,
+  stageTokens,
   runId,
   only,
   compact = false,
@@ -75,6 +78,8 @@ export function generateModular({
   limits: ReturnType<typeof readLimits>
   signal: AbortSignal
   provider: (unit: ModelUnit) => ModelProvider
+  providerName?: ModelProvider['name']
+  stageTokens?: Partial<Record<Unit, { maxTokens?: number }>>
   runId?: string
   only?: Unit
   compact?: boolean
@@ -98,6 +103,7 @@ export function generateModular({
           lesson: target.id,
           createdAt: new Date().toISOString(),
           compact,
+          provider: providerName,
           baseRevision: revision,
           parts: {} as Parts,
           receipts: {} as Checkpoint['receipts'],
@@ -144,12 +150,19 @@ export function generateModular({
         planning,
         hybrid,
         evidence,
+        providerName === 'deepseek',
       )
       await runGeneration({
         root,
         persistence,
         target,
-        limits,
+        limits: {
+          ...limits,
+          maxTokens:
+            (unit === 'body-and-lab'
+              ? undefined
+              : stageTokens?.[unit]?.maxTokens) ?? limits.maxTokens,
+        },
         signal,
         provider: provider(unit),
         runId: checkpoint.id,
@@ -174,7 +187,15 @@ export function generateModular({
         outputSchema,
         outputFormat: hybrid && unit === 'body' ? 'text' : undefined,
         validate: (raw) =>
-          validateUnit(raw, unit, target, planning, hybrid, Boolean(evidence)),
+          validateUnit(
+            raw,
+            unit,
+            target,
+            planning,
+            hybrid,
+            Boolean(evidence),
+            providerName === 'deepseek',
+          ),
         async save(output, receipt) {
           if (output.plan && !isDeepStrictEqual(output.plan, planning)) {
             if (

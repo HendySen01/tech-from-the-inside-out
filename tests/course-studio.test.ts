@@ -549,8 +549,22 @@ test('gates every author endpoint before reading any content and checks mutation
       )
     ).status,
   ).toBe(403)
-  expect(
-    (await author(new Request(origin + '/api/studio?view=catalog'))).status,
-  ).toBe(200)
   expect(database).not.toHaveBeenCalled()
+  database.mockResolvedValueOnce({
+    selectDistinctOn: () => ({
+      from: () => ({
+        orderBy: async () => [{ lesson: 'lesson-09', phase: 'reviewed' }],
+      }),
+    }),
+  })
+  const response = await author(
+    new Request(origin + '/api/studio?view=catalog'),
+  )
+  expect(response.status).toBe(200)
+  const catalog = await response.json()
+  expect(catalog.allowPaid).toBe(false)
+  expect(catalog.lessons).toHaveLength(57)
+  expect(catalog.lessons).toContainEqual(
+    expect.objectContaining({ id: 'lesson-09', phase: 'reviewed' }),
+  )
 })

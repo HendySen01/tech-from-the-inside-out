@@ -20,14 +20,13 @@ export default defineConfig(({ mode, command, isPreview }) => {
   const database = transactionDatabaseProvider(env)
   const handleAuth = toNodeHandler(createAuthEndpoint(env, database))
   const handleLearning = toNodeHandler(createLearningEndpoint(env, database))
-  const trialKey =
-    command === 'serve' &&
-    !isPreview &&
-    process.env.STUDIO_DEEPSEEK_V2_TRIAL === '1'
-      ? process.env.DEEPSEEK_API_KEY
+  const deepSeekKey =
+    command === 'serve' && !isPreview
+      ? loadEnv('course-generation', process.cwd(), 'DEEPSEEK_API_KEY')
+          .DEEPSEEK_API_KEY
       : undefined
   const handleStudio = toNodeHandler(
-    createStudioEndpoint(env, database, undefined, trialKey),
+    createStudioEndpoint(env, database, undefined, deepSeekKey),
   )
   const publishedLesson = createPublishedLessonEndpoint(env, database)
   const handlePublished = toNodeHandler(publishedLesson)

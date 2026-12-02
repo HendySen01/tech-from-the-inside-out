@@ -168,6 +168,7 @@ onUnmounted(() => {
     v-else-if="isStudio && user?.canAuthor"
     :key="user.id"
     :learning-url="learningReturn"
+    :author-id="user.id"
     @session-changed="restoreSession()"
   />
   <AuthLayout v-else-if="isStudio && user">

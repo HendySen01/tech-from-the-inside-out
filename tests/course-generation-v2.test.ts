@@ -744,3 +744,199 @@ test('streams hybrid fixtures, archives a failed stage, resumes only missing sta
     'review',
   ])
 })
+
+test('converts the four-part assessment example and rejects invalid code, extra items and grading', () => {
+  const target = selectLesson('javascript', '11')
+  const plan = {
+    additionalObjectives: [],
+    priorKnowledge: ['函数调用'],
+    scenario: '比较同名绑定',
+    durationMinutes: 20,
+  }
+  const { prompt, outputSchema } = modularPrompt(
+    target,
+    'assessment',
+    plan,
+    true,
+    [],
+    true,
+  )
+  const example = JSON.parse(prompt.user).assessmentExample
+  expect(responsesOutputSchema(false, outputSchema).required).toEqual([
+    'prediction',
+    'practice',
+    'understanding',
+    'transfer',
+  ])
+  const validate = (value: unknown) =>
+    validateUnit(
+      JSON.stringify(value),
+      'assessment',
+      target,
+      plan,
+      true,
+      true,
+      true,
+    ).assessment!
+  const assessment = validate(example)
+  const fenced = '```json\n' + JSON.stringify(example) + '\n```'
+  expect(
+    validateUnit(fenced, 'assessment', target, plan, true, true, true)
+      .assessment,
+  ).toEqual(assessment)
+  expect(() =>
+    validateUnit(
+      'Here is the output: ' + fenced,
+      'assessment',
+      target,
+      plan,
+      true,
+      true,
+      true,
+    ),
+  ).toThrow(SyntaxError)
+  expect(assessment.prediction).toHaveLength(1)
+  expect(assessment.practice).toHaveLength(1)
+  expect(assessment.review).toHaveLength(2)
+  expect(materialize(assessment.prediction)[0].correctOption).toBe('option-1')
+  for (const invalid of [
+    { ...example, review: [example.transfer] },
+    {
+      ...example,
+      prediction: { ...example.prediction, code: 'https://tc39.es/ecma262/' },
+    },
+    {
+      ...example,
+      understanding: { ...example.understanding, source: 'extra' },
+    },
+    { ...example, transfer: { ...example.transfer, answer: 5 } },
+  ])
+    expect(() => validate(invalid)).toThrow()
+  expect(() =>
+    validateUnit('{', 'assessment', target, plan, true, true, true),
+  ).toThrow(SyntaxError)
+})
+
+test('materializes the two Lesson 11 traces without accepting model-defined execution', () => {
+  const target = selectLesson('javascript', 'scope')
+  const plan = {
+    additionalObjectives: [],
+    priorKnowledge: ['函数调用'],
+    scenario: '变量查找',
+    durationMinutes: 20,
+  }
+  const { outputSchema } = modularPrompt(target, 'lab', plan, true, [], true)
+  expect(
+    Buffer.byteLength(
+      JSON.stringify(responsesOutputSchema(false, outputSchema)),
+    ),
+  ).toBeLessThan(600)
+  const raw = JSON.stringify({
+    lookupTitle: '逐步查找',
+    lookupPrompt: '指出当前块和它的外层。',
+    comparisonTitle: '改变定义位置',
+    comparisonPrompt: '比较调用行与查找路径。',
+  })
+  const { lab } = validateUnit(raw, 'lab', target, plan, true, true, true)
+  const [lookup, comparison] = materialize(lab!.observations)
+  expect(lookup.block).toMatchObject({
+    type: 'experiment',
+    modes: ['lexical-scope'],
+  })
+  if (comparison.block.type !== 'configured-lab')
+    throw new Error('Missing comparison trace')
+  const { config } = comparison.block
+  const traces = config.scenarios.map((scenario) =>
+    labFrames(config, scenario, {}),
+  )
+  expect(traces.map((frames) => frames[3].focus)).toEqual([
+    ['script'],
+    ['block'],
+  ])
+  expect(traces.map((frames) => frames.at(-1)?.output)).toEqual([['1'], ['2']])
+  expect(
+    traces.every((frames) =>
+      frames.slice(0, -1).every((frame) => !frame.output.length),
+    ),
+  ).toBe(true)
+})
+
+test('builds the Lesson 50 Responses request without contacting its provider', async () => {
+  const target = selectLesson('javascript', '50')
+  const { prompt, outputSchema } = modularPrompt(
+    target,
+    'plan',
+    undefined,
+    true,
+    [],
+    true,
+  )
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValue(new Response('', { status: 400 }))
+  const provider = deepSeekProvider(
+    { ...env, DEEPSEEK_MODEL: 'deepseek-flash' },
+    transport,
+    { connectMs: 1000, idleMs: 1000 },
+  )
+  await expect(
+    provider.complete({ ...prompt, maxTokens: 2000, outputSchema, signal }),
+  ).rejects.toThrow()
+  expect(transport).toHaveBeenCalledTimes(1)
+  const [url, init] = transport.mock.calls[0]
+  expect(new URL(String(url)).pathname).toBe('/responses')
+  const body = JSON.parse(String(init?.body))
+  expect(body).toMatchObject({
+    model: 'deepseek-flash',
+    reasoning: { effort: 'none' },
+    stream: true,
+    max_output_tokens: 2000,
+  })
+  expect(JSON.parse(body.input).target.title).toBe(target.title)
+})
+
+test('compiles a compact comparison for a formal lesson without a dedicated lab preset', () => {
+  const target = selectLesson('javascript', '50')
+  const plan = {
+    additionalObjectives: [],
+    priorKnowledge: ['函数'],
+    scenario: '观察两种结果',
+    durationMinutes: 20,
+  }
+  const { outputSchema } = modularPrompt(target, 'lab', plan, true, [], true)
+  expect(responsesOutputSchema(false, outputSchema).required).toEqual([
+    'title',
+    'prompt',
+    'stateLabel',
+    'scenarios',
+  ])
+  const raw = JSON.stringify({
+    title: '观察结果变化',
+    prompt: '比较两种输入。',
+    stateLabel: '传入的数字',
+    scenarios: [1, 2].map((value) => ({
+      label: '输入 ' + value,
+      code: ['const value = ' + value, 'console.log(value)'],
+      steps: [
+        { line: 1, label: '绑定数字', state: String(value), output: null },
+        {
+          line: 2,
+          label: '打印结果',
+          state: String(value),
+          output: value,
+        },
+      ],
+    })),
+  })
+  const [entry] = materialize(
+    validateUnit(raw, 'lab', target, plan, true, true, true).lab!.observations,
+  )
+  if (entry.block.type !== 'configured-lab')
+    throw new Error('Missing comparison lab')
+  const { config } = entry.block
+  expect(
+    config.scenarios.map(
+      (scenario) => labFrames(config, scenario, {}).at(-1)?.output,
+    ),
+  ).toEqual([['1'], ['2']])
+})

@@ -23,7 +23,6 @@ const totalLessons = javascriptOutline.reduce(
 )
 
 const course = shallowRef<CourseSummary>()
-const studioCourse = shallowRef<CourseSummary>()
 const courseModule = computed(() =>
   course.value?.modules.find(({ slug }) => slug === javascript.module.slug),
 )
@@ -52,9 +51,6 @@ onMounted(async () => {
     if (!response.ok) return
     const data = coursesPayload.safeParse(await response.json())
     if (data.success && !catalogRequest.signal.aborted) {
-      studioCourse.value = data.data.courses.find(
-        ({ slug }) => slug === 'studio-test',
-      )
       course.value = data.data.courses.find(({ slug, version, modules }) => {
         if (slug !== javascript.slug || version !== javascript.version)
           return false
@@ -137,19 +133,6 @@ const upcoming = [
             ><small>{{
               moduleComplete ? 'Module 1 已完成' : '进入课程'
             }}</small></span
-          >
-          <UiIcon name="arrow" />
-        </a>
-      </li>
-      <li v-if="studioCourse">
-        <a
-          :href="pageUrl('classroom?course=studio-test')"
-          class="panel catalog-entry available"
-        >
-          <span class="js-mark" aria-hidden="true">JS</span>
-          <span
-            ><strong>{{ studioCourse.title }}</strong
-            ><small>进入课程</small></span
           >
           <UiIcon name="arrow" />
         </a>

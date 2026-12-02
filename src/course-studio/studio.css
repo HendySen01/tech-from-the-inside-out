@@ -134,6 +134,11 @@
   padding: 0.42rem 0.45rem;
   font-size: 0.77rem;
 }
+.studio-outline-status {
+  grid-column: -2 / -1;
+  color: var(--color-text-muted);
+  font-size: 0.72rem;
+}
 .studio-outline-list button span {
   color: var(--color-text-dim);
   font-family: var(--font-code);

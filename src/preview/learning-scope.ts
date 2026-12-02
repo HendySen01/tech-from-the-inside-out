@@ -56,10 +56,12 @@ export function providePublishedLessonLinks(lessonId: string) {
 export function provideDraftLearningScope(
   feedbackHeaders?: () => HeadersInit,
   feedbackUrl?: (query: URLSearchParams) => string,
+  storageKey?: (key: string) => string,
 ) {
   provide(scopeKey, {
     ...learningScope(),
-    transient: true,
+    transient: !storageKey,
+    ...(storageKey && { storageKey }),
     feedbackHeaders,
     feedbackUrl,
   })
