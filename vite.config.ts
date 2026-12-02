@@ -10,7 +10,7 @@ import { lessonFeedback } from './server/teaching/feedback.ts'
 import { createStudioEndpoint } from './server/course-generation/studio-http.ts'
 import { createPublishedLessonEndpoint } from './server/teaching/published.ts'
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command, isPreview }) => {
   const env = loadEnv(mode, process.cwd(), [
     'DATABASE_URL',
     'NEON_DEVELOPMENT_BRANCH_ID',
@@ -20,7 +20,15 @@ export default defineConfig(({ mode }) => {
   const database = transactionDatabaseProvider(env)
   const handleAuth = toNodeHandler(createAuthEndpoint(env, database))
   const handleLearning = toNodeHandler(createLearningEndpoint(env, database))
-  const handleStudio = toNodeHandler(createStudioEndpoint(env, database))
+  const trialKey =
+    command === 'serve' &&
+    !isPreview &&
+    process.env.STUDIO_DEEPSEEK_TRIAL === '1'
+      ? process.env.DEEPSEEK_API_KEY
+      : undefined
+  const handleStudio = toNodeHandler(
+    createStudioEndpoint(env, database, undefined, trialKey),
+  )
   const publishedLesson = createPublishedLessonEndpoint(env, database)
   const handlePublished = toNodeHandler(publishedLesson)
   const handleFeedback = toNodeHandler(async (request) =>

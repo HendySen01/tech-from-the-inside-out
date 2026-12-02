@@ -21,7 +21,7 @@ import {
 } from './provider.ts'
 import { draftStore, withGenerationLock } from './store.ts'
 import { teachingSchemaVersion } from '../../shared/teaching/schema.ts'
-import type { GenerationPersistence } from './persistence.ts'
+import type { GenerationPersistence, ResponseArchive } from './persistence.ts'
 import type { Job } from './studio-history.ts'
 
 const retryable = new Set([
@@ -167,7 +167,7 @@ export async function runGeneration<T, R>({
   const persist = (
     status: 'running' | 'succeeded' | 'failed' | 'cancelled',
     draftRevision?: number,
-    response?: { raw?: string; error?: string },
+    response?: ResponseArchive,
   ) => {
     const estimates = attempts.map(({ estimatedUsd }) => estimatedUsd)
     const receipt = {
@@ -208,6 +208,7 @@ export async function runGeneration<T, R>({
       let responseDetails: Attempt['response']
       let rawText: string | undefined
       let errorBody: string | undefined
+      let envelope: string | undefined
       let validation: Attempt['validation']
       let diagnostic: string | undefined
       const recordAttempt = async (status: Attempt['status']) => {
@@ -224,6 +225,8 @@ export async function runGeneration<T, R>({
           responseDetails.rawFile = archive('.raw.txt', rawText)
         if (errorBody !== undefined && responseDetails)
           responseDetails.errorFile = archive('.error.txt', errorBody)
+        if (envelope !== undefined && responseDetails)
+          responseDetails.envelopeFile = archive('.envelope.txt', envelope)
         attempts.push({
           status,
           usage,
@@ -233,7 +236,11 @@ export async function runGeneration<T, R>({
           diagnostic,
           response: responseDetails,
         })
-        await persist('running', undefined, { raw: rawText, error: errorBody })
+        await persist('running', undefined, {
+          raw: rawText,
+          error: errorBody,
+          envelope,
+        })
       }
       let output: T
       try {
@@ -246,10 +253,12 @@ export async function runGeneration<T, R>({
           recordResponse: ({
             rawText: original,
             errorBody: rejection,
+            envelope: fullResponse,
             ...details
           }) => {
             rawText = original
             errorBody = rejection
+            envelope = fullResponse
             responseDetails = details
           },
         })

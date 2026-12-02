@@ -30,6 +30,10 @@ const blocks = computed(() =>
   props.lesson.blocks.map((block) => ({
     block,
     component: resolveBlock(block.type),
+    context:
+      block.type === 'value-classifier' || block.type === 'configured-diagram'
+        ? {}
+        : { address: address.value },
   })),
 )
 </script>
@@ -72,7 +76,7 @@ const blocks = computed(() =>
         :aria-labelledby="labelledBy ?? 'project-title'"
       >
         <div
-          v-for="{ block, component } in blocks"
+          v-for="{ block, component, context } in blocks"
           :id="lesson.id + '--' + block.id"
           :key="block.id"
           class="lesson-block"
@@ -81,7 +85,7 @@ const blocks = computed(() =>
             v-if="component"
             :is="component"
             :block="block"
-            :address="address"
+            v-bind="context"
           />
           <p v-else role="alert">此内容块当前无法显示。</p>
         </div>

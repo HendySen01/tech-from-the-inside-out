@@ -12,6 +12,8 @@ import { readAuthEnv } from '../env.ts'
 import { generationCatalog, selectLesson, studioTestLesson } from './catalog.ts'
 import { performStudioAction, studioAction } from './studio-actions.ts'
 import { changeLifecycle } from './publication.ts'
+import { units } from './modular-protocol.ts'
+import { deepSeekProvider } from './provider.ts'
 import {
   studioBusy,
   StudioConflict,
@@ -33,6 +35,8 @@ const lifecycle = z.strictObject({
 })
 const revisionSchema = z.coerce.number().int().min(1).max(99999)
 const actionSchema = z.union([studioAction, lifecycle])
+const trial = 'phase-04b2r'
+const trialLesson = 'lesson-09'
 
 function json(data: unknown) {
   return Response.json(data, { headers: privateHeaders })
@@ -65,6 +69,7 @@ export function createStudioEndpoint(
   env: NodeJS.ProcessEnv,
   database = transactionDatabaseProvider(env),
   authorize?: (headers: Headers) => Promise<string | null | false>,
+  trialKey?: string,
 ) {
   const auth = authProvider(env, database)
   const getAuthor =
@@ -78,6 +83,9 @@ export function createStudioEndpoint(
     })
   return async (request: Request) => {
     const url = new URL(request.url)
+    const allowPaid = Boolean(
+      trialKey && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname),
+    )
     const route = url.searchParams.get('view')
     const mutation = route === 'action'
     const method = mutation ? 'POST' : 'GET'
@@ -111,7 +119,7 @@ export function createStudioEndpoint(
             status,
           }),
         ),
-        allowPaid: false,
+        allowPaid,
         testLesson: studioTestLesson.id,
       })
     }
@@ -149,11 +157,12 @@ export function createStudioEndpoint(
           return jsonError('question_not_found', 404)
         }
         if (specified) return json({ draft: row?.content, phase: row?.phase })
-        const [versions, jobs, runs, active] = await Promise.all([
+        const [versions, jobs, runs, active, trialJobs] = await Promise.all([
           store.revisions(),
           store.jobs(),
           store.runs(),
           studioBusy(db),
+          target.id === trialLesson ? store.trialJobs(trial) : [],
         ])
         return json({
           draft: row?.content,
@@ -163,6 +172,7 @@ export function createStudioEndpoint(
           jobs,
           runs,
           active,
+          trialJobs,
         })
       }
       if (route === 'raw') {
@@ -178,7 +188,11 @@ export function createStudioEndpoint(
         const raw = await store.raw(
           id.data,
           attempt.data,
-          query.has('rejection') ? 'error' : 'raw',
+          query.has('envelope')
+            ? 'envelope'
+            : query.has('rejection')
+              ? 'error'
+              : 'raw',
         )
         if (raw === undefined) return jsonError('response_not_found', 404)
         let parseError: string | undefined
@@ -199,8 +213,6 @@ export function createStudioEndpoint(
             action.kind === 'edit' ||
             action.kind === 'review'
           ) {
-            if ('settings' in action && action.settings.provider !== 'mock')
-              throw new Error('当前工作台使用离线 Mock。')
             const persistence = studioStore(
               db,
               target,
@@ -213,9 +225,71 @@ export function createStudioEndpoint(
               throw new Error('当前版本已锁定，请创建可编辑草稿。')
             if (action.kind === 'review' && !action.blockId)
               throw new Error('请先提交教学审核。')
+            if (
+              action.kind === 'modular' &&
+              action.runId &&
+              action.settings.provider === 'mock' &&
+              (await persistence.trialJobs(trial)).some(
+                ({ runId }) => runId === action.runId,
+              )
+            )
+              throw new Error('真实验收检查点仅接受 DeepSeek 的下一阶段。')
+            let paidProvider
+            if (
+              'settings' in action &&
+              action.settings.provider === 'deepseek'
+            ) {
+              if (!allowPaid || target.id !== trialLesson)
+                throw new Error(
+                  '仅已启用真实验收的本机工作台可对第 09 课调用 DeepSeek。',
+                )
+              const { settings } = action
+              if (
+                action.kind !== 'modular' ||
+                action.compact ||
+                action.simulateFailure ||
+                settings.model !== 'deepseek-flash' ||
+                settings.thinking !== 'none' ||
+                settings.output !== 'responses-json-schema' ||
+                settings.retries !== 0
+              )
+                throw new Error(
+                  '请选择独立模块、Flash、Responses Schema、关闭思考及零重试。',
+                )
+              const jobs = await persistence.trialJobs(trial)
+              const next = units[jobs.length]
+              if (!next || jobs.some(({ status }) => status !== 'succeeded'))
+                throw new Error('真实验收已结束，请查看生成记录。')
+              const runId = jobs[0]?.runId
+              if (action.only !== next || action.runId !== runId)
+                throw new Error('请对当前验收任务按顺序运行下一阶段。')
+              if (runId) {
+                const checkpoint = await persistence.loadCheckpoint(runId)
+                if (
+                  !checkpoint ||
+                  jobs.some(
+                    ({ unit, jobId }, index) =>
+                      unit !== units[index] ||
+                      checkpoint.receipts[units[index]]?.jobId !== jobId,
+                  )
+                )
+                  throw new Error('真实检查点已变化，请核对生成记录。')
+              }
+              const provider = deepSeekProvider({
+                DEEPSEEK_API_KEY: trialKey,
+                DEEPSEEK_MODEL: settings.model,
+                DEEPSEEK_OUTPUT_MODE: settings.output,
+                DEEPSEEK_THINKING: settings.thinking,
+              })
+              paidProvider = {
+                ...provider,
+                requestOptions: { ...provider.requestOptions, trial },
+              }
+            }
             await performStudioAction('', target, action, {
-              allowPaid: false,
-              signal: AbortSignal.timeout(90_000),
+              allowPaid: Boolean(paidProvider),
+              paidProvider,
+              signal: AbortSignal.timeout(paidProvider ? 125_000 : 90_000),
               persistence,
             })
           } else {

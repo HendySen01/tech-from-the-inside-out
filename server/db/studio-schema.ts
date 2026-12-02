@@ -64,7 +64,9 @@ export const studioResponses = pgTable(
       .notNull()
       .references(() => studioJobsTable.id),
     attempt: integer().notNull(),
-    kind: text().$type<'raw' | 'error'>().notNull(),
+    kind: text()
+      .$type<import('../course-generation/persistence.ts').ResponseKind>()
+      .notNull(),
     body: text().notNull(),
   },
   (t) => [primaryKey({ columns: [t.jobId, t.attempt, t.kind] })],

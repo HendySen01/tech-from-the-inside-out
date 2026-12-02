@@ -26,6 +26,7 @@ export type ModelResponse = {
   rawText?: string
   textPartBytes?: number[]
   errorBody?: string
+  envelope?: string
 }
 
 export class ModelError extends Error {
@@ -289,10 +290,27 @@ export function deepSeekProvider(
       const diagnostics: ModelResponse = { httpStatus: response.status }
       const redact = (text: string) =>
         text.replaceAll(DEEPSEEK_API_KEY, '[redacted]')
+      const archiveEnvelope = (body: string) => {
+        const headers = Object.fromEntries(
+          [...response.headers].map(([name, value]) => [
+            name,
+            /authorization|cookie|key|token|secret/i.test(name)
+              ? '[redacted]'
+              : redact(value),
+          ]),
+        )
+        diagnostics.envelope = JSON.stringify({
+          status: response.status,
+          statusText: redact(response.statusText),
+          headers,
+          body: redact(body),
+        })
+      }
       try {
+        const text = response.body ? await cappedText(response) : ''
+        archiveEnvelope(text)
         if (!response.ok) {
-          if (response.body)
-            diagnostics.errorBody = redact(await cappedText(response))
+          if (response.body) diagnostics.errorBody = redact(text)
           throw new ModelError(
             response.status === 429
               ? 'rate-limit'
@@ -301,7 +319,6 @@ export function deepSeekProvider(
                 : 'rejected',
           )
         }
-        const text = await cappedText(response)
         let payload: unknown
         try {
           payload = JSON.parse(text)

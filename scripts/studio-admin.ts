@@ -15,6 +15,7 @@ import {
   studioTestLesson,
 } from '../server/course-generation/catalog.ts'
 import { loadCheckpoint } from '../server/course-generation/modular.ts'
+import { responseKinds } from '../server/course-generation/persistence.ts'
 import {
   draftStore,
   withGenerationLock,
@@ -134,14 +135,8 @@ async function run() {
               totals.jobs++
             }
             for (const [attempt] of receipt.attempts.entries()) {
-              for (const kind of ['raw', 'error'] as const) {
-                const body = studioRaw(
-                  root,
-                  lesson,
-                  id,
-                  attempt,
-                  kind === 'error',
-                )
+              for (const kind of responseKinds) {
+                const body = studioRaw(root, lesson, id, attempt, kind)
                 if (body === undefined) continue
                 const [saved] = await tx
                   .select()

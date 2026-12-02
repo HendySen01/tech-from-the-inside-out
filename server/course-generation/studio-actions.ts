@@ -4,7 +4,7 @@ import { unitSchema } from './modular-protocol.ts'
 import { generateModular } from './modular.ts'
 import { mockProvider } from './mock.ts'
 import { generateDraft } from './generate.ts'
-import { deepSeekProvider } from './provider.ts'
+import { deepSeekProvider, type ModelProvider } from './provider.ts'
 import { applyOutput, requireUnprotected } from './protocol.ts'
 import { draftStore, withGenerationLock } from './store.ts'
 import type { GenerationPersistence } from './persistence.ts'
@@ -59,6 +59,7 @@ export function performStudioAction(
     allowPaid: boolean
     signal: AbortSignal
     persistence?: GenerationPersistence
+    paidProvider?: ModelProvider
   },
 ) {
   const { persistence } = options
@@ -114,12 +115,13 @@ export function performStudioAction(
     throw new Error('当前 Studio 仅允许运行离线 Mock。')
   const provider =
     settings.provider === 'deepseek'
-      ? deepSeekProvider({
+      ? (options.paidProvider ??
+        deepSeekProvider({
           DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY,
           DEEPSEEK_MODEL: settings.model,
           DEEPSEEK_THINKING: settings.thinking,
           DEEPSEEK_OUTPUT_MODE: settings.output,
-        })
+        }))
       : undefined
   const limits = {
     timeout: settings.timeout,

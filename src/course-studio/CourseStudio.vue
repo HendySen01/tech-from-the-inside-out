@@ -4,6 +4,7 @@ import type { GenerationLesson } from '../../server/course-generation/catalog'
 import type { Unit } from '../../server/course-generation/modular-protocol'
 import type { Draft } from '../../server/course-generation/protocol'
 import type { Settings } from '../../server/course-generation/studio-actions'
+import type { ResponseKind } from '../../server/course-generation/persistence'
 import type { studioAction } from '../../server/course-generation/studio-actions'
 import type {
   Job,
@@ -31,6 +32,7 @@ type State = {
   versions: { revision: number; phase: Phase }[]
   jobs: Job[]
   runs: Run[]
+  trialJobs: Job[]
   active: boolean
 }
 type Tab = 'preview' | 'editor' | 'compare' | 'jobs'
@@ -79,6 +81,7 @@ const draft = ref<Draft>()
 const revisions = ref<number[]>([])
 const versionPhases = ref<Record<number, Phase>>({})
 const jobs = ref<Job[]>([])
+const trialJobs = ref<Job[]>([])
 const runs = ref<Run[]>([])
 const running = ref(false)
 const busy = ref(false)
@@ -98,7 +101,7 @@ const settings = ref<Settings>({
   thinking: 'none',
   output: 'responses-json-schema',
   maxTokens: 6000,
-  timeout: 90000,
+  timeout: 120000,
   retries: 0,
 })
 const compact = ref(false)
@@ -114,13 +117,34 @@ const modules = computed(() =>
     new Map<string, Lesson[]>(),
   ),
 )
-const run = computed(
-  () =>
-    runs.value.find((item) => item.id === runId.value) ??
-    runs.value.find(
-      (item) => item.baseRevision === (revisions.value[0] ?? 0),
-    ) ??
-    runs.value[0],
+const formalLessons = computed(() =>
+  lessons.value.filter(({ id }) => id !== testLesson.value),
+)
+const formalModuleCount = computed(
+  () => new Set(formalLessons.value.map(({ module }) => module)).size,
+)
+const isDeepSeek = computed(() => settings.value.provider === 'deepseek')
+watch(isDeepSeek, (value) => {
+  if (!value) return
+  Object.assign(settings.value, {
+    model: 'deepseek-flash',
+    thinking: 'none',
+    output: 'responses-json-schema',
+    retries: 0,
+  })
+})
+const trialRunId = computed(() => trialJobs.value[0]?.runId)
+const nextTrialUnit = computed(() => units.slice(0, -1)[trialJobs.value.length])
+const run = computed(() =>
+  isDeepSeek.value
+    ? runs.value.find((item) => item.id === trialRunId.value)
+    : (runs.value.find((item) => item.id === runId.value) ??
+      runs.value.find(
+        (item) =>
+          item.id !== trialRunId.value &&
+          item.baseRevision === (revisions.value[0] ?? 0),
+      ) ??
+      runs.value.find((item) => item.id !== trialRunId.value)),
 )
 const blockIndex = computed(
   () =>
@@ -143,26 +167,77 @@ const protectedBlock = computed(
     draft.value?.review === 'approved' ||
     draft.value?.approvedBlocks?.includes(blockId.value),
 )
-const canGenerate = computed(
-  () =>
-    !busy.value &&
-    !running.value &&
-    atLatest.value &&
-    (settings.value.provider === 'deepseek'
-      ? allowPaid.value
-      : ['lesson-09', 'scope', testLesson.value].includes(lessonId.value)),
+const generationReason = computed(() => {
+  if (busy.value || running.value) return '工作台正在处理任务，请等待任务结束。'
+  if (!atLatest.value || revision.value)
+    return '当前在查看历史版本，请切换到最新版。'
+  if (
+    !Number.isInteger(settings.value.maxTokens) ||
+    settings.value.maxTokens < 2000 ||
+    settings.value.maxTokens > 10000 ||
+    !Number.isInteger(settings.value.timeout) ||
+    settings.value.timeout < 1000 ||
+    settings.value.timeout > 120000 ||
+    !Number.isInteger(settings.value.retries) ||
+    settings.value.retries < 0 ||
+    settings.value.retries > 2
+  )
+    return '请填写有效的输出 Token（2000–10000）、超时（1000–120000 ms）和重试次数（0–2）。'
+  if (!isDeepSeek.value)
+    return ['lesson-09', 'scope', testLesson.value].includes(lessonId.value)
+      ? ''
+      : '此课节没有 Mock 夹具，请选择下方列出的测试课节。'
+  if (lessonId.value !== 'lesson-09')
+    return '本次真实验收仅开放第 09 课，请切换课节。'
+  if (trialJobs.value.some(({ status }) => status !== 'succeeded'))
+    return '验收任务未通过，请在生成记录中查看原始响应和诊断。'
+  if (!nextTrialUnit.value)
+    return '四个生成阶段已完成，请查看检查点和课件预览。'
+  if (!allowPaid.value)
+    return '请通过启用真实验收的本机开发工作台使用 DeepSeek。'
+  return ''
+})
+const draftLockReason = computed(() =>
+  !protectedDraft.value
+    ? ''
+    : phase.value === 'pending_review'
+      ? '当前版本待审核。需要修改时，请退回草稿。'
+      : phase.value && phase.value !== 'draft'
+        ? '当前版本已锁定。需要修改时，请创建可编辑草稿。'
+        : '草稿含已审核的内容块，可编辑其余内容块。',
 )
-const canModular = computed(
+const modularReason = computed(
   () =>
-    canGenerate.value &&
-    !protectedDraft.value &&
-    (settings.value.provider === 'deepseek' ||
-      ['lesson-09', testLesson.value].includes(lessonId.value)),
+    generationReason.value ||
+    draftLockReason.value ||
+    (!isDeepSeek.value && lessonId.value === 'scope'
+      ? '第 11 课仅有整课夹具，请使用整课生成。'
+      : '') ||
+    (isDeepSeek.value &&
+    run.value &&
+    run.value.baseRevision !== (revisions.value[0] ?? 0)
+      ? '检查点对应的草稿版本已变化，请核对生成记录。'
+      : ''),
 )
+const wholeReason = computed(() =>
+  isDeepSeek.value
+    ? '真实验收按阶段消耗请求，请使用模块化生成。'
+    : generationReason.value || draftLockReason.value,
+)
+const regenerateReason = computed(() =>
+  isDeepSeek.value
+    ? '真实验收只调用独立模块。请用「保存修订」局部校订。'
+    : generationReason.value ||
+      (protectedBlock.value
+        ? '内容块已锁定，请选择可编辑的内容块或版本。'
+        : ''),
+)
+const canModular = computed(() => !modularReason.value)
 const canResume = computed(
   () =>
     canModular.value &&
     run.value &&
+    run.value.id !== trialRunId.value &&
     run.value.baseRevision === (revisions.value[0] ?? 0),
 )
 const reference = computed(() => {
@@ -288,6 +363,7 @@ async function refresh() {
     state.versions.map(({ revision, phase }) => [revision, phase]),
   )
   jobs.value = state.jobs
+  trialJobs.value = state.trialJobs
   runs.value = state.runs
   running.value = state.active
 }
@@ -308,6 +384,7 @@ onMounted(async () => {
     lessons.value = catalog.lessons
     allowPaid.value = catalog.allowPaid
     await refresh()
+    if (trialJobs.value.length) settings.value.provider = 'deepseek'
     if (pending.signal.aborted) return
     timer = setInterval(() => {
       if (!busy.value && !running.value) return
@@ -346,6 +423,7 @@ function chooseLesson(id: string) {
   revisions.value = []
   versionPhases.value = {}
   jobs.value = []
+  trialJobs.value = []
   runs.value = []
   runId.value = ''
   raw.value = undefined
@@ -420,7 +498,7 @@ async function execute(action: Action, label: string) {
   }
 }
 function modular(id?: string, only?: Unit) {
-  const fault = !id && simulateFailure.value
+  const fault = !isDeepSeek.value && !id && simulateFailure.value
   simulateFailure.value = false
   if (!id) runId.value = ''
   void execute(
@@ -429,11 +507,16 @@ function modular(id?: string, only?: Unit) {
       settings: settings.value,
       runId: id,
       only,
-      compact: compact.value,
+      compact: !isDeepSeek.value && compact.value,
       simulateFailure: fault,
     },
     only ? '模块结果已保存' : '模块化任务已完成',
   )
+}
+function generateNextStage() {
+  if (!isDeepSeek.value) return modular()
+  const unit = nextTrialUnit.value?.id
+  if (unit && unit !== 'assembly') modular(trialRunId.value, unit)
 }
 function stageStatus(id: Unit | 'assembly') {
   const current = run.value
@@ -468,7 +551,7 @@ function date(value: string) {
     hour12: false,
   })
 }
-async function showRaw(job: Job, attempt: number, rejection = false) {
+async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
   raw.value = undefined
   try {
     const result = await api<{ raw: string; parseError?: string }>(
@@ -478,7 +561,11 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
           job.jobId +
           '&attempt=' +
           attempt +
-          (rejection ? '&rejection=1' : ''),
+          (kind === 'error'
+            ? '&rejection=1'
+            : kind === 'envelope'
+              ? '&envelope=1'
+              : ''),
       ),
     )
     raw.value = { text: result.raw, parseError: result.parseError }
@@ -502,7 +589,8 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
         <div>Course Studio<small>Tech from the Inside Out</small></div>
       </div>
       <span v-if="lessons.length" class="studio-environment"
-        ><i></i> {{ allowPaid ? '本机作者会话' : '本机 · 离线 Mock' }}</span
+        ><i></i>
+        {{ allowPaid ? '本机 · Neon development' : '本机 · 离线 Mock' }}</span
       >
     </header>
     <main v-if="!lessons.length" class="studio-locked">
@@ -520,7 +608,11 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
         <div class="studio-aside-heading">
           <p>课程总纲</p>
           <strong>JavaScript</strong
-          ><small>{{ modules.size }} 个模块 · {{ lessons.length }} 节课</small>
+          ><small
+            >{{ formalModuleCount }} 个模块 ·
+            {{ formalLessons.length }} 节正课</small
+          >
+          <small v-if="testLesson">Studio 测试课程 · 1 节</small>
         </div>
         <label class="studio-mobile-lessons"
           >选择课节
@@ -539,7 +631,8 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
                 :key="entry.id"
                 :value="entry.id"
               >
-                {{ entry.number }} {{ entry.title }}
+                {{ entry.id === testLesson ? '' : entry.number }}
+                {{ entry.title }}
               </option>
             </optgroup>
           </select>
@@ -563,7 +656,9 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
               :aria-current="entry.id === lessonId ? 'page' : undefined"
               @click="chooseLesson(entry.id)"
             >
-              <span>{{ entry.number }}</span>{{ entry.title }}
+              <span v-if="entry.id !== testLesson">{{ entry.number }}</span>{{
+                entry.title
+              }}
             </button>
           </details>
         </div>
@@ -572,7 +667,10 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
       <main id="studio-main" class="studio-main">
         <section class="studio-hero">
           <p class="studio-kicker">
-            {{ lesson?.module }} <span>/</span> 第 {{ lesson?.number }} 课
+            {{ lesson?.module }}
+            <template v-if="lessonId !== testLesson"
+              ><span>/</span> 第 {{ lesson?.number }} 课</template
+            >
           </p>
           <h1 id="studio-lesson-title" tabindex="-1">{{ lesson?.title }}</h1>
           <div class="studio-version">
@@ -642,7 +740,7 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
             />
           </div>
           <p v-else class="studio-empty">
-            此课节暂无本地草稿。使用生成面板创建第一个版本。
+            此课节暂无草稿。使用生成面板创建第一个版本。
           </p>
         </section>
 
@@ -695,7 +793,10 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
               </button>
               <button
                 type="button"
-                :disabled="!canGenerate || protectedBlock"
+                :disabled="Boolean(regenerateReason)"
+                :aria-describedby="
+                  regenerateReason ? 'studio-regenerate-reason' : undefined
+                "
                 @click="
                   execute(
                     {
@@ -710,6 +811,13 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
               >
                 仅重新生成此块
               </button>
+              <p
+                v-if="regenerateReason"
+                id="studio-regenerate-reason"
+                class="studio-hint"
+              >
+                {{ regenerateReason }}
+              </p>
               <button
                 type="button"
                 :disabled="busy || running || !atLatest || protectedBlock"
@@ -851,9 +959,16 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
                 <button
                   v-if="attempt.response?.errorFile"
                   type="button"
-                  @click="showRaw(job, index, true)"
+                  @click="showRaw(job, index, 'error')"
                 >
                   查看供应商拒绝回执
+                </button>
+                <button
+                  v-if="attempt.response?.envelopeFile"
+                  type="button"
+                  @click="showRaw(job, index, 'envelope')"
+                >
+                  查看脱敏响应包络
                 </button>
               </div>
             </div>
@@ -892,41 +1007,43 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
               type="button"
               class="studio-primary"
               :disabled="!canModular"
-              @click="modular()"
+              :aria-describedby="
+                modularReason ? 'studio-modular-reason' : undefined
+              "
+              @click="generateNextStage"
             >
-              模块化生成
+              {{
+                isDeepSeek && nextTrialUnit
+                  ? '生成' + nextTrialUnit.label
+                  : '模块化生成'
+              }}
             </button>
             <button
               type="button"
-              :disabled="!canGenerate || protectedDraft"
+              :disabled="Boolean(wholeReason)"
+              :aria-describedby="
+                wholeReason ? 'studio-whole-reason' : undefined
+              "
               @click="execute({ kind: 'whole', settings }, '整课草稿已保存')"
             >
               整课生成
             </button>
           </div>
-          <p v-if="protectedDraft" class="studio-hint">
-            {{
-              phase && phase !== 'draft'
-                ? '当前版本已锁定。'
-                : '已审核的内容块已锁定，可以编辑其余内容块。'
-            }}
-          </p>
           <p
-            v-else-if="
-              settings.provider === 'mock' &&
-              !['lesson-09', 'scope', testLesson].includes(lessonId)
-            "
+            v-if="modularReason"
+            id="studio-modular-reason"
             class="studio-hint"
           >
-            离线夹具适用于第 09、11 课。
+            模块化生成 · {{ modularReason }}
           </p>
-          <p
-            v-else-if="settings.provider === 'deepseek' && !allowPaid"
-            class="studio-hint"
-          >
-            可查看 DeepSeek 配置。当前会话的生成入口使用离线 Mock。
+          <p v-if="wholeReason" id="studio-whole-reason" class="studio-hint">
+            整课生成 · {{ wholeReason }}
           </p>
-          <details class="studio-details">
+          <p v-if="!isDeepSeek" class="studio-hint">
+            Mock 夹具支持第 09 课和 Studio 测试课的整课及模块化生成，第 11
+            课支持整课生成。
+          </p>
+          <details class="studio-details" open>
             <summary>模型与生成参数</summary>
             <div class="studio-settings">
               <label
@@ -937,13 +1054,16 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
               >
               <template v-if="settings.provider === 'deepseek'">
                 <label
-                  >模型<select v-model="settings.model">
+                  >模型<select v-model="settings.model" :disabled="allowPaid">
                     <option>deepseek-flash</option>
                     <option>deepseek-v4-pro</option>
                   </select></label
                 >
                 <label
-                  >思考<select v-model="settings.thinking">
+                  >思考<select
+                    v-model="settings.thinking"
+                    :disabled="allowPaid"
+                  >
                     <option value="none">关闭</option>
                     <option value="low">低</option>
                     <option value="high">高</option>
@@ -951,7 +1071,7 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
                   </select></label
                 >
                 <label
-                  >输出<select v-model="settings.output">
+                  >输出<select v-model="settings.output" :disabled="allowPaid">
                     <option value="responses-json-schema">
                       Responses Schema
                     </option>
@@ -981,8 +1101,9 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
                   type="number"
                   min="0"
                   max="2"
+                  :disabled="isDeepSeek && allowPaid"
               /></label>
-              <label class="studio-check"
+              <label v-if="!isDeepSeek" class="studio-check"
                 ><input
                   v-model="compact"
                   type="checkbox"
@@ -1003,10 +1124,18 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
             <h2>模块检查点</h2>
             <span v-if="run">{{ run.compact ? '合并' : '独立' }}</span>
           </div>
-          <label v-if="runs.length > 1"
+          <label
+            v-if="
+              !isDeepSeek &&
+              runs.filter((item) => item.id !== trialRunId).length > 1
+            "
             >任务<select v-model="runId">
               <option value="">当前任务</option>
-              <option v-for="item in runs" :key="item.id" :value="item.id">
+              <option
+                v-for="item in runs.filter((item) => item.id !== trialRunId)"
+                :key="item.id"
+                :value="item.id"
+              >
                 {{ item.id.slice(0, 8) }} · v{{ item.baseRevision }}
               </option>
             </select></label
@@ -1022,6 +1151,7 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
               </div>
               <button
                 v-if="
+                  !isDeepSeek &&
                   run &&
                   unit.id !== 'assembly' &&
                   (unit.id === 'plan' || run.completed.includes('plan'))
@@ -1039,7 +1169,7 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
             {{ run.assemblyError }}
           </p>
           <button
-            v-if="!run"
+            v-if="!isDeepSeek && !run"
             type="button"
             :disabled="!canModular"
             @click="modular(undefined, 'plan')"
@@ -1047,7 +1177,7 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
             仅生成教学规划
           </button>
           <button
-            v-if="run && !run.assembledRevision"
+            v-if="!isDeepSeek && run && !run.assembledRevision"
             type="button"
             :disabled="!canResume"
             @click="modular(run.id)"

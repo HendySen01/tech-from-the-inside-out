@@ -90,14 +90,16 @@ Responses 的 `output_text` 同样逐次原样留档。HTTP 拒绝响应体在�
 
 单块编辑使用同一严格的替换协议，保存后即时更新预览。已审核的整版锁定。审核单块会保留该块在后续单块修订中的内容和审核标记，包含审核块的版本禁用重建整课。单块审核创建带锁标记的新修订。历史修订与原始失败归档继续可读。整版从草稿显式提交待审核。通过后锁定整版，后续修改从该版本派生草稿。
 
-工作台支持 DeepSeek Flash、V4 Pro、思考关闭或低/高/最大，Chat JSON 和 Responses Schema、输出 Token、超时与 0–2 次临时错误重试。Studio 服务端仅接受 Mock。独立 CLI 的 DeepSeek 调用继续要求单独授权和显式付费开关。API Key 只从本机服务端环境读取。成本为峰值估算。 [DeepSeek 模型与价格](https://api-docs.deepseek.com/quick_start/pricing/) · [Responses API](https://api-docs.deepseek.com/api/create-response/) · [思考模式](https://api-docs.deepseek.com/guides/thinking_mode/)
+Studio 默认使用 Mock。第 09 课的真实验收由本机 Vite 开发服务通过 `STUDIO_DEEPSEEK_TRIAL=1` 和服务端 `DEEPSEEK_API_KEY` 显式启用，数据库连接继续核对 Neon development 身份。作者在工作台按顺序启动下一模块。服务端在写入锁内核对回执和检查点，限定 Flash、Responses Schema、非思考、零重试，最多保存四个阶段的调用回执。任一阶段失败或中断即停止，已通过结果和原始诊断仍可从默认工作台读取。独立 CLI 的付费调用继续要求单独授权和显式付费开关。成本为峰值估算。 [DeepSeek 模型与价格](https://api-docs.deepseek.com/quick_start/pricing/) · [Responses API](https://api-docs.deepseek.com/api/create-response/)
+
+真实适配器在响应大小上限内同时保存原始输出和完整脱敏 HTTP 包络。包络保留状态、响应头和完整响应体文本。鉴权及敏感响应头的值会脱敏。没有收到 HTTP 响应时仅保留任务失败诊断。可在「生成记录」按次打开原文与包络。
 
 ### 历史失败复核
 
 - 第一轮 Phase 04B.0R 的 Chat JSON 原文 12,641 字节，在 UTF-16 偏移 3495、列 3496 出错。第二轮 Responses Schema 原文 14,702 字节，在偏移 3122、列 3123 出错。两次都是 JSON 属性边界错误，回复后续仍有内容。两轮结束原因分别是 `stop` 和 `completed`。
 - 对第二轮核对离线保存的未认证请求体、回执上下文哈希和当前投影，三个记录一致。请求使用 9,000 输出 Token、`text.format.type: json_schema`、`stream: false` 和 `reasoning.effort: none`。官方 API 记录了这几个字段，历史请求未发送 `strict`。投影保留必填键、类型、闭合对象、分支和枚举，省略本地边界和元组位置约束。第二次原文的语法错误先于任何 Schema 规则。
 - Chat 从唯一 `message.content` 取得文本。Responses 只接受一个 assistant message，按原顺序无分隔拼接其中的 `output_text`，推理项不混入正文。离线用中文、反斜杠、引号和分段边界测试，原字符串可逐字符往返。两次历史归档没有外层 HTTP 包络或 Responses 分段边界，无法确定当时供应商侧约束是否实际生效，也无法独立定位历史分段问题。新 Responses 回执保存各正文段字节数。两份归档和两份独立离线校订保持原样。
-- 后续取得真实调用授权后，先通过「仅生成教学规划」用第 09 课规划单元、Flash、Responses Schema、关闭思考、零重试核对最小 Schema 与实际回执。要求传输、JSON、Schema 和业务规则均通过，再分步验证正文、实验与测评。记录分段数、正文散列、用量和费用，独立核对实验帧及答案。
+- Phase 04B.2R 在整合后的 Studio 用 Flash、Responses Schema、关闭思考和零重试完成规划请求。正文响应回显 `json_schema`、状态 `completed`，其唯一 `output_text` 与留档原文一致，JSON 解析仍失败。在本次回复中 `strict` 回显为 `null`。阶段证据、原文散列和费用见 [开发进度](进度.md)。
 
 ## Phase 04B.3 审核与发布
 

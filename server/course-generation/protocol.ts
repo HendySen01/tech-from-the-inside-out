@@ -144,6 +144,7 @@ export const attempt = z.strictObject({
       reasoningReturned: z.boolean().optional(),
       textPartBytes: z.array(z.number().int().nonnegative()).optional(),
       rawFile: z.string().optional(),
+      envelopeFile: z.string().optional(),
       errorFile: z.string().optional(),
     })
     .optional(),

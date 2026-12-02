@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import type { Attempt } from './protocol.ts'
 import { loadCheckpoint } from './modular.ts'
+import type { ResponseKind } from './persistence.ts'
 
 const receiptName = /^[0-9a-f-]{36}\.jsonl$/
 export type Job = {
@@ -78,12 +79,12 @@ export function studioRaw(
   lesson: string,
   id: string,
   index: number,
-  rejection: boolean,
+  kind: ResponseKind,
 ) {
   const job = studioJobs(root, lesson).find((job) => job.jobId === id)
   const details = job?.attempts[index]?.response
-  const file = rejection ? details?.errorFile : details?.rawFile
-  const suffix = rejection ? '.error.txt' : '.raw.txt'
+  const file = details?.[`${kind}File`]
+  const suffix = `.${kind}.txt`
   if (!file || file !== id + '.attempt-' + (index + 1) + suffix) return
   return readFileSync(join(root, 'jobs', file), 'utf8')
 }

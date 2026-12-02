@@ -11,7 +11,11 @@ import {
   studioResponses,
 } from '../db/studio-schema.ts'
 import type { GenerationLesson } from './catalog.ts'
-import type { GenerationPersistence } from './persistence.ts'
+import {
+  responseKinds,
+  type GenerationPersistence,
+  type ResponseKind,
+} from './persistence.ts'
 import { draftSchema, validateGenerated, type Draft } from './protocol.ts'
 import { summarizeRun } from './studio-history.ts'
 
@@ -124,7 +128,7 @@ export function studioStore(
             set: { updatedAt, receipt },
             setWhere: eq(studioJobsTable.lesson, lesson),
           })
-        for (const kind of ['raw', 'error'] as const) {
+        for (const kind of responseKinds) {
           const body = response?.[kind]
           if (body !== undefined)
             await tx.insert(studioResponses).values({
@@ -142,6 +146,20 @@ export function studioStore(
     read,
     revisions,
     writeDraft,
+    async trialJobs(trial: string) {
+      return (
+        await db
+          .select({ receipt: studioJobsTable.receipt })
+          .from(studioJobsTable)
+          .where(
+            and(
+              eq(studioJobsTable.lesson, lesson),
+              sql`${studioJobsTable.receipt}->'requestOptions'->>'trial' = ${trial}`,
+            ),
+          )
+          .orderBy(studioJobsTable.updatedAt)
+      ).map(({ receipt }) => receipt)
+    },
     async jobs() {
       return (
         await db
@@ -162,7 +180,7 @@ export function studioStore(
         .map(({ checkpoint }) => summarizeRun(checkpoint))
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     },
-    async raw(id: string, attempt: number, kind: 'raw' | 'error') {
+    async raw(id: string, attempt: number, kind: ResponseKind) {
       const [row] = await db
         .select({ raw: studioResponses.body })
         .from(studioResponses)

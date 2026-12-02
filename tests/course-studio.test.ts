@@ -60,7 +60,7 @@ test('keeps validated stages after a failed lab and only repeats the failed or s
     status: 'invalid-output',
     validation: 'json-error',
   })
-  expect(studioRaw(directory, target.id, failure.jobId, 0, false)).toBe(
+  expect(studioRaw(directory, target.id, failure.jobId, 0, 'raw')).toBe(
     '{"items":[,]}',
   )
   const good = vi.fn((unit: Parameters<typeof mockProvider>[3]) =>
@@ -87,7 +87,7 @@ test('keeps validated stages after a failed lab and only repeats the failed or s
   expect(rerun.draft?.revision).toBe(2)
   expect(rerun.draft?.lesson).toEqual(resumed.draft?.lesson)
   expect(rerun.draft?.grading).toEqual(resumed.draft?.grading)
-  expect(studioRaw(directory, target.id, failure.jobId, 0, false)).toBe(
+  expect(studioRaw(directory, target.id, failure.jobId, 0, 'raw')).toBe(
     '{"items":[,]}',
   )
 })
@@ -242,6 +242,7 @@ test.each(['chat-json', 'responses-json-schema'] as const)(
   async (output) => {
     const seen: Record<string, unknown>[] = []
     const raw = '{"文":"换行\\nquote: \\"","oops":,}'
+    const fixtureKey = ['sk', 'offline_fixture_only'].join('-')
     const fakeFetch = vi.fn<typeof fetch>(async (_, request) => {
       seen.push(JSON.parse(String(request?.body)))
       return Response.json(
@@ -269,11 +270,18 @@ test.each(['chat-json', 'responses-json-schema'] as const)(
                 },
               ],
             },
+        {
+          headers: {
+            'x-request-id': 'fixture-request',
+            'set-cookie': 'private=fixture',
+            'x-echo': fixtureKey,
+          },
+        },
       )
     })
     const provider = deepSeekProvider(
       {
-        DEEPSEEK_API_KEY: ['sk', 'offline_fixture_only'].join('-'),
+        DEEPSEEK_API_KEY: fixtureKey,
         DEEPSEEK_OUTPUT_MODE: output,
         DEEPSEEK_MODEL: 'deepseek-v4-pro',
         DEEPSEEK_THINKING: 'high',
@@ -295,6 +303,18 @@ test.each(['chat-json', 'responses-json-schema'] as const)(
     ).toBe(raw)
     expect(recordResponse).toHaveBeenCalledWith(
       expect.objectContaining({ rawText: raw, reasoningReturned: true }),
+    )
+    const envelope = JSON.parse(recordResponse.mock.calls[0][0].envelope)
+    expect(envelope).toMatchObject({
+      status: 200,
+      headers: {
+        'x-request-id': 'fixture-request',
+        'set-cookie': '[redacted]',
+        'x-echo': '[redacted]',
+      },
+    })
+    expect(JSON.parse(envelope.body)).toHaveProperty(
+      output === 'chat-json' ? 'choices' : 'output',
     )
     expect(seen[0]).toMatchObject(
       output === 'chat-json'
