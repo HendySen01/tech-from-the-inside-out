@@ -18,7 +18,7 @@ npm run course -- validate javascript 11 --revision 2
 
 [Prompt 组装](../server/course-generation/protocol.ts) 将指令与数据分为两条消息。上下文包含 56 课的目录和先修图、目标课节在总纲中的完整相关行、Phase 04A.2 教学协议、Module 1 已验收的变量与绑定课、[能力目录](教学组件能力目录.md)、按模块选择的官方技术资料及从运行时 Schema 生成的 JSON Schema。替换内容块时带上当前完整课节、原环节及目标 ID，现有私有评分键留在本地。材料来源限签入仓库的公开内容，身份配置和学习记录留在学习工作区。
 
-Prompt 版本为 `javascript-lesson-v1`。修改指令、输出协议或能力约束时更新版本。大纲、参考课和文档变化也会反映在实际消息的 SHA-256 摘要中。
+Prompt 版本为 `javascript-lesson-v2`。第 09 课使用 Module 1 的第 02 课样例及其直接先修第 08 课。修改指令、输出协议或能力约束时更新版本。大纲、参考课和文档变化也会反映在实际消息的 SHA-256 摘要中。
 
 以下为单块输出示例。完整课节返回 `objectives`、`priorKnowledge`、`durationMinutes` 和 `items`，并覆盖六个环节。
 
@@ -54,8 +54,8 @@ DeepSeek 官方当前推荐的 API ID 是 `deepseek-flash`，对应 DeepSeek-V4.
 
 在本项目的 `.env.course-generation.local` 或当前服务端进程设置必需的 `DEEPSEEK_API_KEY`。可选项见 [.env.example](../.env.example)。配置只在显式付费调用时读取，项目浏览器环境前缀已关闭。真实调用须获得单独授权并显式传入 `--provider deepseek --allow-paid`。
 
-首次真实请求计划选 JavaScript 第 09 课。配置 `DEEPSEEK_MODEL=deepseek-flash`、`COURSE_GENERATION_RETRIES=0`、`COURSE_GENERATION_MAX_OUTPUT_TOKENS=6000`、`COURSE_GENERATION_TIMEOUT_MS=90000`，只发一次完整草稿请求。核对 Token、按官方峰值价的估算、预览效果和人工审核记录。第 09 课应提供手工推演并说明适合扩展的实验，真实输出需逐项审查。首次请求超时或不合格时记录原因，由用户决定是否再试。
+首次真实请求选择 JavaScript 第 09 课，使用 `DEEPSEEK_MODEL=deepseek-flash`、`COURSE_GENERATION_RETRIES=0`、`COURSE_GENERATION_MAX_OUTPUT_TOKENS=6000`、`COURSE_GENERATION_TIMEOUT_MS=90000`。实测提示为 58,177 字节。用量、费用和预览见 [开发进度](进度.md)。第 09 课提供手工推演并记录实验缺口。首次请求超时或不合格时记录原因，由用户决定是否再试。
 
-第 09 课提示实测约 49 KB。按 50,000 未命中缓存的输入 Token 和 6,000 输出 Token 预留约 US$0.0222。此数值用于估算试跑范围，实际用量与计费以服务商回执为准。 [模型与价格](https://api-docs.deepseek.com/quick_start/pricing/)
+可读取的 DeepSeek 原始 `message.content` 按次保存为 `.cache/course-generation/jobs/<任务ID>.attempt-<次数>.raw.txt`，包含返回的空白或截断文本。对应 JSONL 保存请求设置、响应模型、结束原因、耗时和用量，并区分内容 JSON、Schema 与业务规则错误。原始输出和任务结论供离线复核。需要校订时另存独立草稿，使用 `origin: edited` 标记，预览显示「离线校订 · 待教学审核」。JSON 模式返回 `stop` 后仍需本地解析和逐项校验。 [模型与价格](https://api-docs.deepseek.com/quick_start/pricing/) · [JSON Output](https://api-docs.deepseek.com/guides/json_mode/)
 
 正常运行限制为 100,000 字节提示、最多 96,000 字节课件输出、项目本地单任务并发，最多 1 次默认重试且可配为 0 到 2 次。重试仅用于空白、限流、网络、超时与临时上游故障。记录请求次数、逐次状态和用量，估算使用峰值美元价，未拿到用量时成本为未知。Ctrl+C 可取消请求。若强制终止后遗留 `generation.lock`，确认文件内 PID 的任务已结束，再移除这一个本地锁文件。

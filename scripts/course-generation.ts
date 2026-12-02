@@ -53,6 +53,7 @@ async function main() {
             lesson: draft.lesson.id,
             revision: draft.revision,
             review: draft.review,
+            origin: draft.origin,
             ...draft.generation,
           },
           null,

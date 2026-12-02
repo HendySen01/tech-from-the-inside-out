@@ -8,6 +8,7 @@ import LessonRenderer from '../teaching/LessonRenderer.vue'
 const draft = shallowRef<{
   lesson: TeachingLesson
   revision: number
+  origin?: 'edited'
   capabilityGaps: string[]
   moduleTitle: string
   lessonNumber: number
@@ -53,7 +54,11 @@ onMounted(async () => {
     <p v-if="failed" role="alert">无法读取课程草稿。</p>
     <template v-else-if="draft && lesson">
       <header class="draft-banner">
-        <h2>本地草稿 · 版本 {{ draft.revision }} · 待教学审核</h2>
+        <h2>
+          本地草稿 · 版本 {{ draft.revision }} ·
+          <template v-if="draft.origin === 'edited'">离线校订 · </template>
+          待教学审核
+        </h2>
         <a v-if="reference" class="text-link" :href="'#' + draft.lesson.id"
           >返回草稿</a
         >

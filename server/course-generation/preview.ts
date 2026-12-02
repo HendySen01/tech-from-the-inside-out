@@ -48,6 +48,7 @@ export async function startPreview(draft: Draft) {
   const payload = JSON.stringify({
     lesson: draft.lesson,
     revision: draft.revision,
+    origin: draft.origin,
     capabilityGaps: draft.capabilityGaps,
     moduleTitle: target.module,
     lessonNumber: Number(target.number),

@@ -42,9 +42,8 @@ const request = () => ({
 })
 const readJob = (directory: string) => {
   const jobs = join(directory, 'jobs')
-  const log = readFileSync(join(jobs, readdirSync(jobs)[0]), 'utf8')
-    .trim()
-    .split('\n')
+  const logName = readdirSync(jobs).find((name) => name.endsWith('.jsonl'))!
+  const log = readFileSync(join(jobs, logName), 'utf8').trim().split('\n')
   return log.map((line) => JSON.parse(line))
 }
 
@@ -63,6 +62,12 @@ test('uses the official 56-lesson plan and versioned prompt with a strict Schema
     title: '词法作用域',
   })
   expect(prompt.contextHash).toBe(buildPrompt(target).contextHash)
+  const lesson09 = JSON.parse(
+    buildPrompt(selectLesson('javascript', '09')).user,
+  )
+  expect(
+    lesson09.prerequisiteExamples.map(({ id }: { id: string }) => id),
+  ).toEqual(['check'])
 })
 
 test('creates immutable draft revisions, skips duplicates and scopes regeneration to one block', async () => {
@@ -319,4 +324,86 @@ test('uses the verified DeepSeek JSON protocol and separates usage from invalid 
   expect(() => readLimits({ COURSE_GENERATION_RETRIES: '5' })).toThrow(
     '配置无效',
   )
+})
+
+test.each([
+  ['length', '{"items":[', 'truncated', undefined],
+  ['stop', '   ', 'blank', undefined],
+  ['stop', '{"items":[', 'invalid-output', 'json-error'],
+  ['stop', '{}', 'invalid-output', 'schema-error'],
+])(
+  'archives a rejected DeepSeek response with finish %s and text %j',
+  async (finish, raw, status, validation) => {
+    const options = request()
+    const fetcher = vi.fn(async () =>
+      Response.json({
+        model: 'deepseek-flash',
+        choices: [{ finish_reason: finish, message: { content: raw } }],
+        usage: {
+          prompt_tokens: 100,
+          completion_tokens: 20,
+          prompt_cache_hit_tokens: 7,
+        },
+      }),
+    )
+    const provider = deepSeekProvider(
+      { DEEPSEEK_API_KEY: ['sk', 'offline_fixture_only'].join('-') },
+      fetcher,
+    )
+    await expect(
+      generateDraft({ ...options, model: () => provider }),
+    ).rejects.toThrow(status)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    const job = readJob(options.root).at(-1)
+    expect(job).toMatchObject({
+      status: 'failed',
+      calls: 1,
+      requestOptions: { thinking: { type: 'disabled' } },
+      attempts: [
+        {
+          status,
+          elapsedMs: expect.any(Number),
+          usage: { input: 100, output: 20, cachedInput: 7 },
+          response: {
+            httpStatus: 200,
+            model: 'deepseek-flash',
+            finishReason: finish,
+            reasoningReturned: false,
+          },
+        },
+      ],
+    })
+    expect(job.attempts[0].validation).toBe(validation)
+    expect(
+      readFileSync(
+        join(options.root, 'jobs', job.attempts[0].response.rawFile),
+        'utf8',
+      ),
+    ).toBe(raw)
+    expect(draftStore(options.root, target).latest()).toBeUndefined()
+  },
+)
+
+test('archives the raw response separately from the validated draft', async () => {
+  const options = request()
+  const raw = await fixture()
+  const fetcher = vi.fn(async () =>
+    Response.json({
+      model: 'deepseek-flash',
+      choices: [{ finish_reason: 'stop', message: { content: raw } }],
+    }),
+  )
+  const provider = deepSeekProvider(
+    { DEEPSEEK_API_KEY: ['sk', 'offline_fixture_only'].join('-') },
+    fetcher,
+  )
+  const { draft } = await generateDraft({ ...options, model: () => provider })
+  expect(draft.generation.attempts[0]).toMatchObject({
+    status: 'succeeded',
+    validation: 'passed',
+    response: { model: 'deepseek-flash', finishReason: 'stop' },
+  })
+  const rawFile = draft.generation.attempts[0].response!.rawFile!
+  expect(readFileSync(join(options.root, 'jobs', rawFile), 'utf8')).toBe(raw)
+  expect(draftStore(options.root, target).load(1).lesson).toEqual(draft.lesson)
 })

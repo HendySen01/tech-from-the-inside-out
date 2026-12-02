@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, mkdirSync } from 'node:fs'
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { ZodError } from 'zod'
 import type { GenerationLesson } from './catalog.ts'
 import {
   applyOutput,
@@ -92,6 +93,8 @@ export function generateDraft({
           lesson: target.id,
           draftRevision,
           ...generation,
+          limits,
+          requestOptions: provider.requestOptions,
           calls,
           estimatedUsd:
             calls !== attempts.length || estimates.includes(null)
@@ -113,13 +116,40 @@ export function generateDraft({
         persist('running')
         const timeout = AbortSignal.timeout(limits.timeout)
         const requestSignal = AbortSignal.any([signal, timeout])
+        const started = performance.now()
         let usage: Attempt['usage'] = null
+        let responseDetails: Attempt['response']
+        let rawText: string | undefined
+        let validation: Attempt['validation']
+        const recordAttempt = (status: Attempt['status']) => {
+          if (rawText !== undefined && responseDetails) {
+            const rawFile = jobId + '.attempt-' + calls + '.raw.txt'
+            writeFileSync(join(jobs, rawFile), rawText, {
+              flag: 'wx',
+              mode: 0o600,
+            })
+            responseDetails.rawFile = rawFile
+          }
+          attempts.push({
+            status,
+            usage,
+            estimatedUsd: usage ? provider.estimate(usage) : null,
+            elapsedMs: Math.round(performance.now() - started),
+            validation,
+            response: responseDetails,
+          })
+          persist('running')
+        }
         let output: ReturnType<typeof applyOutput>
         try {
           const response = await provider.complete({
             ...prompt,
             maxTokens: limits.maxTokens,
             signal: requestSignal,
+            recordResponse: ({ rawText: original, ...details }) => {
+              rawText = original
+              responseDetails = details
+            },
           })
           usage = response.usage
           requestSignal.throwIfAborted()
@@ -128,7 +158,14 @@ export function generateDraft({
           if (!response.text.trim()) throw new ModelError('blank', usage)
           try {
             output = applyOutput(response.text, target, latest, blockId)
-          } catch {
+            validation = 'passed'
+          } catch (error) {
+            validation =
+              error instanceof SyntaxError
+                ? 'json-error'
+                : error instanceof ZodError
+                  ? 'schema-error'
+                  : 'rules-error'
             throw new ModelError('invalid-output', usage)
           }
         } catch (error) {
@@ -140,26 +177,17 @@ export function generateDraft({
                 ? error.status
                 : 'network'
           if (error instanceof ModelError) usage = error.usage
-          attempts.push({
-            status,
-            usage,
-            estimatedUsd: usage ? provider.estimate(usage) : null,
-          })
-          persist('running')
+          recordAttempt(status)
           if (index < limits.retries && retryable.has(status)) continue
           throw new ModelError(status)
         }
-        attempts.push({
-          status: 'succeeded',
-          usage,
-          estimatedUsd: usage ? provider.estimate(usage) : null,
-        })
-        persist('running')
+        recordAttempt('succeeded')
         const draft: Draft = {
           ...output,
           schemaVersion: teachingSchemaVersion,
           status: 'draft',
           review: 'pending',
+          origin: latest?.origin,
           course: 'javascript',
           createdAt,
           revision: (latest?.revision ?? 0) + 1,
