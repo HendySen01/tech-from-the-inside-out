@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   validateCourse,
   type TeachingCourse,
@@ -19,70 +19,206 @@ const props = withDefaults(
   }>(),
   { completed: () => [], previewLessonIds: () => [] },
 )
-const emit = defineEmits<{ toggleComplete: [id: string] }>()
+
+const emit = defineEmits<{
+  toggleComplete: [id: string]
+  lessonChange: [id: string]
+}>()
 
 const parsed = computed(() => validateCourse(props.content, props.expected))
 const lessons = computed(() =>
   parsed.value.ok
-    ? parsed.value.data.modules.flatMap(({ lessons }) => lessons)
+    ? parsed.value.data.modules.flatMap(({ introduction, title, lessons }) =>
+        lessons.map((lesson) => ({
+          lesson,
+          mark: introduction.mark,
+          moduleTitle: title,
+        })),
+      )
     : [],
 )
 const formal = computed(() =>
-  lessons.value.filter(({ id }) => !props.previewLessonIds.includes(id)),
+  lessons.value.filter(
+    ({ lesson }) => !props.previewLessonIds.includes(lesson.id),
+  ),
 )
 const count = computed(
-  () => formal.value.filter(({ id }) => props.completed.includes(id)).length,
+  () =>
+    formal.value.filter(({ lesson }) => props.completed.includes(lesson.id))
+      .length,
 )
+
+function fragment() {
+  return location.hash.slice(1)
+}
+
+const initialAnchor = fragment()
+const activeAnchor = ref(initialAnchor)
+const mobileTocOpen = ref(false)
+const selected = computed(() => {
+  const [id] = activeAnchor.value.split('--')
+  return (
+    lessons.value.find(({ lesson }) => lesson.id === id) ?? lessons.value[0]
+  )
+})
+const index = computed(() => lessons.value.indexOf(selected.value))
+const previous = computed(() => lessons.value[index.value - 1]?.lesson)
+const next = computed(() => lessons.value[index.value + 1]?.lesson)
+const sections = computed(
+  () =>
+    selected.value?.lesson.blocks.flatMap((block) => {
+      const title =
+        block.type === 'analysis'
+          ? block.disclosure.label
+          : 'title' in block && block.type !== 'knowledge' && block.title
+      return title
+        ? [{ anchor: selected.value.lesson.id + '--' + block.id, title }]
+        : []
+    }) ?? [],
+)
+
+watch(
+  () => selected.value?.lesson.id,
+  (id) => {
+    mobileTocOpen.value = false
+    if (id) emit('lessonChange', id)
+  },
+  { immediate: true },
+)
+
+async function followAnchor() {
+  const anchor = fragment()
+  const [id] = anchor.split('--')
+  if (id && !lessons.value.some(({ lesson }) => lesson.id === id)) return
+  activeAnchor.value = anchor
+
+  await nextTick()
+  if (fragment() !== anchor) return
+  const target =
+    document.getElementById(anchor) ??
+    document.getElementById(selected.value?.lesson.id ?? '')
+  const heading = target?.querySelector<HTMLElement>('h1, h2, summary')
+  target?.scrollIntoView?.()
+  if (heading) {
+    // The fragment locates the section. Focus the title so the whole section never gets an outline.
+    if (heading.matches('h1, h2')) heading.tabIndex = -1
+    heading.focus({ preventScroll: true })
+  }
+}
+
+let initialFocusTimer = 0
+
+function followInitialAnchor() {
+  // Chrome can finish native fragment navigation after Vue mounts and clear focus.
+  initialFocusTimer = window.setTimeout(() => {
+    if (fragment() === initialAnchor) void followAnchor()
+  })
+}
+
+onMounted(() => {
+  window.addEventListener('hashchange', followAnchor)
+  if (!initialAnchor) return
+  if (document.readyState === 'complete') followInitialAnchor()
+  else window.addEventListener('load', followInitialAnchor, { once: true })
+})
+onUnmounted(() => {
+  window.removeEventListener('hashchange', followAnchor)
+  window.removeEventListener('load', followInitialAnchor)
+  window.clearTimeout(initialFocusTimer)
+})
 </script>
 
 <template>
-  <header v-if="!parsed.ok" class="page-intro classroom-intro">
+  <header v-if="!parsed.ok" class="page-intro">
     <h1 id="project-title">课程暂时无法显示</h1>
     <p role="alert">{{ parsed.message }}</p>
   </header>
-  <template v-else>
-    <header class="page-intro classroom-intro">
-      <p class="eyebrow">
-        <span
-          v-if="parsed.data.modules[0].introduction.mark"
-          class="js-mark compact"
-          >{{ parsed.data.modules[0].introduction.mark }}</span
-        >
-        {{ parsed.data.modules[0].introduction.label }}
-      </p>
-      <h1 id="project-title">
-        {{ parsed.data.modules[0].introduction.heading }}
-      </h1>
-      <p>{{ parsed.data.modules[0].introduction.description }}</p>
-    </header>
-    <div class="classroom-grid">
+  <LessonRenderer
+    v-else-if="selected"
+    :key="selected.lesson.id"
+    :course="parsed.data.course"
+    :lesson="selected.lesson"
+    :module-title="selected.moduleTitle"
+    :mark="selected.mark"
+    :lesson-number="index + 1"
+    :preview="previewLessonIds.includes(selected.lesson.id)"
+    :completed="completed.includes(selected.lesson.id)"
+    :track-completion="trackCompletion"
+    @toggle-complete="emit('toggleComplete', $event)"
+  >
+    <template #directory>
       <aside class="classroom-toc panel" aria-labelledby="toc-title">
-        <h2 id="toc-title">本课目录</h2>
-        <nav aria-labelledby="toc-title">
+        <h2 id="toc-title">
+          <span :class="{ 'toc-desktop-label': sections.length }"
+            >本课目录</span
+          >
+          <button
+            v-if="sections.length"
+            class="toc-mobile-toggle"
+            type="button"
+            aria-controls="lesson-sections"
+            :aria-expanded="mobileTocOpen"
+            @click="mobileTocOpen = !mobileTocOpen"
+          >
+            本课目录<UiIcon name="chevron" />
+          </button>
+        </h2>
+        <nav
+          v-if="sections.length"
+          id="lesson-sections"
+          class="lesson-sections"
+          :class="{ expanded: mobileTocOpen }"
+          aria-labelledby="toc-title"
+        >
           <ol>
-            <li v-for="(lesson, index) in lessons" :key="lesson.id">
-              <a :href="'#' + lesson.id">
-                <span
-                  class="mono"
-                  :class="{ complete: completed.includes(lesson.id) }"
-                >
-                  <UiIcon v-if="completed.includes(lesson.id)" name="check" />
-                  <template v-else-if="previewLessonIds.includes(lesson.id)"
-                    >–</template
-                  >
-                  <template v-else>{{
-                    String(index + 1).padStart(2, '0')
-                  }}</template>
-                </span>
-                {{ lesson.title }}
-                <small v-if="previewLessonIds.includes(lesson.id)">预习</small>
-                <span v-if="completed.includes(lesson.id)" class="sr-only"
-                  >，已完成</span
-                >
+            <li v-for="{ anchor, title } in sections" :key="anchor">
+              <a
+                :href="'#' + anchor"
+                :aria-current="activeAnchor === anchor ? 'location' : undefined"
+              >
+                {{ title }}
               </a>
             </li>
           </ol>
         </nav>
+        <details class="lesson-switcher">
+          <summary>切换课节</summary>
+          <nav aria-label="所有可学课节">
+            <ol>
+              <li v-for="({ lesson }, lessonIndex) in lessons" :key="lesson.id">
+                <a
+                  :href="'#' + lesson.id"
+                  :aria-current="
+                    selected.lesson.id === lesson.id ? 'location' : undefined
+                  "
+                >
+                  <span
+                    class="mono"
+                    :class="{ complete: completed.includes(lesson.id) }"
+                  >
+                    <UiIcon v-if="completed.includes(lesson.id)" name="check" />
+                    <template v-else-if="previewLessonIds.includes(lesson.id)"
+                      >–</template
+                    >
+                    <template v-else>{{
+                      String(lessonIndex + 1).padStart(2, '0')
+                    }}</template>
+                  </span>
+                  {{ lesson.title }}
+                  <small v-if="previewLessonIds.includes(lesson.id)"
+                    >预习</small
+                  >
+                  <span v-if="completed.includes(lesson.id)" class="sr-only"
+                    >，已完成</span
+                  >
+                </a>
+              </li>
+            </ol>
+          </nav>
+          <a v-if="outlineUrl" :href="outlineUrl" class="text-link"
+            >查看课程总纲</a
+          >
+        </details>
         <template v-if="trackCompletion">
           <div class="toc-progress" role="status">
             <span>课程进度</span
@@ -90,27 +226,28 @@ const count = computed(
           </div>
           <progress :value="count" :max="formal.length" aria-label="本课进度" />
         </template>
-        <a v-if="outlineUrl" :href="outlineUrl" class="text-link"
-          >查看待开放课节</a
-        >
         <p v-if="storageWarning" role="status" class="muted">
           浏览器无法保存进度。当前页面仍可记录完成状态。
         </p>
       </aside>
-      <article
-        class="classroom-content"
-        :aria-label="parsed.data.modules[0].title + '课堂正文'"
+    </template>
+    <template #navigation>
+      <nav
+        v-if="previous || next"
+        class="lesson-pagination"
+        aria-label="课堂翻页"
       >
-        <LessonRenderer
-          v-for="lesson in lessons"
-          :key="lesson.id"
-          :course="parsed.data.course"
-          :lesson="lesson"
-          :completed="completed.includes(lesson.id)"
-          :track-completion="trackCompletion"
-          @toggle-complete="emit('toggleComplete', $event)"
-        />
-      </article>
-    </div>
-  </template>
+        <a
+          v-if="previous"
+          :href="'#' + previous.id"
+          class="button lesson-previous"
+        >
+          <small>上一课</small><strong>{{ previous.title }}</strong>
+        </a>
+        <a v-if="next" :href="'#' + next.id" class="button lesson-next">
+          <small>下一课</small><strong>{{ next.title }}</strong>
+        </a>
+      </nav>
+    </template>
+  </LessonRenderer>
 </template>

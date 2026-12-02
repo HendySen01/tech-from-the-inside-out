@@ -934,16 +934,21 @@ h3 {
   grid-column: 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+  gap: 26px;
 }
 .classroom-toc {
   grid-column: 2;
   position: sticky;
   top: calc(var(--layout-header) + 18px);
+  max-height: calc(100dvh - var(--layout-header) - 36px);
+  overflow: auto;
   padding: 16px;
 }
 .classroom-toc h2 {
   font-size: 14px;
+}
+.toc-mobile-toggle {
+  display: none;
 }
 .classroom-toc ol {
   display: grid;
@@ -962,7 +967,8 @@ h3 {
   color: var(--color-text-muted);
   font-size: 12px;
 }
-.classroom-toc a:hover {
+.classroom-toc a:hover,
+.classroom-toc a[aria-current] {
   background: #2b2440;
   color: #e0d5ff;
 }
@@ -972,6 +978,19 @@ h3 {
 }
 .classroom-toc a .complete {
   color: var(--color-teal);
+}
+.lesson-switcher {
+  margin: 10px 0 13px;
+  border-block: 1px solid var(--color-line);
+}
+.lesson-switcher summary {
+  padding: 9px 4px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.lesson-switcher nav {
+  max-height: 16rem;
+  overflow: auto;
 }
 .toc-progress {
   display: flex;
@@ -1006,24 +1025,51 @@ progress::-webkit-progress-value {
 progress::-moz-progress-bar {
   background: var(--color-accent);
 }
-.lesson-section {
+.lesson-section,
+.lesson-block {
   scroll-margin-top: calc(var(--layout-header) + 15px);
-  padding: 20px 0 26px;
-  border-top: 1px solid var(--color-border);
 }
-.lesson-section:target {
-  border-color: var(--color-accent);
+.lesson-intro {
+  margin: 0 0 24px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--color-border);
 }
-.lesson-section > h2 {
-  color: #f1edfa;
-  font-size: 1.55rem;
+.lesson-intro h1 {
+  width: fit-content;
+  max-width: 100%;
+  margin-block: 6px 16px;
+  font-size: clamp(1.85rem, 4vw, 3.35rem);
 }
-.lesson-section > h3 {
-  margin-top: 24px;
+.lesson-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 10px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+.lesson-objectives {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 15px;
+  align-items: baseline;
+}
+.lesson-objectives h2 {
+  font-size: 0.85rem;
+}
+.lesson-objectives ul {
+  margin: 0;
+  padding-left: 1.15em;
+  color: var(--color-text-muted);
+  font-size: 0.87rem;
+}
+.lesson-block > h2 {
+  width: fit-content;
+  max-width: 100%;
   color: var(--color-text);
-  font-size: 1.08rem;
+  font-size: 1.18rem;
 }
-.lesson-section > p,
+.lesson-block > p,
 .mechanism,
 .lesson-practice > p:first-child {
   max-width: 75ch;
@@ -1059,6 +1105,42 @@ progress::-moz-progress-bar {
 }
 .actions > .completion-button {
   margin-top: 0;
+}
+.lesson-pagination {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-line);
+}
+.lesson-pagination .button {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px 13px;
+  overflow-wrap: anywhere;
+}
+.lesson-pagination small {
+  color: var(--color-text-muted);
+}
+.lesson-next {
+  grid-column: 2;
+}
+.lesson-comparison {
+  width: 100%;
+  margin-top: 12px;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+.lesson-comparison :is(th, td) {
+  padding: 9px 7px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.lesson-comparison thead {
+  background: var(--color-surface);
 }
 .experiment {
   container-type: inline-size;
@@ -1808,7 +1890,8 @@ kbd {
   .main-content {
     padding: 21px 16px 42px;
   }
-  .lesson-section {
+  .lesson-section,
+  .lesson-block {
     scroll-margin-top: 10px;
   }
   .classroom-toc {
@@ -1888,8 +1971,44 @@ kbd {
     position: static;
     grid-area: auto;
   }
+  .classroom-grid {
+    gap: 22px;
+  }
+  .classroom-toc {
+    max-height: none;
+  }
+  .toc-desktop-label,
+  .lesson-sections:not(.expanded) {
+    display: none;
+  }
+  .toc-mobile-toggle {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    min-height: 36px;
+    padding: 2px 4px;
+    border: 0;
+    background: transparent;
+    font-weight: inherit;
+    text-align: left;
+  }
+  .toc-mobile-toggle[aria-expanded='true'] .icon {
+    transform: rotate(90deg);
+  }
+  .classroom-toc .toc-progress {
+    padding-top: 0;
+    border-top: 0;
+  }
+  .classroom-toc .lesson-switcher {
+    margin-top: 4px;
+  }
   .classroom-toc ol {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .lesson-switcher nav ol,
+  .lesson-objectives {
+    grid-template-columns: minmax(0, 1fr);
   }
   .editor-area {
     min-height: 190px;

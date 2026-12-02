@@ -107,6 +107,21 @@ export const teachingBlock = z.discriminatedUnion('type', [
     title: z.optional(shortText),
     cases: z.array(comparisonItem).check(z.minLength(2), z.maxLength(10)),
   }),
+  z.strictObject({
+    type: z.literal('value-classifier'),
+    id: teachingId,
+    title: shortText,
+    prompt: shortText,
+  }),
+  z.strictObject({
+    type: z.literal('comparison-table'),
+    id: teachingId,
+    title: shortText,
+    headings: z.tuple([shortText, shortText, shortText]),
+    rows: z
+      .array(z.tuple([richText, richText, richText]))
+      .check(z.minLength(2), z.maxLength(10)),
+  }),
   z.strictObject({ type: z.literal('quiz'), ...questionFields }),
   z.strictObject({
     type: z.literal('prediction'),
@@ -153,6 +168,7 @@ const action = z.discriminatedUnion('target', [
 const lessonSchema = z.strictObject({
   id: teachingId,
   title: shortText,
+  durationMinutes: z.optional(z.int().check(z.positive())),
   objectives: z.array(shortText).check(z.minLength(1), z.maxLength(16)),
   priorKnowledge: z.optional(z.array(shortText).check(z.maxLength(16))),
   prerequisites: z.array(teachingId).check(z.maxLength(30)),
@@ -212,6 +228,8 @@ function blockLinks(block: TeachingBlock): string[] {
       )
     case 'comparison':
       return block.cases.flatMap(({ description }) => fromText(description))
+    case 'comparison-table':
+      return block.rows.flat(1).flatMap(fromText)
     case 'quiz':
     case 'prediction':
       return fromText(block.analysis.body)

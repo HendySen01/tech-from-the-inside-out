@@ -4,6 +4,7 @@ import { presetSource } from '../../../shared/simulation'
 import type { BlockOf, TeachingLesson } from '../../../shared/teaching/schema'
 
 type FormalId = (typeof formalLessons)[number]['id']
+type GuidedLessonId = Exclude<FormalId, 'value-types'>
 type LessonContent = Pick<TeachingLesson, 'objectives' | 'blocks' | 'actions'>
 type ModuleLesson = {
   focus: string
@@ -26,39 +27,6 @@ type ModuleLesson = {
 }
 
 const moduleOne = {
-  'value-types': {
-    focus: '先给输入分类',
-    lead: '购物车收到数量 "2"、清空指令 null 和标签数组 []。三份输入都能在控制台显示出来，却需要不同的校验方式。先写出它们各自属于哪类值，再决定代码该问什么。',
-    objectives: [
-      '列出七类原始值和 Object 类型。',
-      '用合适的检查区分数字字符串、null、普通对象与数组。',
-    ],
-    model: [
-      'ECMAScript 把语言值分为八类。七类原始值是 Undefined、Null、Boolean、String、Symbol、Number 和 BigInt。Object 包含普通对象、数组、函数等。42 是 Number，42n 是 BigInt，二者在语言中是不同类型。',
-      'typeof 返回用于诊断的字符串标签。typeof null 得到 "object"，这是历史行为。对可调用对象通常得到 "function"。数组得到 "object"，可用 Array.isArray 单独判断。Number 类型包含 NaN，也包含 Infinity。',
-      '逐项问三个问题：值是否缺失？值是什么类型？值是否满足业务规则？比如 null 可表示主动清空，undefined 可表示没提供，字符串 "2" 是否接受由接口约定决定。一个 typeof 结果回答不了这三个问题。',
-    ],
-    engine:
-      'shared/courses.ts 分别用字符串校验 slug、用正整数校验 durationMinutes，再用数组校验 lessons。本课把三个检查写成显式分类，后面会把业务约束加回去。',
-    experiment: 'type-labels',
-    watch:
-      '在纸上先列出 typeof 的两项字符串和一项 Array.isArray 结果。运行后用原始类型和诊断标签两列核对 null。',
-    why: '为什么 null 会看到 object？',
-    explain:
-      '实验同时问了两类问题。typeof 返回固定标签，Array.isArray 询问对象是否为数组。null 属于语言的 Null 类型，if (value === null) 才是这个值的精确检查。',
-    practice: 'types-practice',
-    task: '为 0、3n、null、undefined、[]、{}、() => 0 和 NaN 写一张表，列出语言类型、typeof 的结果及是否为数组。然后写 classify(input)，优先区分空值、数组和其他值。说明数量字段为什么还应单独判断 Number.isFinite。',
-    answer:
-      'null 应优先以全等匹配，数组用 Array.isArray。NaN 的 typeof 是 number，所以类型校验仍需数值约束。typeof (() => 0) 返回 function，函数仍是对象值。typeof 3n 返回 bigint。',
-    example:
-      "function classify(input) {\n  if (input === null) return 'null'\n  if (Array.isArray(input)) return 'array'\n  return typeof input\n}",
-    review: [
-      '类型描述值属于哪一类。标签和校验函数针对不同问题。',
-      '先判断缺失、再判断类型、最后验证业务约束。',
-    ],
-    prediction: 'types-predict',
-    transfer: 'types-transfer',
-  },
   values: {
     focus: '一次赋值到底改了哪里？',
     lead: '设置页先读取默认数量，再让编辑框持有同一个初始数字。用户改编辑框时，默认设置是否会一起动？用两个名字画出赋值前后的绑定表。',
@@ -314,9 +282,22 @@ for (const input of [' ', '100', '2x', 2]) {
     prediction: 'cart-predict',
     transfer: 'cart-transfer',
   },
-} satisfies Record<FormalId, ModuleLesson>
+} satisfies Record<GuidedLessonId, ModuleLesson>
 
 const questions = {
+  'types-understand': {
+    question:
+      'typeof null 与 typeof [] 都得到 "object"。这两个值的语言类型是什么？',
+    hint: '回到分类图，对比语言类型和 typeof 两列。',
+    analysis:
+      'null 属于 Null，[] 属于 Object。同一个 typeof 标签可以覆盖多种情形。',
+  },
+  'types-compare': {
+    question: '想接收 2，同时拒绝 "2"、NaN 和 Infinity。哪项检查符合要求？',
+    hint: '同时想一想 Infinity 是否通过 NaN 检查，以及数字字符串是否会被接受。',
+    analysis:
+      'Number.isFinite 只接受有限的 Number 值。typeof 会让 NaN 和 Infinity 通过。!Number.isNaN 还会让 "2" 与 Infinity 通过。',
+  },
   'types-predict': {
     question: '输入的 typeof 和数组判断依次是什么？',
     hint: '先看引号、null 和数组分别由哪个操作判断。',
@@ -413,7 +394,11 @@ const questions = {
   },
 } as const
 
-const text = (value: string) => [{ kind: 'text' as const, text: value }]
+const code = (value: string) => ({ kind: 'code', text: value }) as const
+const text = (...parts: (string | ReturnType<typeof code>)[]) =>
+  parts.map((part) =>
+    typeof part === 'string' ? { kind: 'text' as const, text: part } : part,
+  )
 const sample = (source: string) => ({ language: 'javascript', source })
 
 function response(questionId: keyof typeof questions) {
@@ -431,10 +416,179 @@ function response(questionId: keyof typeof questions) {
   }
 }
 
+function valueTypesLesson(): LessonContent {
+  return {
+    objectives: [
+      '根据示例值，说出它的 ECMAScript 语言类型和 typeof 标签。',
+      '为表单或接口输入选择缺失、数组和有限数字检查。',
+    ],
+    blocks: [
+      {
+        type: 'concept',
+        id: 'understand',
+        title: '购物车收到了什么？',
+        paragraphs: [
+          text(
+            '数量输入框交给你 ',
+            code('"2"'),
+            '，清空备注提交 ',
+            code('null'),
+            '，标签列表提交 ',
+            code('[]'),
+            '。哪些值可以直接用，哪些需要再检查？',
+          ),
+          text(
+            '从实际收到的值开始。语言类型描述值属于哪类。',
+            code('typeof'),
+            ' 会给这个值一个字符串标签。再问业务是否接受这个值。',
+          ),
+        ],
+      },
+      {
+        type: 'value-classifier',
+        id: 'classify-values',
+        title: '探索值的分类',
+        prompt:
+          '先对比数字 42 和字符串 "42"，再选 null、数组和函数。观察哪些值的类型或标签会重合。',
+      },
+      {
+        type: 'quiz',
+        ...response('types-understand'),
+        correctFeedback: '答对了。Null 和 Object 可以共享同一个 typeof 标签。',
+      },
+      {
+        type: 'prediction',
+        ...response('types-predict'),
+        sample: sample(presetSource('value-types')),
+        guidance: '在运行前写下两项 typeof 标签和一项数组检查结果。',
+        correctFeedback: '预测正确。接下来用单步实验核对三个结果各来自哪一行。',
+      },
+      {
+        type: 'experiment',
+        id: 'type-labels',
+        experimentId: 'type-labels',
+        runner: 'step-simulation',
+        title: '单步核对输出',
+        prompt:
+          '每走一步，先看高亮的代码，再读值和语言类型。最后把三个输出与预测对照。',
+        modes: ['value-types'],
+      },
+      {
+        type: 'analysis',
+        id: 'explain',
+        disclosure: {
+          label: '展开解析 · 三个输入怎样检查？',
+          body: text(
+            code('typeof raw'),
+            ' 得到 "string"，因为 "2" 带引号。用 ',
+            code('value === null'),
+            ' 检查接口里约定的主动清空，用 ',
+            code('value === undefined'),
+            ' 检查缺失值。确认列表时调用 ',
+            code('Array.isArray(value)'),
+            '，数组与普通对象都会得到 "object" 标签。',
+          ),
+        },
+      },
+      {
+        type: 'comparison-table',
+        id: 'number-boundaries',
+        title: '数字标签与有限数',
+        headings: ['输入值', 'typeof 标签', 'Number.isFinite'],
+        rows: [
+          [text(code('2')), text(code('"number"')), text(code('true'))],
+          [text(code('"2"')), text(code('"string"')), text(code('false'))],
+          [text(code('NaN')), text(code('"number"')), text(code('false'))],
+          [text(code('Infinity')), text(code('"number"')), text(code('false'))],
+        ],
+      },
+      {
+        type: 'explanation',
+        id: 'number-explanation',
+        paragraphs: [
+          text(
+            code('Number("oops")'),
+            ' 得到 NaN，表示转换未得到可用数值。',
+            code('1 / 0'),
+            ' 得到 Infinity，表示正无穷。两者同属 Number。购物车还要检查数量是不是正整数。',
+          ),
+        ],
+      },
+      {
+        type: 'quiz',
+        ...response('types-compare'),
+        correctFeedback:
+          '答对了。Number.isFinite 同时检查 Number 类型和有限性。',
+      },
+      {
+        type: 'explanation',
+        id: 'engineering',
+        title: '把检查放到输入边界',
+        paragraphs: [
+          text(
+            '课程目录正用这个思路处理 API 响应。',
+            code('shared/courses.ts'),
+            ' 分别验证课程标识是字符串、时长是正整数、课节列表是数组。',
+          ),
+        ],
+      },
+      {
+        type: 'quiz',
+        ...response('types-transfer'),
+        correctFeedback:
+          '答对了。把 Array.isArray 放在读取或处理标签列表之前。',
+      },
+      {
+        type: 'practice',
+        id: 'types-practice',
+        practiceId: 'types-practice',
+        title: '独立实践 · 为购物车做输入分类',
+        prompt: text(
+          '写 ',
+          code('classify(input)'),
+          '，先区分 null、undefined 和数组，再用 typeof 给其余值标记。用 0、3n、null、undefined、[]、{}、() => 0 和 NaN 检查你的推演。最后用 2、"2"、2.5、NaN 和 Infinity 检验购物车的正整数数量规则。',
+        ),
+        responseLabel: '你的测试表、代码和推演',
+        sample: sample(
+          'function classify(input) {\n  // 依次检查缺失值、数组和其他值\n}',
+        ),
+        analysis: {
+          label: '查看参考实现与自查',
+          body: text(
+            '样例依次得到 number、bigint、null、undefined、array、object、function 和 number。数量校验仅让 2 通过。Number.isFinite 可排除 NaN 和 Infinity，Number.isInteger 再排除小数，所以数量规则可以用 Number.isInteger 配合大于 0。',
+          ),
+          sample: sample(
+            "function classify(input) {\n  if (input === null) return 'null'\n  if (input === undefined) return 'undefined'\n  if (Array.isArray(input)) return 'array'\n  return typeof input\n}\n\nfunction isQuantity(input) {\n  return Number.isInteger(input) && input > 0\n}",
+          ),
+        },
+      },
+      {
+        type: 'summary',
+        id: 'review-points',
+        title: '复习与自查',
+        points: [
+          text('试着解释为什么 null、普通对象和数组可以得到相同标签。'),
+          text('拿到输入时依次检查缺失、类型和业务约束。'),
+        ],
+      },
+      {
+        type: 'knowledge',
+        id: 'continue',
+        title: '把值交给变量',
+        links: [{ lessonId: 'values', label: '变量、绑定与赋值' }],
+      },
+    ],
+    actions: [
+      { target: 'playground', label: '在实验室复现', preset: 'value-types' },
+    ],
+  }
+}
+
 export function formalLesson(
   id: FormalId,
   legacy?: LessonContent,
 ): LessonContent {
+  if (id === 'value-types') return valueTypesLesson()
   const lesson: ModuleLesson = moduleOne[id]
   const existing = legacy?.blocks ?? []
   const oldExperiment = existing.find((block) => block.type === 'experiment')
@@ -457,7 +611,9 @@ export function formalLesson(
         type: 'concept',
         id: 'understand',
         title: '理解 · ' + lesson.focus,
-        paragraphs: [lesson.lead, ...lesson.model].map(text),
+        paragraphs: [lesson.lead, ...lesson.model].map((paragraph) =>
+          text(paragraph),
+        ),
       },
       ...existing.filter(
         ({ type }) => type === 'concept' || type === 'explanation',
@@ -510,7 +666,7 @@ export function formalLesson(
         type: 'summary',
         id: 'review-points',
         title: '复习与自查',
-        points: lesson.review.map(text),
+        points: lesson.review.map((point) => text(point)),
       },
       {
         type: 'knowledge',

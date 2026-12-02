@@ -18,6 +18,8 @@ const javascriptV1Answers = keys.parse({
   'scope-output': 'twelve',
   'types-predict': 'string-object-true',
   'types-transfer': 'array-check',
+  'types-understand': 'null-and-object',
+  'types-compare': 'check-finite',
   'binding-predict': 'one-two',
   'binding-transfer': 'initialize-once',
   'primitive-predict': 'draft-saved-archived',

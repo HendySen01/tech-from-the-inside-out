@@ -1,4 +1,22 @@
 export const moduleOneQuizzes = {
+  'types-understand': {
+    lesson: 'value-types',
+    title: '理解题 · 类型与标签',
+    options: [
+      { id: 'both-object', label: '都是 Object，因为标签都是 "object"' },
+      { id: 'null-and-object', label: '分别是 Null 和 Object，标签相同' },
+      { id: 'both-null', label: '都是 Null，因为二者都不含业务数据' },
+    ],
+  },
+  'types-compare': {
+    lesson: 'value-types',
+    title: '对比题 · 筛出有限数',
+    options: [
+      { id: 'check-type', label: "typeof input === 'number'" },
+      { id: 'check-nan', label: '!Number.isNaN(input)' },
+      { id: 'check-finite', label: 'Number.isFinite(input)' },
+    ],
+  },
   'types-predict': {
     lesson: 'value-types',
     title: '先做预测',

@@ -7,13 +7,21 @@ import { previewLessonIds } from './lessons'
 import { useLearningScope } from './learning-scope'
 
 defineProps<{ completed: LessonId[]; storageWarning: boolean }>()
-const emit = defineEmits<{ toggleComplete: [id: LessonId] }>()
+const emit = defineEmits<{
+  toggleComplete: [id: LessonId]
+  lessonChange: [id: LessonId]
+}>()
 const expected = { id: javascript.slug, version: javascript.version }
 const { pageUrl } = useLearningScope()
 
 function toggleComplete(id: string) {
   const lesson = lessonIds.find((lesson) => lesson === id)
   if (lesson) emit('toggleComplete', lesson)
+}
+
+function lessonChange(id: string) {
+  const lesson = lessonIds.find((lesson) => lesson === id)
+  if (lesson) emit('lessonChange', lesson)
 }
 </script>
 
@@ -27,5 +35,6 @@ function toggleComplete(id: string) {
     :outline-url="pageUrl('paths#javascript-outline')"
     track-completion
     @toggle-complete="toggleComplete"
+    @lesson-change="lessonChange"
   />
 </template>

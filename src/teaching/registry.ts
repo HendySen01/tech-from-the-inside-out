@@ -4,6 +4,7 @@ import LessonExperiment from '../components/LessonExperiment.vue'
 import LessonQuiz from '../components/LessonQuiz.vue'
 import LessonPractice from './LessonPractice.vue'
 import StaticBlock from './StaticBlock.vue'
+import ValueClassifier from './ValueClassifier.vue'
 
 const renderers = {
   explanation: StaticBlock,
@@ -12,6 +13,8 @@ const renderers = {
   diagram: StaticBlock,
   experiment: LessonExperiment,
   comparison: StaticBlock,
+  'comparison-table': StaticBlock,
+  'value-classifier': ValueClassifier,
   quiz: LessonQuiz,
   prediction: LessonQuiz,
   practice: LessonPractice,

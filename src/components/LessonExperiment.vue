@@ -66,7 +66,7 @@ function select(id: PresetId) {
   <div class="experiment">
     <div class="experiment-heading">
       <div>
-        <h3>{{ block.title }}</h3>
+        <h2>{{ block.title }}</h2>
         <p>{{ block.prompt }}</p>
       </div>
       <span class="simulation-label">受控模拟</span>

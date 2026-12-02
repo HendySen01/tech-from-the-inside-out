@@ -547,9 +547,10 @@ export const javascriptContent: TeachingCourse = {
           '从输入类型到对象身份，用预测、实验和独立实践保护真实应用的旧状态。',
       },
       lessons: javascript.lessons.map(
-        ({ id, title, prerequisites, stage }) => ({
+        ({ id, title, prerequisites, stage, durationMinutes }) => ({
           id,
           title,
+          durationMinutes,
           prerequisites: [...prerequisites],
           ...(stage === 'formal'
             ? formalLesson(id, content[id])

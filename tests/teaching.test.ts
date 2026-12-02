@@ -130,6 +130,7 @@ test('keeps the JavaScript v1 identity and each persisted activity', () => {
 })
 
 test('uses snapshot lines when calls jump and lexical lookup stays on the same line', async () => {
+  const originalPath = location.pathname + location.search + location.hash
   const root = document.createElement('div')
   const app = createApp(CourseClassroom, { content: javascriptContent })
   app.mount(root)
@@ -148,6 +149,10 @@ test('uses snapshot lines when calls jump and lexical lookup stays on the same l
         output: '12',
       },
     ] as const) {
+      history.replaceState(null, '', '#' + lesson)
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+      await nextTick()
+      expect(root.querySelectorAll('.lesson-section')).toHaveLength(1)
       const experiment = root.querySelector(`#${lesson} .experiment`)!
       const next =
         experiment.querySelector<HTMLButtonElement>('.actions .primary')!
@@ -179,6 +184,7 @@ test('uses snapshot lines when calls jump and lexical lookup stays on the same l
     }
   } finally {
     app.unmount()
+    history.replaceState(null, '', originalPath)
   }
 })
 
@@ -264,17 +270,19 @@ test('renders the second course without a new page and shows an error for invali
   const app = createApp(CourseClassroom, { content: pythonFixture })
   app.mount(root)
   try {
-    expect(root.querySelector('h1')?.textContent).toBe('使用字典关联键和值')
+    expect(root.querySelector('h1')?.textContent).toBe('按键读取')
     expect(root.querySelector('a[href="#lookup"]')).not.toBeNull()
-    expect(root.querySelector('#lookup h2')?.textContent).toBe('按键读取')
-    expect(root.querySelector('#lookup p')?.textContent).toContain(
-      '<strong>键和值</strong>',
-    )
+    expect(root.querySelector('#lookup')?.textContent).toContain('映射')
+    expect(
+      root.querySelector('#lookup .lesson-block p')?.textContent,
+    ).toContain('<strong>键和值</strong>')
     expect(root.querySelector('#lookup p strong')).toBeNull()
     const code = root.querySelector('code[data-language="python"]')
     expect(code?.textContent).toContain('<script> 示例')
     expect(code?.querySelector('script')).toBeNull()
-    const disclosure = root.querySelector('details')!
+    const disclosure = root.querySelector<HTMLDetailsElement>(
+      '.lesson-block details',
+    )!
     disclosure.querySelector('summary')!.click()
     await nextTick()
     expect(disclosure.open).toBe(true)

@@ -11,6 +11,7 @@ defineProps<{
     | 'explanation'
     | 'concept'
     | 'comparison'
+    | 'comparison-table'
     | 'code'
     | 'diagram'
     | 'analysis'
@@ -23,7 +24,7 @@ defineProps<{
 
 <template>
   <template v-if="block.type === 'explanation' || block.type === 'concept'">
-    <h3 v-if="block.title">{{ block.title }}</h3>
+    <h2 v-if="block.title">{{ block.title }}</h2>
     <p v-for="(paragraph, index) in block.paragraphs" :key="index">
       <RichText :parts="paragraph" />
     </p>
@@ -34,7 +35,7 @@ defineProps<{
     </ol>
   </template>
   <template v-else-if="block.type === 'comparison'">
-    <h3 v-if="block.title">{{ block.title }}</h3>
+    <h2 v-if="block.title">{{ block.title }}</h2>
     <p v-if="block.cases.every((item) => !item.label)">
       <RichText :parts="block.cases.flatMap((item) => item.description)" />
     </p>
@@ -45,12 +46,36 @@ defineProps<{
       </p>
     </template>
   </template>
+  <template v-else-if="block.type === 'comparison-table'">
+    <h2 :id="address.lessonId + '--' + block.id + '-title'">
+      {{ block.title }}
+    </h2>
+    <table
+      class="lesson-comparison"
+      :aria-labelledby="address.lessonId + '--' + block.id + '-title'"
+    >
+      <thead>
+        <tr>
+          <th v-for="heading in block.headings" :key="heading" scope="col">
+            {{ heading }}
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="([label, first, second], index) in block.rows" :key="index">
+          <th scope="row"><RichText :parts="label" /></th>
+          <td><RichText :parts="first" /></td>
+          <td><RichText :parts="second" /></td>
+        </tr>
+      </tbody>
+    </table>
+  </template>
   <template v-else-if="block.type === 'code'">
-    <h3 v-if="block.title">{{ block.title }}</h3>
+    <h2 v-if="block.title">{{ block.title }}</h2>
     <LessonCode :sample="block.sample" />
   </template>
   <template v-else-if="block.type === 'diagram'">
-    <h3>{{ block.title }}</h3>
+    <h2>{{ block.title }}</h2>
     <SimulationDiagram
       :frame="presets[block.preset].frames[block.step]"
       :previous="presets[block.preset].frames[block.step - 1]"
@@ -61,7 +86,7 @@ defineProps<{
     :content="block.disclosure"
   />
   <template v-else-if="block.type === 'knowledge'">
-    <h3>{{ block.title }}</h3>
+    <h2>{{ block.title }}</h2>
     <ul class="mechanism">
       <li v-for="(link, index) in block.links" :key="index">
         <a class="text-link" :href="'#' + link.lessonId">{{ link.label }}</a>
@@ -69,7 +94,7 @@ defineProps<{
     </ul>
   </template>
   <template v-else>
-    <h3>{{ block.title }}</h3>
+    <h2>{{ block.title }}</h2>
     <ul class="mechanism">
       <li v-for="(point, index) in block.points" :key="index">
         <RichText :parts="point" />

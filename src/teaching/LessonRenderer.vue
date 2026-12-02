@@ -12,6 +12,10 @@ import { resolveBlock } from './registry'
 const props = defineProps<{
   lesson: TeachingLesson
   course: LessonAddress['course']
+  moduleTitle: string
+  mark?: string
+  lessonNumber: number
+  preview: boolean
   completed: boolean
   trackCompletion: boolean
 }>()
@@ -33,42 +37,72 @@ const blocks = computed(() =>
   <section
     :id="lesson.id"
     class="lesson-section"
-    :aria-labelledby="lesson.id + '-heading'"
-    tabindex="-1"
+    aria-labelledby="project-title"
   >
-    <h2 :id="lesson.id + '-heading'">{{ lesson.title }}</h2>
-    <template v-for="{ block, component } in blocks" :key="block.id">
-      <component
-        :is="component"
-        v-if="component"
-        :block="block"
-        :address="address"
-      />
-      <p v-else role="alert">此内容块当前无法显示。</p>
-    </template>
-    <div v-if="lesson.actions?.length" class="actions">
-      <LessonComplete
-        v-if="trackCompletion"
-        :done="completed"
-        @toggle="emit('toggleComplete', lesson.id)"
-      />
-      <template v-for="action in lesson.actions" :key="action.target">
-        <a
-          v-if="action.target === 'playground'"
-          class="button"
-          :href="pageUrl('playground?preset=' + action.preset)"
+    <header class="page-intro lesson-intro">
+      <p class="eyebrow">
+        <span v-if="mark" class="js-mark compact">{{ mark }}</span>
+        {{ moduleTitle }}
+      </p>
+      <div class="lesson-meta">
+        <span>{{
+          preview ? '预习课' : `第 ${String(lessonNumber).padStart(2, '0')} 课`
+        }}</span>
+        <span v-if="lesson.durationMinutes"
+          >约 {{ lesson.durationMinutes }} 分钟</span
         >
-          {{ action.label }}<UiIcon name="arrow" />
-        </a>
-        <a v-else class="text-link" :href="pageUrl('paths')">{{
-          action.label
-        }}</a>
-      </template>
+      </div>
+      <h1 id="project-title" tabindex="-1">{{ lesson.title }}</h1>
+      <div class="lesson-objectives">
+        <h2>学习目标</h2>
+        <ul>
+          <li v-for="objective in lesson.objectives" :key="objective">
+            {{ objective }}
+          </li>
+        </ul>
+      </div>
+    </header>
+    <div class="classroom-grid">
+      <slot name="directory" />
+      <article class="classroom-content" aria-labelledby="project-title">
+        <div
+          v-for="{ block, component } in blocks"
+          :id="lesson.id + '--' + block.id"
+          :key="block.id"
+          class="lesson-block"
+        >
+          <component
+            v-if="component"
+            :is="component"
+            :block="block"
+            :address="address"
+          />
+          <p v-else role="alert">此内容块当前无法显示。</p>
+        </div>
+        <div
+          v-if="trackCompletion || lesson.actions?.length"
+          class="actions lesson-actions"
+        >
+          <LessonComplete
+            v-if="trackCompletion"
+            :done="completed"
+            @toggle="emit('toggleComplete', lesson.id)"
+          />
+          <template v-for="action in lesson.actions" :key="action.target">
+            <a
+              v-if="action.target === 'playground'"
+              class="button"
+              :href="pageUrl('playground?preset=' + action.preset)"
+            >
+              {{ action.label }}<UiIcon name="arrow" />
+            </a>
+            <a v-else class="text-link" :href="pageUrl('paths')">{{
+              action.label
+            }}</a>
+          </template>
+        </div>
+        <slot name="navigation" />
+      </article>
     </div>
-    <LessonComplete
-      v-else-if="trackCompletion"
-      :done="completed"
-      @toggle="emit('toggleComplete', lesson.id)"
-    />
   </section>
 </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import UiIcon from '../components/UiIcon.vue'
 import type { WorkspaceUser } from '../../shared/auth'
 import { lessonIds } from '../../shared/learning'
@@ -74,10 +74,7 @@ function recordClassroomPosition(lesson: LessonId) {
     sync.set({ kind: 'position', target: { page: 'classroom', lesson } })
 }
 
-function recordClassroomAnchor() {
-  const lesson = lessonIds.find((id) => id === location.hash.slice(1))
-  if (lesson) recordClassroomPosition(lesson)
-}
+const classroomLesson = ref<LessonId>()
 
 function toggleComplete(id: LessonId) {
   if (sync) {
@@ -96,21 +93,22 @@ function toggleComplete(id: LessonId) {
 }
 
 if (sync && page.id === 'classroom') {
-  watch(sync.ready, (ready) => {
-    if (ready)
-      recordClassroomPosition(
-        lessonIds.find((id) => id === location.hash.slice(1)) ??
-          nextLesson.value.id,
-      )
+  watch([sync.ready, classroomLesson], ([ready, lesson]) => {
+    if (ready && lesson) recordClassroomPosition(lesson)
   })
-  onUnmounted(() =>
-    window.removeEventListener('hashchange', recordClassroomAnchor),
-  )
 }
+
+function skipToClassroom(event: MouseEvent) {
+  if (page.id !== 'classroom') return
+  event.preventDefault()
+  const main = document.getElementById('main-content')
+  main?.scrollIntoView?.()
+  main?.focus({ preventScroll: true })
+}
+
 onMounted(async () => {
   document.title = `${page.title} · Tech from the Inside Out`
-  if (sync && page.id === 'classroom')
-    window.addEventListener('hashchange', recordClassroomAnchor)
+  if (page.id === 'classroom') return
   await nextTick()
   const anchor = location.hash.slice(1)
   if (!anchor) return
@@ -121,7 +119,9 @@ onMounted(async () => {
 </script>
 
 <template>
-  <a class="skip-link" href="#main-content">跳到主要内容</a>
+  <a class="skip-link" href="#main-content" @click="skipToClassroom"
+    >跳到主要内容</a
+  >
   <div class="workspace">
     <aside class="sidebar">
       <a
@@ -210,6 +210,7 @@ onMounted(async () => {
           :completed="completed"
           :storage-warning="storageWarning"
           @toggle-complete="toggleComplete"
+          @lesson-change="classroomLesson = $event"
         />
         <PlaygroundPage v-else />
       </main>

@@ -118,7 +118,7 @@ function setAnswer(id: string) {
 </script>
 
 <template>
-  <h3>{{ block.title }}</h3>
+  <h2>{{ block.title }}</h2>
   <div class="lesson-question">
     <LessonCode v-if="block.type === 'prediction'" :sample="block.sample" />
     <fieldset class="quiz">
