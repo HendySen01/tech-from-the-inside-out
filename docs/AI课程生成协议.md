@@ -72,7 +72,7 @@ Function Calling Strict Mode 使用 Beta 工具接口，要求闭合对象的每
 
 Responses 的 `output_text` 同样逐次原样留档。HTTP 拒绝响应体在响应大小上限内脱敏保存为同一任务的 `.error.txt`。Phase 04B.1R 使用 `--new-revision --require-configured-lab`，以 9,000 输出 Token、120 秒超时和零次重试测试第 09 课。供应商返回 HTTP 200 和 `completed`，课件仍在 JSON 解析阶段失败。本地校验与浏览器验收见 [开发进度](进度.md)。
 
-正常运行限制为 100,000 字节提示、最多 96,000 字节课件输出、项目本地单任务并发，最多 1 次默认重试且可配为 0 到 2 次。重试仅用于空白、限流、网络、超时与临时上游故障。记录请求次数、逐次状态和用量，估算使用峰值美元价，未拿到用量时成本为未知。Ctrl+C 可取消请求。若强制终止后遗留 `generation.lock`，确认文件内 PID 的任务已结束，再移除这一个本地锁文件。
+正常运行限制为 100,000 字节提示、最多 96,000 字节课件输出、项目本地单任务并发，默认零次重试，兼容 CLI 与 Mock 可配 0 到 2 次。重试仅用于空白、限流、网络、超时与临时上游故障。记录请求次数、逐次状态和用量，估算使用峰值美元价，未拿到用量时成本为未知。Ctrl+C 可取消请求。若强制终止后遗留 `generation.lock`，确认文件内 PID 的任务已结束，再移除这一个本地锁文件。
 
 ## Phase 04B.2 模块化生成
 
@@ -90,7 +90,7 @@ Responses 的 `output_text` 同样逐次原样留档。HTTP 拒绝响应体在�
 
 单块编辑使用同一严格的替换协议，保存后即时更新预览。已审核的整版锁定。审核单块会保留该块在后续单块修订中的内容和审核标记，包含审核块的版本禁用重建整课。单块审核创建带锁标记的新修订。历史修订与原始失败归档继续可读。整版从草稿显式提交待审核。通过后锁定整版，后续修改从该版本派生草稿。
 
-Studio 默认使用 Mock。本机 Vite 开发服务通过 `STUDIO_DEEPSEEK_TRIAL=1` 和服务端 `DEEPSEEK_API_KEY` 显式启用第 09 课真实验收。数据库连接核对 Neon development 身份。历史轮次按 Flash、Responses Schema、非思考和零重试执行。独立 CLI 的付费调用仍须单独授权并显式开启付费开关。 [DeepSeek 模型与价格](https://api-docs.deepseek.com/quick_start/pricing/) · [Responses API](https://api-docs.deepseek.com/api/create-response/)
+Phase 04B.2R 的 Studio 使用当时的本机验收开关试跑第 09 课。数据库连接核对 Neon development 身份。历史轮次按 Flash、Responses Schema、非思考和零重试执行。独立 CLI 的付费调用仍须单独授权并显式开启付费开关。 [DeepSeek 模型与价格](https://api-docs.deepseek.com/quick_start/pricing/) · [Responses API](https://api-docs.deepseek.com/api/create-response/)
 
 真实适配器在响应大小上限内同时保存原始输出和完整脱敏 HTTP 包络。包络保留状态、响应头和完整响应体文本。鉴权及敏感响应头的值会脱敏。没有收到 HTTP 响应时仅保留任务失败诊断。可在「生成记录」按次打开原文与包络。
 
@@ -114,3 +114,27 @@ Studio 默认使用 Mock。本机 Vite 开发服务通过 `STUDIO_DEEPSEEK_TRIAL
 - 已审核版可执行发布，公开课件只读取当前发布快照。替换发布自动归档上一版。回滚恢复指定归档版，使用该版本原有的正文、活动 ID 和评分。
 - 当前用专用测试课验收发布。第 09 课原始失败、离线校订和新草稿均保留在作者流程。通过结构校验或导入历史不会触发公开发布。
 - `npm run studio:admin -- import --email <已授权账号> --root <旧档案目录>` 导入结构化草稿、任务末次完整回执及其全部尝试、原始响应、模块检查点。原 JSONL 和独立校订来源材料仍留在本机。重复导入相同数据跳过，同一标识内容不同时整个导入回滚。
+
+## Phase 04B.5 · 生成引擎 V2
+
+| 能力            | 2026-12-02 官方契约与工作台用法                                                                                                                                                                                                                                                                                        |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Search 和 Fetch | 分别向 `/v1/tools/search` 和 `/v1/tools/fetch` 发 JSON POST，沿用服务端 Bearer Key。Search 传受控课程检索词、`count: 8`、`need_content: false`。Fetch 传规范化 URL，接收标题和 Markdown。HTTP 200 且结果非空按每次 ¥0.005 估算。无法确认供应商结果的断线保留未知费用。                                                 |
+| 内置联网工具    | `deepseek_web_search` 和 `deepseek_read_url` 使用 Flash。Responses 对这两项只允许文本 `text.format`，不能同请求声明 Pro 的 `web_search`。Pro 的 `web_search` 属于另一契约，Flash 会忽略它。官方未提供 Pro 内置搜索与严格 Schema 的完整组合验证。课件保持工具检索与模型生成分开，Tutor 可在未来实现独立的文本研究模式。 |
+| 生成模型        | Flash 当前为 V4.1 Flash，Pro 为 V4 Pro。两者支持 Responses SSE 和 `reasoning.effort` 的 `none/low/high/max`。默认规划 Flash 关闭思考，正文 Pro 关闭思考，实验和测评 Pro 高思考。作者可分别改动。分工需要第 10 课真实验收。                                                                                             |
+| 生成格式        | 规划、实验与测评用 Responses `json_schema` 投影和本地 Zod。正文用受限 Markdown。供应商结束状态或格式回显无法替代本地校验。程序分配 ID、映射课节链接与评分、组装六环节。整课兼容路径仍在。                                                                                                                              |
+| 流和计量        | SSE 依据事件解析并独立识别正文、推理和工具。仅终态 `completed/incomplete/failed` 的 `response.usage` 提供本项目计量，从 `input_tokens_details.cached_tokens` 得命中量，从 `output_tokens_details.reasoning_tokens` 得推理量。缺字段标为未知。按当前人民币高峰价估算，历史 USD 留存。                                   |
+
+[搜索和抓取指南](https://api-docs.deepseek.com/zh-cn/guides/search/) · [Search 请求](https://api-docs.deepseek.com/zh-cn/api/search/) · [Fetch 请求](https://api-docs.deepseek.com/zh-cn/api/fetch/) · [内置联网](https://api-docs.deepseek.com/zh-cn/guides/web_tools/) · [Responses 兼容性](https://api-docs.deepseek.com/zh-cn/guides/responses_api/) · [思考模式](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/) · [模型与价格](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)
+
+### 缓存与时限
+
+1. 资料缓存按 HTTPS URL、来源类别和正文 SHA-256 去重。同内容刷新时间，变化内容另存待审。稳定课节默认 90 天，工程和工具默认 7 天。按需复用课节关联与可复用的官方文档，同课节成功查询 24 小时内去重。关闭联网可使用所选已审核资料，强制刷新由作者显式触发。默认 1 次搜索、2 次抓取、3 份资料、3,000 字节资料上下文，硬上限分别为 2、4、4、6,000。
+2. 稳定教学规则、组件约束和模块格式置于前缀。总纲、规划、动态参考资料置于末尾。保存固定前缀与运行上下文哈希，V2 Schema 只随结构化格式参数传输一次。DeepSeek 自动管理前缀落盘，命中需要完整匹配已落盘单元。 [上下文硬盘缓存](https://api-docs.deepseek.com/zh-cn/guides/kv_cache/)
+3. 已通过的检查点在后续模块失败后可恢复。局部重跑验证通过才替换成功结果。存在下游成功模块时，改用不同规划需另建任务。原始错误、已有检查点、评审和作者另存的修订均保留。
+
+连接到供应商响应头默认 25 秒，活跃 SSE 字节间隔默认 45 秒，Studio 模块任务默认总时限 300 秒，真实流式模型零自动重试。正文增量和部分原文进入作者诊断，推理文字不进入工作台流与课件。流结束时要求供应商终态。缺终态、主动取消和时限结束均可能存在服务端用量，需要请求 ID 和供应商记录核对。浏览器通过同源 NDJSON 接收作者状态，取消按请求、作者和课节匹配，并触发上游信号。
+
+### 下一次真实验收
+
+等授权后仅运行第 10 课「声明、表达式与箭头函数」。先查 ECMAScript 和 MDN，审阅并勾选摘录，再逐次执行规划、正文、实验、测评。前三个生成环节有错误时优先保留诊断并修订对应环节。实验如无法表达箭头函数相关机制，记录现有受控能力的限制。独立推导演示代码的求值、调用时机和参数行为，核对评分键与实验轨迹，再分别写入技术与中文教学审核。对每阶段报告成功与失败、输入和输出 Token、已知输入缓存命中率、检索费和模型估算、首响应与完整耗时，缺失回执单列。第 09 课只做回归。

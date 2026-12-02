@@ -121,3 +121,75 @@ export const studioReleases = pgTable(
     }),
   ],
 )
+
+export const studioSources = pgTable(
+  'studio_sources',
+  {
+    id: uuid().defaultRandom().primaryKey(),
+    url: text().notNull(),
+    fingerprint: text().notNull(),
+    provider: text().$type<'mock' | 'deepseek' | 'manual'>().notNull(),
+    title: text().notNull(),
+    excerpt: text().notNull(),
+    fetchedAt: timestamp('fetched_at', { withTimezone: true }),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    reviewer: text(),
+  },
+  (t) => [unique('studio_source_version').on(t.url, t.provider, t.fingerprint)],
+)
+
+export const studioLessonSources = pgTable(
+  'studio_lesson_sources',
+  {
+    lesson: text().notNull(),
+    sourceId: uuid('source_id')
+      .notNull()
+      .references(() => studioSources.id),
+    selected: integer().default(1).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.lesson, t.sourceId] })],
+)
+
+export const studioRetrievals = pgTable(
+  'studio_retrievals',
+  {
+    id: uuid().defaultRandom().primaryKey(),
+    lesson: text().notNull(),
+    provider: text().$type<'mock' | 'deepseek'>().notNull(),
+    query: text(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    receipt: jsonb()
+      .$type<import('../course-generation/knowledge-provider.ts').ToolReceipt>()
+      .notNull(),
+  },
+  (t) => [index('studio_retrieval_lesson_created').on(t.lesson, t.createdAt)],
+)
+
+export const studioQualityReviews = pgTable(
+  'studio_quality_reviews',
+  {
+    id: uuid().defaultRandom().primaryKey(),
+    lesson: text().notNull(),
+    revision: integer().notNull(),
+    category: text().$type<'technical' | 'teaching'>().notNull(),
+    outcome: text().$type<'passed' | 'changes-needed'>().notNull(),
+    note: text().notNull(),
+    actor: text().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.lesson, t.revision],
+      foreignColumns: [studioDrafts.lesson, studioDrafts.revision],
+    }),
+    index('studio_quality_reviews_revision').on(
+      t.lesson,
+      t.revision,
+      t.createdAt,
+    ),
+  ],
+)

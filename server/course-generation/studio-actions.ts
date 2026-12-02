@@ -2,23 +2,32 @@ import { z } from 'zod'
 import type { GenerationLesson } from './catalog.ts'
 import { unitSchema } from './modular-protocol.ts'
 import { generateModular } from './modular.ts'
-import { mockProvider } from './mock.ts'
+import { mockProvider, mockStreamingProvider } from './mock.ts'
 import { generateDraft } from './generate.ts'
 import { deepSeekProvider, type ModelProvider } from './provider.ts'
 import { applyOutput, requireUnprotected } from './protocol.ts'
 import { draftStore, withGenerationLock } from './store.ts'
 import type { GenerationPersistence } from './persistence.ts'
+import { knowledgeSettings } from './knowledge-library.ts'
+import type { Evidence } from '../../shared/studio-references.ts'
+import type { StreamProgress } from './responses-stream.ts'
+import type { ModelUnit } from './modular-protocol.ts'
 
 const block = z.string().regex(/^draft-js-\d\d-b[1-9][0-9]?$/)
 const revision = z.number().int().min(1).max(99999)
+const model = z.enum(['deepseek-flash', 'deepseek-v4-pro'])
+const thinking = z.enum(['none', 'low', 'high', 'max'])
+export const stageSetting = z.strictObject({ model, thinking })
 const settingsSchema = z.strictObject({
   provider: z.enum(['mock', 'deepseek']),
-  model: z.enum(['deepseek-flash', 'deepseek-v4-pro']),
-  thinking: z.enum(['none', 'low', 'high', 'max']),
+  model,
+  thinking,
   output: z.enum(['chat-json', 'responses-json-schema']),
   maxTokens: z.number().int().min(2000).max(10000),
-  timeout: z.number().int().min(1000).max(120000),
+  timeout: z.number().int().min(1000).max(300000),
   retries: z.number().int().min(0).max(2),
+  knowledge: knowledgeSettings.optional(),
+  stages: z.partialRecord(unitSchema, stageSetting).optional(),
 })
 export type Settings = z.infer<typeof settingsSchema>
 const generation = { settings: settingsSchema }
@@ -60,6 +69,9 @@ export function performStudioAction(
     signal: AbortSignal
     persistence?: GenerationPersistence
     paidProvider?: ModelProvider
+    stageProvider?: (unit: ModelUnit) => ModelProvider
+    evidence?: Evidence[]
+    onProgress?: (unit: string | undefined, progress: StreamProgress) => void
   },
 ) {
   const { persistence } = options
@@ -114,7 +126,7 @@ export function performStudioAction(
   )
     throw new Error('当前 Studio 仅允许运行离线 Mock。')
   const provider =
-    settings.provider === 'deepseek'
+    settings.provider === 'deepseek' && !options.stageProvider
       ? (options.paidProvider ??
         deepSeekProvider({
           DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY,
@@ -139,12 +151,16 @@ export function performStudioAction(
       compact: action.compact,
       only: action.only,
       hybrid:
-        settings.provider === 'deepseek' &&
-        settings.output === 'responses-json-schema' &&
-        !action.compact,
-      provider: (unit) =>
-        provider ??
-        mockProvider(
+        !action.compact &&
+        (Boolean(settings.knowledge) ||
+          (settings.provider === 'deepseek' &&
+            settings.output === 'responses-json-schema')),
+      evidence: options.evidence,
+      onProgress: options.onProgress,
+      provider: (unit) => {
+        if (options.stageProvider) return options.stageProvider(unit)
+        if (provider) return provider
+        const fixture = mockProvider(
           target,
           undefined,
           undefined,
@@ -152,7 +168,20 @@ export function performStudioAction(
           action.simulateFailure && (unit === 'lab' || unit === 'body-and-lab')
             ? '{"observations":[,]}'
             : undefined,
-        ),
+          Boolean(settings.knowledge) && !action.compact,
+        )
+        if (!settings.knowledge) return fixture
+        const config =
+          unit === 'body-and-lab'
+            ? settings
+            : (settings.stages?.[unit] ?? settings)
+        return mockStreamingProvider(
+          fixture,
+          config.model,
+          config.thinking,
+          unit,
+        )
+      },
     }).then(() => undefined)
   return generateDraft({
     root,
@@ -160,6 +189,7 @@ export function performStudioAction(
     target,
     limits,
     signal: options.signal,
+    onProgress: options.onProgress,
     newRevision: true,
     model: (prior) =>
       provider ??

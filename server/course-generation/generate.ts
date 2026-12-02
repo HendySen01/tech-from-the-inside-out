@@ -23,6 +23,8 @@ import { draftStore, withGenerationLock } from './store.ts'
 import { teachingSchemaVersion } from '../../shared/teaching/schema.ts'
 import type { GenerationPersistence, ResponseArchive } from './persistence.ts'
 import type { Job } from './studio-history.ts'
+import type { StreamProgress } from './responses-stream.ts'
+import type { Reference } from '../../shared/studio-references.ts'
 
 const retryable = new Set([
   'timeout',
@@ -42,6 +44,7 @@ type Request = {
   newRevision?: boolean
   requireConfiguredLab?: boolean
   persistence?: GenerationPersistence
+  onProgress?: (unit: string | undefined, progress: StreamProgress) => void
 }
 
 export function generateDraft({
@@ -55,6 +58,7 @@ export function generateDraft({
   newRevision,
   requireConfiguredLab,
   persistence,
+  onProgress,
 }: Request) {
   const execute = async () => {
     signal.throwIfAborted()
@@ -78,6 +82,7 @@ export function generateDraft({
       signal,
       prompt,
       blockId,
+      onProgress,
       validate: (raw) => applyOutput(raw, target, latest, blockId),
       async save(output, generation) {
         const draft: Draft = {
@@ -90,7 +95,13 @@ export function generateDraft({
           course: 'javascript',
           createdAt: new Date().toISOString(),
           revision: (latest?.revision ?? 0) + 1,
-          generation,
+          generation: {
+            ...generation,
+            ...(blockId &&
+              latest?.generation.references && {
+                references: latest.generation.references,
+              }),
+          },
         }
         await store.save(draft)
         return {
@@ -112,12 +123,14 @@ type UnitRequest<T, R> = Pick<
   'root' | 'target' | 'limits' | 'signal' | 'blockId' | 'persistence'
 > & {
   provider: ModelProvider
-  prompt: ReturnType<typeof buildPrompt>
+  prompt: ReturnType<typeof buildPrompt> & { prefixHash?: string }
   version?: string
   unit?: string
   runId?: string
   outputSchema?: Record<string, unknown>
   outputFormat?: 'text'
+  onProgress?: (unit: string | undefined, progress: StreamProgress) => void
+  references?: Reference[]
   validate: (raw: string) => T
   save: (
     output: T,
@@ -141,14 +154,14 @@ export async function runGeneration<T, R>({
   runId,
   outputSchema,
   outputFormat,
+  onProgress,
+  references,
   validate,
   save,
 }: UnitRequest<T, R>): Promise<R> {
-  if (
-    Buffer.byteLength(prompt.system) + Buffer.byteLength(prompt.user) >
-    maxPromptBytes
-  )
-    throw new Error('生成上下文超过大小上限。')
+  const promptBytes =
+    Buffer.byteLength(prompt.system) + Buffer.byteLength(prompt.user)
+  if (promptBytes > maxPromptBytes) throw new Error('生成上下文超过大小上限。')
   const attempts: Attempt[] = []
   const jobId = randomUUID()
   const generation = {
@@ -159,6 +172,8 @@ export async function runGeneration<T, R>({
     targetBlock: blockId ?? null,
     attempts,
     jobId,
+    ...(references?.length && { references }),
+    ...(prompt.prefixHash && { prefixHash: prompt.prefixHash }),
   }
   const jobs = join(root, 'jobs')
   if (!persistence) mkdirSync(jobs, { recursive: true })
@@ -183,6 +198,7 @@ export async function runGeneration<T, R>({
       runId,
       localError,
       ...generation,
+      promptBytes,
       limits,
       requestOptions:
         outputFormat === 'text'
@@ -200,7 +216,11 @@ export async function runGeneration<T, R>({
   const initialWrite = persist('running')
   if (initialWrite) await initialWrite
   try {
-    for (let index = 0; index <= limits.retries; index++) {
+    const retries =
+      provider.name === 'deepseek' && provider.requestOptions?.stream
+        ? 0
+        : limits.retries
+    for (let index = 0; index <= retries; index++) {
       if (index) await delay(350 * index, undefined, { signal })
       signal.throwIfAborted()
       calls += 1
@@ -209,6 +229,7 @@ export async function runGeneration<T, R>({
       const timeout = AbortSignal.timeout(limits.timeout)
       const requestSignal = AbortSignal.any([signal, timeout])
       const started = performance.now()
+      onProgress?.(unit, { phase: 'connected', outputLength: 0 })
       let usage: Attempt['usage'] = null
       let responseDetails: Attempt['response']
       let rawText: string | undefined
@@ -235,7 +256,11 @@ export async function runGeneration<T, R>({
         attempts.push({
           status,
           usage,
-          estimatedUsd: usage ? provider.estimate(usage) : null,
+          estimatedUsd:
+            usage && !provider.estimateCny ? provider.estimate(usage) : null,
+          ...(provider.estimateCny && {
+            estimatedCny: usage ? provider.estimateCny(usage) : null,
+          }),
           elapsedMs: Math.round(performance.now() - started),
           validation,
           diagnostic,
@@ -256,6 +281,7 @@ export async function runGeneration<T, R>({
           outputSchema,
           outputFormat,
           signal: requestSignal,
+          onProgress: (progress) => onProgress?.(unit, progress),
           recordResponse: ({
             rawText: original,
             errorBody: rejection,
@@ -303,16 +329,23 @@ export async function runGeneration<T, R>({
           throw new ModelError('invalid-output', usage)
         }
       } catch (error) {
+        const totalTimeout =
+          signal.aborted && signal.reason?.name === 'TimeoutError'
         const status = signal.aborted
-          ? 'cancelled'
+          ? totalTimeout
+            ? 'timeout'
+            : 'cancelled'
           : timeout.aborted
             ? 'timeout'
             : error instanceof ModelError
               ? error.status
               : 'network'
         if (error instanceof ModelError) usage = error.usage
+        if (responseDetails && (signal.aborted || timeout.aborted))
+          responseDetails.interruption =
+            totalTimeout || timeout.aborted ? 'total-timeout' : 'cancelled'
         await recordAttempt(status)
-        if (index < limits.retries && retryable.has(status)) continue
+        if (index < retries && retryable.has(status)) continue
         throw new ModelError(status)
       }
       await recordAttempt('succeeded')
@@ -323,18 +356,21 @@ export async function runGeneration<T, R>({
     }
     throw new Error('生成重试已耗尽。')
   } catch (error) {
+    const cancelled = signal.aborted && signal.reason?.name !== 'TimeoutError'
     if (!signal.aborted && !(error instanceof ModelError))
       localError = (error as NodeJS.ErrnoException).code ?? 'local-error'
-    await persist(signal.aborted ? 'cancelled' : 'failed')
+    await persist(cancelled ? 'cancelled' : 'failed')
     throw new Error(
       '课程生成任务 ' +
         jobId +
         ' 结束（' +
-        (signal.aborted
+        (cancelled
           ? 'cancelled'
-          : error instanceof ModelError
-            ? error.status
-            : (localError ?? 'local-error')) +
+          : signal.aborted
+            ? 'timeout'
+            : error instanceof ModelError
+              ? error.status
+              : (localError ?? 'local-error')) +
         '）。',
       { cause: error },
     )

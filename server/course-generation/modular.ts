@@ -10,6 +10,7 @@ import { draftStore, withGenerationLock, writeJson } from './store.ts'
 import {
   assembledParts,
   hybridModularVersion,
+  streamingModularVersion,
   modularPrompt,
   modularVersion,
   units,
@@ -19,6 +20,8 @@ import {
   type Parts,
   type Unit,
 } from './modular-protocol.ts'
+import type { Evidence } from '../../shared/studio-references.ts'
+import type { StreamProgress } from './responses-stream.ts'
 import type { ModelProvider, readLimits } from './provider.ts'
 import type { GenerationPersistence } from './persistence.ts'
 
@@ -59,6 +62,8 @@ export function generateModular({
   compact = false,
   persistence,
   hybrid = false,
+  evidence,
+  onProgress,
 }: {
   root: string
   target: GenerationLesson
@@ -70,6 +75,8 @@ export function generateModular({
   compact?: boolean
   persistence?: GenerationPersistence
   hybrid?: boolean
+  evidence?: Evidence[]
+  onProgress?: (unit: string | undefined, progress: StreamProgress) => void
 }) {
   const execute = async () => {
     const store = persistence ?? draftStore(root, target)
@@ -131,6 +138,7 @@ export function generateModular({
         unit,
         planning,
         hybrid,
+        evidence,
       )
       await runGeneration({
         root,
@@ -141,13 +149,38 @@ export function generateModular({
         provider: provider(unit),
         runId: checkpoint.id,
         unit,
-        version: hybrid ? hybridModularVersion : modularVersion,
+        version: evidence
+          ? streamingModularVersion
+          : hybrid
+            ? hybridModularVersion
+            : modularVersion,
         prompt,
+        onProgress,
+        references: evidence?.map(
+          ({ id, url, title, fingerprint, fetchedAt, provider }) => ({
+            id,
+            url,
+            title,
+            fingerprint,
+            fetchedAt,
+            provider,
+          }),
+        ),
         outputSchema,
         outputFormat: hybrid && unit === 'body' ? 'text' : undefined,
-        validate: (raw) => validateUnit(raw, unit, target, planning, hybrid),
+        validate: (raw) =>
+          validateUnit(raw, unit, target, planning, hybrid, Boolean(evidence)),
         async save(output, receipt) {
           if (output.plan && !isDeepStrictEqual(output.plan, planning)) {
+            if (
+              evidence &&
+              (checkpoint.parts.body ||
+                checkpoint.parts.lab ||
+                checkpoint.parts.assessment)
+            )
+              throw new Error(
+                '已有通过校验的后续模块。请新建任务以采用不同规划。',
+              )
             checkpoint.parts = {}
             checkpoint.receipts = {}
             checkpoint.planRevision = undefined
@@ -171,6 +204,15 @@ export function generateModular({
     if (!plan || !body || !lab || !assessment) return { checkpoint }
     const generation = checkpoint.receipts.assessment
     if (!generation) throw new Error('缺少测评生成回执。')
+    const references = [
+      ...new Map(
+        units.flatMap((key) =>
+          (checkpoint.receipts[key]?.references ?? []).map(
+            (source) => [source.id, source] as const,
+          ),
+        ),
+      ).values(),
+    ]
     try {
       const draft: Draft = {
         ...assembleOutput(
@@ -186,7 +228,7 @@ export function generateModular({
         createdAt: new Date().toISOString(),
         revision: revision + 1,
         modularRun: checkpoint.id,
-        generation,
+        generation: { ...generation, ...(references.length && { references }) },
         ...(checkpoint.unitCorrections &&
           Object.keys(checkpoint.unitCorrections).length > 0 && {
             origin: 'author-edit',

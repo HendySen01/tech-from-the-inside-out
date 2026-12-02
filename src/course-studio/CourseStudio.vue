@@ -15,7 +15,17 @@ import { provideDraftLearningScope } from '../preview/learning-scope'
 import { javascriptContent } from '../teaching/content/javascript'
 import LessonRenderer from '../teaching/LessonRenderer.vue'
 import type { LifecycleAction } from '../../server/course-generation/publication'
-import type { Phase } from '../../server/course-generation/studio-store'
+import type {
+  Phase,
+  StudioModelTotals,
+} from '../../server/course-generation/studio-store'
+import type {
+  KnowledgeAction,
+  KnowledgeSettings,
+} from '../../server/course-generation/knowledge-library'
+import type { StudioUpdate } from '../../server/course-generation/studio-stream'
+import StudioSources, { type LibraryView } from './StudioSources.vue'
+import StudioBlockEditor from './StudioBlockEditor.vue'
 import './studio.css'
 
 type Lesson = Pick<
@@ -24,7 +34,15 @@ type Lesson = Pick<
 >
 type Run = ReturnType<typeof studioRuns>[number]
 type Action =
-  z.infer<typeof studioAction> | { kind: LifecycleAction; revision: number }
+  | z.infer<typeof studioAction>
+  | { kind: LifecycleAction; revision: number }
+  | KnowledgeAction
+  | ({ kind: 'quality-review'; revision: number } & QualityInput)
+type QualityInput = {
+  category: 'technical' | 'teaching'
+  outcome: 'passed' | 'changes-needed'
+  note: string
+}
 type State = {
   draft?: Draft
   phase?: Phase
@@ -33,14 +51,15 @@ type State = {
   jobs: Job[]
   runs: Run[]
   trialRunId?: string
-  trialCalls: number
-  nextTrialUnit?: Unit
+  modelTotals: StudioModelTotals
+  qualityReviews: (QualityInput & { createdAt: string })[]
   active: boolean
 }
-type Tab = 'preview' | 'editor' | 'compare' | 'jobs'
+type Tab = 'preview' | 'editor' | 'compare' | 'jobs' | 'sources'
 const tabs: { id: Tab; label: string }[] = [
   { id: 'preview', label: '课件预览' },
   { id: 'editor', label: '内容编辑' },
+  { id: 'sources', label: '参考资料' },
   { id: 'compare', label: '版本比较' },
   { id: 'jobs', label: '生成记录' },
 ]
@@ -83,12 +102,22 @@ const draft = ref<Draft>()
 const revisions = ref<number[]>([])
 const versionPhases = ref<Record<number, Phase>>({})
 const jobs = ref<Job[]>([])
+const modelTotals = ref<StudioModelTotals>()
 const trialRunId = ref<string>()
-const trialCalls = ref(0)
-const nextTrialUnitId = ref<Unit>()
-const nextTrialUnit = computed(() =>
-  units.find(({ id }) => id === nextTrialUnitId.value),
-)
+const library = ref<LibraryView>()
+const qualityReviews = ref<State['qualityReviews']>([])
+const qualityInput = ref<QualityInput>({
+  category: 'technical',
+  outcome: 'passed',
+  note: '',
+})
+const task = ref('')
+const taskAttached = ref(false)
+const cancelling = ref(false)
+const live = ref<Extract<StudioUpdate, { type: 'progress' }>>()
+const retrieval = ref<Extract<StudioUpdate, { type: 'retrieval' }>>()
+const receivedText = ref('')
+const advanced = ref(false)
 const runs = ref<Run[]>([])
 const running = ref(false)
 const busy = ref(false)
@@ -108,9 +137,29 @@ const settings = ref<Settings>({
   thinking: 'none',
   output: 'responses-json-schema',
   maxTokens: 6000,
-  timeout: 120000,
+  timeout: 300000,
   retries: 0,
 })
+const knowledge = ref<KnowledgeSettings>({
+  mode: 'auto',
+  searches: 1,
+  fetches: 2,
+  documents: 3,
+  contextBytes: 3000,
+})
+const stageSettings = ref<Record<Unit, Pick<Settings, 'model' | 'thinking'>>>({
+  plan: { model: 'deepseek-flash', thinking: 'none' },
+  body: { model: 'deepseek-v4-pro', thinking: 'none' },
+  lab: { model: 'deepseek-v4-pro', thinking: 'high' },
+  assessment: { model: 'deepseek-v4-pro', thinking: 'high' },
+})
+const liveLabels = {
+  connected: '正在接收',
+  reasoning: '推理中',
+  tool: '工具事件',
+  text: '接收正文',
+  terminal: '已收到结束回执',
+}
 const compact = ref(false)
 const simulateFailure = ref(false)
 const hash = ref(location.hash.slice(1))
@@ -131,26 +180,21 @@ const formalModuleCount = computed(
   () => new Set(formalLessons.value.map(({ module }) => module)).size,
 )
 const isDeepSeek = computed(() => settings.value.provider === 'deepseek')
-watch(isDeepSeek, (value) => {
-  if (!value) return
-  Object.assign(settings.value, {
-    model: 'deepseek-v4-pro',
-    thinking: 'high',
-    output: 'responses-json-schema',
-    maxTokens: 10000,
-    retries: 0,
-  })
-})
-const run = computed(() =>
-  isDeepSeek.value
-    ? runs.value.find((item) => item.id === trialRunId.value)
-    : (runs.value.find((item) => item.id === runId.value) ??
-      runs.value.find(
-        (item) =>
-          item.id !== trialRunId.value &&
-          item.baseRevision === (revisions.value[0] ?? 0),
-      ) ??
-      runs.value.find((item) => item.id !== trialRunId.value)),
+const run = computed(
+  () =>
+    runs.value.find((item) => item.id === runId.value) ??
+    runs.value.find(
+      (item) =>
+        item.id !== trialRunId.value &&
+        item.baseRevision === (revisions.value[0] ?? 0),
+    ) ??
+    runs.value.find((item) => item.id !== trialRunId.value) ??
+    runs.value.find((item) => item.id === trialRunId.value),
+)
+const nextUnit = computed(() =>
+  units.find(
+    ({ id }) => id !== 'assembly' && !run.value?.completed.includes(id),
+  ),
 )
 const blockIndex = computed(
   () =>
@@ -183,26 +227,19 @@ const generationReason = computed(() => {
     settings.value.maxTokens > 10000 ||
     !Number.isInteger(settings.value.timeout) ||
     settings.value.timeout < 1000 ||
-    settings.value.timeout > 120000 ||
+    settings.value.timeout > 300000 ||
     !Number.isInteger(settings.value.retries) ||
     settings.value.retries < 0 ||
     settings.value.retries > 2
   )
-    return '请填写有效的输出 Token（2000–10000）、超时（1000–120000 ms）和重试次数（0–2）。'
+    return '请填写有效的输出 Token（2000–10000）、总时限（1000–300000 ms）和重试次数（0–2）。'
   if (!isDeepSeek.value)
     return ['lesson-09', 'scope', testLesson.value].includes(lessonId.value)
       ? ''
       : '此课节没有 Mock 夹具，请选择下方列出的测试课节。'
-  if (lessonId.value !== 'lesson-09')
-    return '本次真实验收仅开放第 09 课，请切换课节。'
+  if (lessonId.value !== 'lesson-10') return '真实验收入口仅面向第 10 课。'
   if (!allowPaid.value)
     return '请通过启用真实验收的本机开发工作台使用 DeepSeek。'
-  if (!nextTrialUnit.value)
-    return run.value?.assembledRevision
-      ? '生成已完成，请查看检查点和课件预览。'
-      : trialCalls.value >= 4
-        ? '已用完本轮 4 次请求，请查看检查点与诊断。'
-        : '当前没有可续跑的真实阶段，请查看规划与检查点。'
   return ''
 })
 const draftLockReason = computed(() =>
@@ -220,6 +257,9 @@ const modularReason = computed(
     draftLockReason.value ||
     (!isDeepSeek.value && lessonId.value === 'scope'
       ? '第 11 课仅有整课夹具，请使用整课生成。'
+      : '') ||
+    (isDeepSeek.value && !nextUnit.value
+      ? '模块已齐全，请查看组装结果。'
       : '') ||
     (isDeepSeek.value &&
     run.value &&
@@ -260,24 +300,24 @@ const preview = computed(() =>
     ? { ...reference.value, actions: undefined }
     : draft.value?.lesson,
 )
-const totals = computed(() => {
-  const attempts = jobs.value.flatMap((job) => job.attempts)
-  return {
-    calls: jobs.value.reduce((sum, { calls }) => sum + calls, 0),
-    input: attempts.reduce((sum, { usage }) => sum + (usage?.input ?? 0), 0),
-    output: attempts.reduce((sum, { usage }) => sum + (usage?.output ?? 0), 0),
-    cached: attempts.reduce(
-      (sum, { usage }) => sum + (usage?.cachedInput ?? 0),
-      0,
-    ),
-    elapsed: attempts.reduce((sum, { elapsedMs }) => sum + (elapsedMs ?? 0), 0),
-    cost: jobs.value.reduce(
-      (sum, { estimatedUsd }) => sum + (estimatedUsd ?? 0),
-      0,
-    ),
-    incomplete: jobs.value.some(({ estimatedUsd }) => estimatedUsd === null),
-  }
-})
+const totals = computed(() => ({
+  calls: 0,
+  input: 0,
+  output: 0,
+  cached: 0,
+  missed: 0,
+  missingUsage: 0,
+  missingCache: 0,
+  modelCny: 0,
+  elapsed: 0,
+  cost: 0,
+  incomplete: false,
+  ...modelTotals.value,
+  retrievalCalls: library.value?.totals.calls ?? 0,
+  retrievalCny: library.value?.totals.knownCny ?? 0,
+  missingRetrieval: library.value?.totals.unknown ?? 0,
+}))
+
 function blockTitle(block: NonNullable<Draft['lesson']['blocks'][number]>) {
   return 'title' in block && block.title ? block.title : block.type
 }
@@ -365,19 +405,25 @@ async function refresh() {
   )
     draft.value = state.draft
   phase.value = state.phase
+  qualityReviews.value = state.qualityReviews
   if (selected) return
   revisions.value = state.revisions
   versionPhases.value = Object.fromEntries(
     state.versions.map(({ revision, phase }) => [revision, phase]),
   )
   jobs.value = state.jobs
+  modelTotals.value = state.modelTotals
   trialRunId.value = state.trialRunId
-  trialCalls.value = state.trialCalls
-  nextTrialUnitId.value = state.nextTrialUnit
   runs.value = state.runs
   running.value = state.active
 }
+async function refreshLibrary() {
+  const lesson = lessonId.value
+  const result = await api<LibraryView>(route('sources'))
+  if (lesson === lessonId.value) library.value = result
+}
 let timer: ReturnType<typeof setInterval> | undefined
+let polling = false
 function onHash() {
   hash.value = location.hash.slice(1)
   void nextTick(() => document.getElementById(hash.value)?.scrollIntoView())
@@ -393,13 +439,24 @@ onMounted(async () => {
     document.title = 'Course Studio · Tech from the Inside Out'
     lessons.value = catalog.lessons
     allowPaid.value = catalog.allowPaid
-    await refresh()
-    if (trialRunId.value) settings.value.provider = 'deepseek'
+    const query = new URLSearchParams(location.search)
+    const initialLesson = catalog.lessons.find(
+      ({ id }) => id === query.get('lesson'),
+    )
+    if (initialLesson) lessonId.value = initialLesson.id
+    const initialTab = tabs.find(({ id }) => id === query.get('tab'))
+    if (initialTab) tab.value = initialTab.id
+    await Promise.all([refresh(), refreshLibrary()])
     if (pending.signal.aborted) return
     timer = setInterval(() => {
-      if (!busy.value && !running.value) return
-      void refresh().catch(() => {})
-    }, 650)
+      if (busy.value || !running.value || polling) return
+      polling = true
+      void refresh()
+        .catch(() => {})
+        .finally(() => {
+          polling = false
+        })
+    }, 1500)
   } catch (cause) {
     sessionError.value = (cause as Error).message
   }
@@ -433,9 +490,13 @@ function chooseLesson(id: string) {
   revisions.value = []
   versionPhases.value = {}
   jobs.value = []
+  modelTotals.value = undefined
   trialRunId.value = undefined
-  trialCalls.value = 0
-  nextTrialUnitId.value = undefined
+  library.value = undefined
+  qualityReviews.value = []
+  receivedText.value = ''
+  live.value = undefined
+  retrieval.value = undefined
   runs.value = []
   runId.value = ''
   raw.value = undefined
@@ -444,12 +505,16 @@ function chooseLesson(id: string) {
   if (location.hash) history.replaceState(null, '', '/studio')
   hash.value = ''
   void safeRefresh()
+  void refreshLibrary().catch((cause: Error) => {
+    error.value = cause.message
+  })
 }
 watch(draft, (value) => {
   if (!value?.lesson.blocks.some(({ id }) => id === blockId.value))
     blockId.value = value?.lesson.blocks[0]?.id ?? ''
 })
 watch([draft, blockId], () => {
+  advanced.value = false
   const current = draft.value,
     block = selectedBlock.value
   if (!current || !block) {
@@ -492,21 +557,104 @@ async function execute(action: Action, label: string) {
   error.value = ''
   notice.value = ''
   try {
-    await api(route('action'), {
+    const options = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(action),
-    })
-    revision.value = undefined
+    }
+    if (
+      action.kind === 'modular' ||
+      action.kind === 'whole' ||
+      action.kind === 'regenerate'
+    )
+      await watchTask(options)
+    else {
+      const { result } = await api<{
+        result?: Omit<Extract<StudioUpdate, { type: 'retrieval' }>, 'type'>
+      }>(route('action'), options)
+      if (action.kind === 'source-search' && result)
+        retrieval.value = { ...result, type: 'retrieval' }
+    }
+    if (!action.kind.startsWith('source-')) revision.value = undefined
     if (action.kind === 'modular' && !action.runId) runId.value = ''
-    await refresh()
+    await Promise.all([refresh(), refreshLibrary()])
     if (pending.signal.aborted) return
     notice.value = label
   } catch (cause) {
     error.value = (cause as Error).message
   } finally {
-    if (error.value) await safeRefresh()
+    if (error.value) {
+      await safeRefresh()
+      await refreshLibrary().catch(() => {})
+    }
     busy.value = false
+  }
+}
+async function watchTask(options: RequestInit) {
+  task.value = crypto.randomUUID()
+  live.value = undefined
+  retrieval.value = undefined
+  receivedText.value = ''
+  let saved = false
+  try {
+    const response = await fetch(route('action', '&task=' + task.value), {
+      ...options,
+      signal: pending.signal,
+    })
+    if (response.status === 401 || response.status === 403)
+      emit('sessionChanged')
+    if (!response.ok) throw new Error((await response.json()).error)
+    taskAttached.value = true
+    const reader = response.body
+      ?.pipeThrough(new TextDecoderStream())
+      .getReader()
+    if (!reader) throw new Error('无法读取任务流。')
+    let buffer = ''
+    try {
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buffer += value
+        const lines = buffer.split('\n')
+        buffer = lines.pop() ?? ''
+        for (const line of lines) {
+          const update = JSON.parse(line) as StudioUpdate
+          if (update.type === 'error') throw new Error(update.error)
+          if (update.type === 'saved') saved = true
+          if (update.type === 'retrieval') retrieval.value = update
+          if (update.type === 'progress') {
+            if (
+              update.unit !== live.value?.unit ||
+              update.progress.outputLength === 0
+            )
+              receivedText.value = ''
+            receivedText.value += update.progress.delta ?? ''
+            live.value = update
+          }
+        }
+      }
+    } finally {
+      await reader.cancel().catch(() => {})
+      reader.releaseLock()
+    }
+    if (!saved) throw new Error('连接中断，任务回执待确认。请查看生成记录。')
+  } finally {
+    task.value = ''
+    taskAttached.value = false
+    cancelling.value = false
+  }
+}
+async function cancelTask() {
+  cancelling.value = true
+  try {
+    await api(route('cancel', '&task=' + task.value), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    })
+  } catch (cause) {
+    if (task.value) error.value = (cause as Error).message
+    cancelling.value = false
   }
 }
 function modular(id?: string, only?: Unit) {
@@ -516,7 +664,12 @@ function modular(id?: string, only?: Unit) {
   void execute(
     {
       kind: 'modular',
-      settings: settings.value,
+      settings: {
+        ...settings.value,
+        knowledge: knowledge.value,
+        stages: stageSettings.value,
+        ...(isDeepSeek.value && { retries: 0 }),
+      },
       runId: id,
       only,
       compact: !isDeepSeek.value && compact.value,
@@ -527,8 +680,8 @@ function modular(id?: string, only?: Unit) {
 }
 function generateNextStage() {
   if (!isDeepSeek.value) return modular()
-  const unit = nextTrialUnit.value?.id
-  if (unit && unit !== 'assembly') modular(trialRunId.value, unit)
+  const unit = nextUnit.value?.id
+  if (unit && unit !== 'assembly') modular(run.value?.id, unit)
 }
 function stageStatus(id: Unit | 'assembly') {
   const current = run.value
@@ -667,6 +820,7 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
               type="button"
               :disabled="busy"
               :aria-current="entry.id === lessonId ? 'page' : undefined"
+              :class="{ 'studio-outline-unumbered': entry.id === testLesson }"
               @click="chooseLesson(entry.id)"
             >
               <span v-if="entry.id !== testLesson">{{ entry.number }}</span>{{
@@ -776,7 +930,10 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
                 </option>
               </select>
             </label>
-            <label class="studio-code-label"
+            <label class="studio-check">
+              <input v-model="advanced" type="checkbox" />高级 JSON
+            </label>
+            <label v-if="advanced" class="studio-code-label"
               >结构化内容（JSON）
               <textarea
                 v-model="editor"
@@ -785,6 +942,12 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
                 spellcheck="false"
               ></textarea>
             </label>
+            <StudioBlockEditor
+              v-else
+              v-model="editor"
+              :block="selectedBlock"
+              :readonly="!atLatest || Boolean(protectedBlock)"
+            />
             <div class="studio-buttons">
               <button
                 type="button"
@@ -848,6 +1011,17 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
           </template>
           <p v-else class="studio-empty">生成草稿后即可编辑内容块。</p>
         </section>
+
+        <StudioSources
+          v-else-if="tab === 'sources'"
+          :key="lessonId"
+          :library="library"
+          :settings="knowledge"
+          :references="draft?.generation.references"
+          :revision="draft?.revision"
+          :disabled="busy || running"
+          @action="execute($event, '资料库已更新')"
+        />
 
         <section v-else-if="tab === 'compare'" class="studio-work">
           <div class="studio-section-head">
@@ -934,9 +1108,24 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
               }}
               ·
               {{
-                job.estimatedUsd === null
-                  ? '费用未知'
-                  : '估算 US$' + job.estimatedUsd.toFixed(6)
+                job.attempts.some(
+                  ({ estimatedCny }) => estimatedCny !== undefined,
+                )
+                  ? '峰值估算 ¥' +
+                    job.attempts
+                      .reduce(
+                        (sum, { estimatedCny }) => sum + (estimatedCny ?? 0),
+                        0,
+                      )
+                      .toFixed(6) +
+                    (job.attempts.some(
+                      ({ estimatedCny }) => estimatedCny === null,
+                    )
+                      ? ' · 有未知费用'
+                      : '')
+                  : job.estimatedUsd === null
+                    ? '费用未知'
+                    : '估算 US$' + job.estimatedUsd.toFixed(6)
               }}
             </p>
             <p v-if="job.localError" class="studio-error">
@@ -950,9 +1139,12 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
               <p>
                 {{ attempt.status }} ·
                 {{ attempt.validation || '未进入结构校验'
-                }}<template v-if="attempt.response">
+                }}<template v-if="attempt.response?.httpStatus">
                   · HTTP {{ attempt.response.httpStatus }} ·
                   {{ attempt.response.finishReason }}</template
+                >
+                <template v-if="attempt.response?.interruption">
+                  · {{ attempt.response.interruption }}</template
                 >
               </p>
               <small
@@ -963,6 +1155,26 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
                   · 推理 {{ attempt.usage.reasoning }}
                 </template></small
               >
+              <p
+                v-if="attempt.response?.firstResponseMs !== undefined"
+                class="studio-hint"
+              >
+                首次响应 {{ attempt.response.firstResponseMs }} ms
+                <span v-if="attempt.response.lastDataAt">
+                  · 最后数据 {{ date(attempt.response.lastDataAt) }}</span
+                >
+                <span v-if="attempt.response.outputLength !== undefined">
+                  · {{ attempt.response.outputLength }} 字符</span
+                >
+              </p>
+              <p
+                v-if="
+                  attempt.response?.requestId || attempt.response?.responseId
+                "
+                class="studio-hint studio-break"
+              >
+                {{ attempt.response.requestId || attempt.response.responseId }}
+              </p>
               <pre v-if="attempt.diagnostic">{{ attempt.diagnostic }}</pre>
               <div class="studio-buttons">
                 <button
@@ -996,6 +1208,9 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
                     options: job.requestOptions,
                     limits: job.limits,
                     id: job.jobId,
+                    prefixHash: job.prefixHash,
+                    promptBytes: job.promptBytes,
+                    sources: job.references,
                   },
                   null,
                   2,
@@ -1029,9 +1244,7 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
               @click="generateNextStage"
             >
               {{
-                isDeepSeek && nextTrialUnit
-                  ? '生成' + nextTrialUnit.label
-                  : '模块化生成'
+                isDeepSeek && nextUnit ? '生成' + nextUnit.label : '模块化生成'
               }}
             </button>
             <button
@@ -1045,6 +1258,49 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
               整课生成
             </button>
           </div>
+          <div v-if="task || live" class="studio-task">
+            <div class="studio-section-head">
+              <strong role="status">{{
+                cancelling
+                  ? '正在取消'
+                  : task
+                    ? live
+                      ? liveLabels[live.progress.phase]
+                      : '等待任务'
+                    : '最近任务'
+              }}</strong>
+              <small>{{ live?.progress.outputLength ?? 0 }} 字符</small>
+            </div>
+            <p v-if="live?.unit" class="studio-hint">
+              {{
+                units.find(({ id }) => id === live?.unit)?.label || live.unit
+              }}
+              <span v-if="live.progress.firstResponseMs !== undefined">
+                · 首次响应 {{ live.progress.firstResponseMs }} ms</span
+              >
+              <span v-if="live.progress.lastDataAt">
+                · {{ date(live.progress.lastDataAt) }}</span
+              >
+            </p>
+            <details v-if="receivedText" class="studio-details">
+              <summary>已接收正文</summary>
+              <pre tabindex="0">{{ receivedText }}</pre>
+            </details>
+            <button
+              v-if="task"
+              type="button"
+              :disabled="cancelling || !taskAttached"
+              @click="cancelTask"
+            >
+              取消生成
+            </button>
+          </div>
+          <p v-if="retrieval" class="studio-hint">
+            资料缓存命中 {{ retrieval.hits }} · 未命中 {{ retrieval.misses }}
+            <span v-for="warning in retrieval.warnings" :key="warning">
+              · {{ warning }}</span
+            >
+          </p>
           <p
             v-if="modularReason"
             id="studio-modular-reason"
@@ -1065,39 +1321,19 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
               <label
                 >供应商<select v-model="settings.provider" :disabled="busy">
                   <option value="mock">Mock Provider</option>
-                  <option value="deepseek">DeepSeek</option>
+                  <option value="deepseek" :disabled="!allowPaid">
+                    DeepSeek
+                  </option>
                 </select></label
               >
-              <template v-if="settings.provider === 'deepseek'">
-                <label
-                  >模型<select
-                    v-model="settings.model"
-                    :disabled="busy || running"
-                  >
-                    <option>deepseek-flash</option>
-                    <option>deepseek-v4-pro</option>
-                  </select></label
-                >
-                <label
-                  >思考<select
-                    v-model="settings.thinking"
-                    :disabled="busy || running"
-                  >
-                    <option value="none">关闭</option>
-                    <option value="low">低</option>
-                    <option value="high">高</option>
-                    <option value="max">最大</option>
-                  </select></label
-                >
-                <label
-                  >输出<select v-model="settings.output" :disabled="allowPaid">
-                    <option value="responses-json-schema">
-                      Responses · 正文 Markdown / 结构 JSON
-                    </option>
-                    <option value="chat-json">Chat JSON</option>
-                  </select></label
-                >
-              </template>
+              <label
+                >联网模式
+                <select v-model="knowledge.mode" :disabled="busy || running">
+                  <option value="auto">按需联网</option>
+                  <option value="off">关闭联网</option>
+                  <option value="refresh">强制刷新</option>
+                </select>
+              </label>
               <label
                 >输出 Token<input
                   v-model.number="settings.maxTokens"
@@ -1107,11 +1343,11 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
                   step="500"
               /></label>
               <label
-                >超时（ms）<input
+                >总时限（ms）<input
                   v-model.number="settings.timeout"
                   type="number"
                   min="1000"
-                  max="120000"
+                  max="300000"
                   step="1000"
               /></label>
               <label
@@ -1135,15 +1371,77 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
                 />模拟下次实验输出失败</label
               >
             </div>
+            <details class="studio-details">
+              <summary>分阶段模型</summary>
+              <template v-for="{ id, label } in units" :key="id">
+                <fieldset
+                  v-if="id !== 'assembly'"
+                  class="studio-stage-settings"
+                  :disabled="busy || running"
+                >
+                  <legend>{{ label }}</legend>
+                  <label
+                    >模型
+                    <select v-model="stageSettings[id].model">
+                      <option>deepseek-flash</option>
+                      <option>deepseek-v4-pro</option>
+                    </select>
+                  </label>
+                  <label
+                    >思考
+                    <select v-model="stageSettings[id].thinking">
+                      <option value="none">关闭</option>
+                      <option value="low">低</option>
+                      <option value="high">高</option>
+                      <option value="max">最大</option>
+                    </select>
+                  </label>
+                </fieldset>
+              </template>
+            </details>
+            <details class="studio-details">
+              <summary>资料预算</summary>
+              <div class="studio-settings">
+                <label
+                  >搜索次数<input
+                    v-model.number="knowledge.searches"
+                    type="number"
+                    min="0"
+                    max="2"
+                    :disabled="busy || running"
+                /></label>
+                <label
+                  >抓取次数<input
+                    v-model.number="knowledge.fetches"
+                    type="number"
+                    min="0"
+                    max="4"
+                    :disabled="busy || running"
+                /></label>
+                <label
+                  >资料条数<input
+                    v-model.number="knowledge.documents"
+                    type="number"
+                    min="1"
+                    max="4"
+                    :disabled="busy || running"
+                /></label>
+                <label
+                  >上下文（字节）<input
+                    v-model.number="knowledge.contextBytes"
+                    type="number"
+                    min="500"
+                    max="6000"
+                    :disabled="busy || running"
+                /></label>
+              </div>
+            </details>
           </details>
         </section>
 
         <section class="studio-panel">
           <div class="studio-section-head">
             <h2>模块检查点</h2>
-            <span v-if="isDeepSeek && allowPaid"
-              >{{ trialCalls }} / 4 次请求</span
-            >
             <span v-if="run">{{ run.compact ? '合并' : '独立' }}</span>
           </div>
           <details v-if="run?.planRevision" class="studio-details">
@@ -1243,6 +1541,66 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
             / {{ draft.lesson.blocks.length }} 个内容块已锁定
           </p>
           <template v-if="draft">
+            <details
+              v-if="
+                draft.generation.promptVersion ===
+                  'javascript-modular-v2-stream' || qualityReviews.length
+              "
+              class="studio-details"
+            >
+              <summary>结构、技术与中文审核</summary>
+              <p class="studio-hint">结构校验已通过</p>
+              <ul v-if="qualityReviews.length">
+                <li
+                  v-for="(review, index) in qualityReviews"
+                  :key="review.createdAt + index"
+                >
+                  {{ review.category === 'technical' ? '技术' : '中文教学' }} ·
+                  {{ review.outcome === 'passed' ? '通过' : '待修订' }} ·
+                  {{ review.note }}
+                </li>
+              </ul>
+              <form
+                v-if="
+                  atLatest && (phase === 'draft' || phase === 'pending_review')
+                "
+                class="studio-fields"
+                @submit.prevent="
+                  execute(
+                    {
+                      kind: 'quality-review',
+                      revision: draft.revision,
+                      ...qualityInput,
+                    },
+                    '审核记录已保存',
+                  )
+                "
+              >
+                <label
+                  >审核项<select v-model="qualityInput.category">
+                    <option value="technical">技术审核</option>
+                    <option value="teaching">中文教学审核</option>
+                  </select></label
+                >
+                <label
+                  >结论<select v-model="qualityInput.outcome">
+                    <option value="passed">通过</option>
+                    <option value="changes-needed">待修订</option>
+                  </select></label
+                >
+                <label
+                  >核验依据<textarea
+                    v-model.trim="qualityInput.note"
+                    required
+                    maxlength="2000"
+                    rows="3"
+                  />
+                </label>
+                <button type="submit" :disabled="busy || running">
+                  记录审核
+                </button>
+              </form>
+            </details>
             <button
               v-if="phase === 'draft' && atLatest"
               type="button"
@@ -1361,12 +1719,31 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
               {{ totals.output.toLocaleString() }}
             </dd>
             <dt>缓存命中</dt>
-            <dd>{{ totals.cached.toLocaleString() }}</dd>
+            <dd>
+              {{ totals.cached.toLocaleString() }} 命中 /
+              {{ totals.missed.toLocaleString() }} 未命中
+            </dd>
+            <dt>缺失回执</dt>
+            <dd>
+              {{ totals.missingUsage }} 次用量 ·
+              {{ totals.missingCache }} 次缓存细分
+            </dd>
+            <dt>资料检索</dt>
+            <dd>
+              {{ totals.retrievalCalls }} 次 · ¥{{
+                totals.retrievalCny.toFixed(3)
+              }}<span v-if="totals.missingRetrieval">
+                · {{ totals.missingRetrieval }} 次费用未知</span
+              >
+            </dd>
             <dt>累计请求耗时</dt>
             <dd>{{ (totals.elapsed / 1000).toFixed(2) }} s</dd>
             <dt>费用估算</dt>
             <dd>
-              US${{ totals.cost.toFixed(6) }}{{ totals.incomplete ? ' +' : '' }}
+              ¥{{ totals.modelCny.toFixed(6) }} · 历史 US${{
+                totals.cost.toFixed(6)
+              }}
+              <span v-if="totals.incomplete"> · 有未知费用</span>
             </dd>
           </dl>
         </section>

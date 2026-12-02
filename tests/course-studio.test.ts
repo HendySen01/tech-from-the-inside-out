@@ -506,10 +506,18 @@ test('gates every author endpoint before reading any content and checks mutation
     [false, 403],
   ] as const) {
     const handle = createStudioEndpoint({}, database, async () => identity)
-    for (const view of ['catalog', 'state', 'feedback', 'raw', 'action']) {
+    for (const view of [
+      'catalog',
+      'state',
+      'feedback',
+      'raw',
+      'sources',
+      'action',
+      'cancel',
+    ]) {
       const response = await handle(
         new Request(origin + '/api/studio?view=' + view, {
-          method: view === 'action' ? 'POST' : 'GET',
+          method: ['action', 'cancel'].includes(view) ? 'POST' : 'GET',
           headers: {
             Authorization: 'Studio obsolete-token',
             'x-role': 'author',

@@ -23,7 +23,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
   const trialKey =
     command === 'serve' &&
     !isPreview &&
-    process.env.STUDIO_DEEPSEEK_TRIAL === '1'
+    process.env.STUDIO_DEEPSEEK_V2_TRIAL === '1'
       ? process.env.DEEPSEEK_API_KEY
       : undefined
   const handleStudio = toNodeHandler(

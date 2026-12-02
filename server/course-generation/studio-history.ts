@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { Attempt } from './protocol.ts'
 import { loadCheckpoint } from './modular.ts'
 import type { ResponseKind } from './persistence.ts'
+import type { Reference } from '../../shared/studio-references.ts'
 
 const receiptName = /^[0-9a-f-]{36}\.jsonl$/
 export type Job = {
@@ -25,6 +26,9 @@ export type Job = {
   attempts: Attempt[]
   limits?: Record<string, unknown>
   requestOptions?: Record<string, unknown>
+  references?: Reference[]
+  prefixHash?: string
+  promptBytes?: number
 }
 
 const files = (directory: string) =>

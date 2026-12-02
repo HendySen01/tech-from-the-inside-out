@@ -1,6 +1,11 @@
 import { z } from 'zod'
 import { counts, type Attempt } from './protocol.ts'
 import { responsesOutputSchema } from './responses-schema.ts'
+import {
+  readResponsesStream,
+  StreamInterruption,
+  type StreamProgress,
+} from './responses-stream.ts'
 
 export const maxPromptBytes = 100_000
 export const maxOutputBytes = 96_000
@@ -19,7 +24,7 @@ type ModelOutput = { text: string; usage: Usage | null }
 type Status = Exclude<Attempt['status'], 'succeeded'>
 
 export type ModelResponse = {
-  httpStatus: number
+  httpStatus?: number
   model?: string
   finishReason?: string
   reasoningReturned?: boolean
@@ -27,6 +32,12 @@ export type ModelResponse = {
   textPartBytes?: number[]
   errorBody?: string
   envelope?: string
+  firstResponseMs?: number
+  lastDataAt?: string
+  requestId?: string
+  responseId?: string
+  interruption?: string
+  outputLength?: number
 }
 
 export class ModelError extends Error {
@@ -45,6 +56,7 @@ export type ModelProvider = {
   model: string
   requestOptions?: Readonly<Record<string, unknown>>
   estimate(usage: Usage): number
+  estimateCny?(usage: Usage): number | null
   complete(request: {
     system: string
     user: string
@@ -54,6 +66,7 @@ export type ModelProvider = {
     outputFormat?: 'text'
     signal: AbortSignal
     recordResponse?: (response: ModelResponse) => void
+    onProgress?: (progress: StreamProgress) => void
   }): Promise<ModelOutput>
 }
 
@@ -62,15 +75,15 @@ const limits = z.object({
     .number()
     .int()
     .min(1000)
-    .max(120_000)
-    .default(90_000),
+    .max(300_000)
+    .default(300_000),
   COURSE_GENERATION_MAX_OUTPUT_TOKENS: z.coerce
     .number()
     .int()
     .min(2000)
     .max(10_000)
     .default(6000),
-  COURSE_GENERATION_RETRIES: z.coerce.number().int().min(0).max(2).default(1),
+  COURSE_GENERATION_RETRIES: z.coerce.number().int().min(0).max(2).default(0),
 })
 const deepSeekConfig = z.object({
   DEEPSEEK_API_KEY: z.string().regex(/^sk-[a-zA-Z0-9_-]{16,200}$/),
@@ -206,24 +219,30 @@ async function cappedText(response: Response) {
   return Buffer.concat(chunks).toString('utf8')
 }
 
-export function deepSeekProvider(
-  env: NodeJS.ProcessEnv,
-  request = fetch,
-): ModelProvider {
+export function readDeepSeekConfig(env: NodeJS.ProcessEnv) {
   const config = deepSeekConfig.safeParse(env)
   if (!config.success)
     throw new Error(
       '请配置服务端 DEEPSEEK_API_KEY、DEEPSEEK_MODEL 和 DEEPSEEK_OUTPUT_MODE。',
     )
+  return config.data
+}
+
+export function deepSeekProvider(
+  env: NodeJS.ProcessEnv,
+  request = fetch,
+  streaming?: { connectMs: number; idleMs: number },
+): ModelProvider {
   const {
     DEEPSEEK_API_KEY,
     DEEPSEEK_MODEL,
     DEEPSEEK_OUTPUT_MODE,
     DEEPSEEK_THINKING,
-  } = config.data
+  } = readDeepSeekConfig(env)
   const structured = DEEPSEEK_OUTPUT_MODE === 'responses-json-schema'
   const responsesOptions = {
     ...responsesRequestOptions,
+    stream: Boolean(streaming),
     reasoning: { effort: DEEPSEEK_THINKING },
   }
   const chatOptions =
@@ -246,6 +265,19 @@ export function deepSeekProvider(
     estimate: ({ input, output, cachedInput = 0 }) =>
       ((input - cachedInput) * miss + cachedInput * hit + output * completion) /
       1_000_000,
+    ...(streaming && {
+      estimateCny: ({ input, output, cachedInput }: Usage) => {
+        if (cachedInput === undefined) return null
+        const [miss, hit, completion] =
+          DEEPSEEK_MODEL === 'deepseek-flash' ? [2, 0.04, 8] : [9, 0.3, 27]
+        return (
+          ((input - cachedInput) * miss +
+            cachedInput * hit +
+            output * completion) /
+          1_000_000
+        )
+      },
+    }),
     async complete({
       system,
       user,
@@ -255,6 +287,7 @@ export function deepSeekProvider(
       outputFormat,
       signal,
       recordResponse,
+      onProgress,
     }) {
       if (outputFormat === 'text' && !structured)
         throw new Error('正文文本需要 Responses API。')
@@ -284,12 +317,24 @@ export function deepSeekProvider(
             ...chatOptions,
             max_tokens: maxTokens,
           }
+      const started = performance.now()
+      const connect =
+        streaming && structured ? new AbortController() : undefined
+      const timer =
+        connect &&
+        setTimeout(
+          () => connect.abort(new StreamInterruption('connection-timeout')),
+          streaming?.connectMs,
+        )
+      const upstreamSignal = connect
+        ? AbortSignal.any([signal, connect.signal])
+        : signal
       const response = await request(
         'https://api.deepseek.com' +
           (structured ? '/responses' : '/chat/completions'),
         {
           method: 'POST',
-          signal,
+          signal: upstreamSignal,
           redirect: 'error',
           headers: {
             Authorization: 'Bearer ' + DEEPSEEK_API_KEY,
@@ -298,7 +343,24 @@ export function deepSeekProvider(
           body: JSON.stringify(body),
         },
       )
-      const diagnostics: ModelResponse = { httpStatus: response.status }
+        .catch((error: unknown) => {
+          if (streaming)
+            recordResponse?.({
+              interruption: connect?.signal.aborted
+                ? 'connection-timeout'
+                : signal.aborted
+                  ? 'aborted'
+                  : 'connection-error',
+            })
+          if (connect?.signal.aborted) throw new ModelError('timeout')
+          throw error
+        })
+        .finally(() => clearTimeout(timer))
+      const diagnostics: ModelResponse = {
+        httpStatus: response.status,
+        requestId: response.headers.get('x-request-id') ?? undefined,
+        firstResponseMs: Math.round(performance.now() - started),
+      }
       const redact = (text: string) =>
         text.replaceAll(DEEPSEEK_API_KEY, '[redacted]')
       const archiveEnvelope = (body: string) => {
@@ -318,6 +380,90 @@ export function deepSeekProvider(
         })
       }
       try {
+        if (streaming && structured && response.ok) {
+          let partial = ''
+          let released = 0
+          let outputBytes = 0
+          const progress = (
+            phase: StreamProgress['phase'],
+            delta?: string,
+            responseId?: string,
+          ) => {
+            diagnostics.responseId = responseId ?? diagnostics.responseId
+            if (phase === 'reasoning') diagnostics.reasoningReturned = true
+            if (delta) {
+              outputBytes += Buffer.byteLength(delta)
+              if (outputBytes > maxOutputBytes)
+                throw new ModelError('oversized')
+              partial += delta
+            }
+            // Keep a credential-sized suffix so a split token is redacted before delivery.
+            const safe = redact(partial)
+            const end =
+              phase === 'terminal'
+                ? safe.length
+                : Math.max(0, safe.length - DEEPSEEK_API_KEY.length)
+            const visible = safe.slice(released, end)
+            released = Math.max(released, end)
+            diagnostics.outputLength = partial.length
+            onProgress?.({
+              phase,
+              delta: visible || undefined,
+              outputLength: partial.length,
+              firstResponseMs: diagnostics.firstResponseMs,
+              lastDataAt: diagnostics.lastDataAt,
+              requestId: diagnostics.requestId && redact(diagnostics.requestId),
+              responseId:
+                diagnostics.responseId && redact(diagnostics.responseId),
+            })
+          }
+          progress('connected')
+          let payload
+          try {
+            payload = await readResponsesStream(
+              response,
+              signal,
+              streaming.idleMs,
+              () => {
+                diagnostics.lastDataAt = new Date().toISOString()
+              },
+              progress,
+            )
+          } catch (error) {
+            diagnostics.interruption =
+              error instanceof StreamInterruption
+                ? error.message
+                : signal.aborted
+                  ? 'aborted'
+                  : 'stream-error'
+            if (
+              error instanceof StreamInterruption &&
+              error.message.endsWith('timeout')
+            )
+              throw new ModelError('timeout')
+            if (error instanceof ModelError || signal.aborted) throw error
+            throw new ModelError(
+              error instanceof StreamInterruption
+                ? 'network'
+                : 'invalid-output',
+            )
+          } finally {
+            if (partial) diagnostics.rawText = partial
+          }
+          const { output, ...metadata } = payload
+          archiveEnvelope(
+            JSON.stringify({
+              ...metadata,
+              output: Array.isArray(output)
+                ? output.map((item) => ({ type: item?.type, role: item?.role }))
+                : undefined,
+            }),
+          )
+          const result = readResponsesContent(payload, diagnostics)
+          if (partial && result.text !== partial)
+            throw new ModelError('invalid-output', result.usage)
+          return { ...result, text: redact(result.text) }
+        }
         const text = response.body ? await cappedText(response) : ''
         archiveEnvelope(text)
         if (!response.ok) {
@@ -374,6 +520,10 @@ export function deepSeekProvider(
         if (finish_reason !== 'stop') throw new ModelError('rejected', usage)
         return { text: redact(message.content ?? ''), usage }
       } finally {
+        if (diagnostics.requestId)
+          diagnostics.requestId = redact(diagnostics.requestId)
+        if (diagnostics.responseId)
+          diagnostics.responseId = redact(diagnostics.responseId)
         if (diagnostics.rawText !== undefined)
           diagnostics.rawText = redact(diagnostics.rawText)
         recordResponse?.(diagnostics)

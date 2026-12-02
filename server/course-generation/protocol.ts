@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
+import { referenceSchema } from '../../shared/studio-references.ts'
 import {
   blockLinks,
   teachingBlock,
@@ -133,6 +134,7 @@ export const attempt = z.strictObject({
   ]),
   usage: counts.nullable(),
   estimatedUsd: z.number().nonnegative().nullable(),
+  estimatedCny: z.number().nonnegative().nullable().optional(),
   elapsedMs: z.number().int().nonnegative().optional(),
   validation: z
     .enum(['json-error', 'schema-error', 'rules-error', 'passed'])
@@ -140,7 +142,7 @@ export const attempt = z.strictObject({
   diagnostic: z.string().max(1500).optional(),
   response: z
     .strictObject({
-      httpStatus: z.number().int().min(100).max(599),
+      httpStatus: z.number().int().min(100).max(599).optional(),
       model: z.string().optional(),
       finishReason: z.string().optional(),
       reasoningReturned: z.boolean().optional(),
@@ -148,6 +150,12 @@ export const attempt = z.strictObject({
       rawFile: z.string().optional(),
       envelopeFile: z.string().optional(),
       errorFile: z.string().optional(),
+      firstResponseMs: z.number().int().nonnegative().optional(),
+      lastDataAt: z.iso.datetime().optional(),
+      requestId: z.string().optional(),
+      responseId: z.string().optional(),
+      interruption: z.string().optional(),
+      outputLength: z.number().int().nonnegative().optional(),
     })
     .optional(),
 })
@@ -175,6 +183,8 @@ export const draftSchema = z.strictObject({
     targetBlock: z.nullable(teachingId),
     jobId: z.uuid(),
     attempts: z.array(attempt).min(1).max(3),
+    references: z.array(referenceSchema).max(16).optional(),
+    prefixHash: digest.optional(),
   }),
 })
 export type Draft = z.infer<typeof draftSchema>

@@ -21,6 +21,19 @@ import { summarizeRun } from './studio-history.ts'
 
 type Writer = TransactionalDatabase | DatabaseTransaction
 export type Phase = typeof studioDrafts.$inferSelect.phase
+export type StudioModelTotals = {
+  calls: number
+  input: number
+  output: number
+  cached: number
+  missed: number
+  missingUsage: number
+  missingCache: number
+  modelCny: number
+  elapsed: number
+  cost: number
+  incomplete: boolean
+}
 export class StudioConflict extends Error {}
 
 async function acquireStudioLock(tx: DatabaseTransaction) {
@@ -169,6 +182,32 @@ export function studioStore(
           .orderBy(desc(studioJobsTable.updatedAt))
           .limit(200)
       ).map(({ receipt }) => receipt)
+    },
+    async usageTotals() {
+      const { rows } = await db.execute<StudioModelTotals>(sql`
+        with task as (
+          select receipt from ${studioJobsTable} where lesson = ${lesson}
+        ), attempt as (
+          select item from task cross join lateral jsonb_array_elements(receipt->'attempts') as entry(item)
+        ), counts as (
+          select coalesce(sum((receipt->>'calls')::double precision), 0) as calls from task
+        )
+        select counts.calls,
+          coalesce(sum((item->'usage'->>'input')::double precision), 0) as input,
+          coalesce(sum((item->'usage'->>'output')::double precision), 0) as output,
+          coalesce(sum((item->'usage'->>'cachedInput')::double precision), 0) as cached,
+          coalesce(sum((item->'usage'->>'input')::double precision -
+            (item->'usage'->>'cachedInput')::double precision), 0) as missed,
+          counts.calls - count(item->'usage'->>'input')::double precision as "missingUsage",
+          (count(*) filter (where item->'usage'->>'input' is not null and item->'usage'->>'cachedInput' is null))::double precision as "missingCache",
+          coalesce(sum((item->>'estimatedCny')::double precision), 0) as "modelCny",
+          coalesce(sum((item->>'estimatedUsd')::double precision), 0) as cost,
+          coalesce(sum((item->>'elapsedMs')::double precision), 0) as elapsed,
+          counts.calls > count(item) or coalesce(bool_or(item is not null and
+            item->>'estimatedUsd' is null and item->>'estimatedCny' is null), false) as incomplete
+        from counts left join attempt on true group by counts.calls
+      `)
+      return rows[0]
     },
     async runs() {
       return (

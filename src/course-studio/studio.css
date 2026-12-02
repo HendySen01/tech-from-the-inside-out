@@ -138,6 +138,106 @@
   color: var(--color-text-dim);
   font-family: var(--font-code);
 }
+.studio-outline-list .studio-outline-unumbered {
+  grid-template-columns: minmax(0, 1fr);
+}
+.studio-break,
+.studio-sources {
+  overflow-wrap: anywhere;
+}
+.studio-fields,
+.studio-sources,
+.studio-stage-settings,
+.studio-task {
+  display: grid;
+  gap: 0.7rem;
+  min-width: 0;
+}
+.studio-fields {
+  margin: 0.75rem 0;
+}
+.studio-fields label,
+.studio-stage-settings label {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+}
+.studio-fields input,
+.studio-fields textarea,
+.studio-fields select {
+  width: 100%;
+  min-width: 0;
+}
+.studio-work .studio-check {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0.75rem 0;
+}
+.studio-work .studio-check input[type='checkbox'] {
+  width: auto;
+  margin: 0;
+}
+.studio-source,
+.studio-source-record,
+.studio-task {
+  padding: 0.8rem;
+  border: 1px solid var(--color-line);
+  background: #1a1d2ac9;
+  border-radius: 9px;
+  min-width: 0;
+}
+.studio-source h3,
+.studio-source-record h3 {
+  font-size: 0.95rem;
+  margin: 0;
+}
+.studio-source small,
+.studio-source-record small {
+  color: var(--color-text-muted);
+}
+.studio-source p {
+  margin: 0.5rem 0;
+  white-space: pre-line;
+}
+.studio-source-add {
+  display: grid;
+  gap: 0.55rem;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: end;
+}
+.studio-source-add label {
+  display: grid;
+  gap: 0.35rem;
+}
+.studio-source-add input {
+  width: 100%;
+  min-width: 0;
+}
+.studio-stage-settings {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.62fr);
+  padding: 0.45rem;
+  border: 1px solid var(--color-line);
+  border-radius: 7px;
+}
+.studio-stage-settings legend {
+  color: var(--color-text-muted);
+  font-size: 0.72rem;
+}
+.studio-task pre {
+  max-height: 9rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 620px) {
+  .studio-source-add {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .studio-source-add label {
+    grid-column: 1 / -1;
+  }
+}
 .studio-outline-list [aria-current='page'] {
   background: #9d90ff18;
   border-color: #9d90ff36;
@@ -184,6 +284,10 @@
 .studio-shell textarea {
   font: inherit;
   color: var(--color-text);
+}
+.studio-shell .studio-fields textarea:not(.studio-field-code) {
+  font-family: inherit;
+  font-size: 0.9rem;
 }
 .studio-shell button:not(.studio-renderer button),
 .studio-shell select,
