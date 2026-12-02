@@ -2,9 +2,12 @@
 import type { BlockOf, LessonAddress } from '../../shared/teaching/schema'
 import { presets } from '../../shared/simulation'
 import SimulationDiagram from '../components/SimulationDiagram.vue'
+import { useLearningScope } from '../preview/learning-scope'
 import LessonCode from './LessonCode.vue'
 import LessonDisclosure from './LessonDisclosure.vue'
 import RichText from './RichText.vue'
+
+const { lessonUrl } = useLearningScope()
 
 defineProps<{
   block: BlockOf<
@@ -89,7 +92,9 @@ defineProps<{
     <h2>{{ block.title }}</h2>
     <ul class="mechanism">
       <li v-for="(link, index) in block.links" :key="index">
-        <a class="text-link" :href="'#' + link.lessonId">{{ link.label }}</a>
+        <a class="text-link" :href="lessonUrl(link.lessonId)">{{
+          link.label
+        }}</a>
       </li>
     </ul>
   </template>

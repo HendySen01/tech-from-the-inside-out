@@ -7,6 +7,8 @@ function learningScope(userId?: string): {
   sync?: LearningSync
   transient?: boolean
   feedbackHeaders?: () => HeadersInit
+  feedbackUrl?: (query: URLSearchParams) => string
+  lessonUrl: (id: string) => string
 } {
   const base = userId ? '/workspace' : '/preview'
   const namespace = userId
@@ -15,6 +17,7 @@ function learningScope(userId?: string): {
   return {
     pageUrl: (page: string) => `${base}/${page}`,
     storageKey: (key: string) => `${namespace}.${key}`,
+    lessonUrl: (id: string) => '#' + id,
   }
 }
 
@@ -40,6 +43,24 @@ export function useLearningScope() {
   return inject(scopeKey, learningScope())
 }
 
-export function provideDraftLearningScope(feedbackHeaders?: () => HeadersInit) {
-  provide(scopeKey, { ...learningScope(), transient: true, feedbackHeaders })
+export function providePublishedLessonLinks(lessonId: string) {
+  const scope = useLearningScope()
+  provide(scopeKey, {
+    ...scope,
+    lessonUrl: (id) =>
+      id === lessonId ? scope.lessonUrl(id) : scope.pageUrl('classroom#' + id),
+  })
+  return scope
+}
+
+export function provideDraftLearningScope(
+  feedbackHeaders?: () => HeadersInit,
+  feedbackUrl?: (query: URLSearchParams) => string,
+) {
+  provide(scopeKey, {
+    ...learningScope(),
+    transient: true,
+    feedbackHeaders,
+    feedbackUrl,
+  })
 }

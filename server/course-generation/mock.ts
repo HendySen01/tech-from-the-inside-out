@@ -1,5 +1,5 @@
 import completeLessonExample from '../../shared/teaching/examples/scope-generation.json' with { type: 'json' }
-import type { GenerationLesson } from './catalog.ts'
+import { studioTestLesson, type GenerationLesson } from './catalog.ts'
 import type { Draft } from './protocol.ts'
 import type { ModelProvider } from './provider.ts'
 import { lessonNineOutput, lessonNineParts } from './lesson-nine-mock.ts'
@@ -16,10 +16,12 @@ export function mockProvider(
   invalidOutput?: string,
 ): ModelProvider {
   if (
-    !['scope', 'lesson-09'].includes(target.id) ||
-    (unit && target.id !== 'lesson-09')
+    !['scope', 'lesson-09', studioTestLesson.id].includes(target.id) ||
+    (unit && target.id === 'scope')
   )
-    throw new Error('Mock 整课夹具支持第 09、11 课，模块化夹具支持第 09 课。')
+    throw new Error(
+      'Mock 整课支持第 09、11 课及测试课，模块化支持第 09 课及测试课。',
+    )
   const index = prior?.lesson.blocks.findIndex(({ id }) => id === blockId) ?? -1
   const replacement =
     prior && index >= 0 ? prior.lesson.blocks[index] : undefined
@@ -59,7 +61,7 @@ export function mockProvider(
         ? { body: lessonNineParts.body, lab: lessonNineParts.lab }
         : unit
           ? lessonNineParts[unit]
-          : target.id === 'lesson-09'
+          : target.id !== 'scope'
             ? lessonNineOutput()
             : completeLessonExample
   return {

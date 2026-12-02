@@ -4,13 +4,12 @@ import { experiments } from '../../shared/learning.ts'
 import { presets, type PresetId } from '../../shared/simulation.ts'
 import { javascriptContent } from '../../src/teaching/content/javascript.ts'
 
-const documentation = (filename: string) =>
-  readFileSync(
-    new URL('../../docs/' + filename, import.meta.url),
-    'utf8',
-  ).replaceAll('\r\n', '\n')
+const documentation = (filename: URL) =>
+  readFileSync(filename, 'utf8').replaceAll('\r\n', '\n')
 
-const rows = documentation('课程/JavaScript-from-the-Inside-Out.md').split('\n')
+const rows = documentation(
+  new URL('../../docs/课程/JavaScript-from-the-Inside-Out.md', import.meta.url),
+).split('\n')
 const outline = javascriptOutline.flatMap(({ title: module, lessons }) =>
   lessons.map((lesson) => ({ ...lesson, module })),
 )
@@ -32,7 +31,7 @@ const presetByLesson: Partial<Record<string, readonly PresetId[]>> = {
   'call-stack': ['call-stack'],
 }
 
-export const generationCatalog = outline.map((entry, index) => {
+const outlineCatalog = outline.map((entry, index) => {
   const number = String(index + 1).padStart(2, '0')
   const row = rows.find((line) => line.startsWith('| ' + number + ' '))
   const fields = row
@@ -73,8 +72,19 @@ export const generationCatalog = outline.map((entry, index) => {
   }
 })
 
+export const studioTestLesson = {
+  ...outlineCatalog[8],
+  number: '57',
+  id: 'studio-test-lesson',
+  title: '函数调用与返回值 · 发布验收',
+  module: 'Studio 测试课程',
+  status: '测试',
+}
+
+export const generationCatalog = outlineCatalog
+
 export function selectLesson(course: string, lesson: string) {
-  const target = generationCatalog.find(
+  const target = [...generationCatalog, studioTestLesson].find(
     ({ id, number }) => id === lesson || number === lesson,
   )
   if (course !== 'javascript' || !target)
@@ -86,8 +96,10 @@ export type GenerationLesson = ReturnType<typeof selectLesson>
 export const acceptedLessons = javascriptContent.modules.flatMap(
   ({ lessons }) => lessons,
 )
-export const teachingProtocol = () => documentation('教学协议.md')
-export const componentDirectory = () => documentation('教学组件能力目录.md')
+export const teachingProtocol = () =>
+  documentation(new URL('../../docs/教学协议.md', import.meta.url))
+export const componentDirectory = () =>
+  documentation(new URL('../../docs/教学组件能力目录.md', import.meta.url))
 
 export function technicalReferences(target: GenerationLesson) {
   const ecma = 'https://tc39.es/ecma262/multipage/'
@@ -147,7 +159,11 @@ export function technicalReferences(target: GenerationLesson) {
     },
   ]
   const module = javascriptOutline.findIndex(
-    ({ title }) => title === target.module,
+    ({ title }) =>
+      title ===
+      (target.id === studioTestLesson.id
+        ? outlineCatalog[8].module
+        : target.module),
   )
   return [[0], [1, 2], [1, 2, 5], [1, 3], [4, 5], [0, 4, 5], [5, 6, 7], [8, 9]][
     module

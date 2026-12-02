@@ -6,6 +6,7 @@ export default defineConfig({
     './server/db/schema.ts',
     './server/db/auth-schema.ts',
     './server/db/learning-schema.ts',
+    './server/db/studio-schema.ts',
   ],
   out: './drizzle',
 })

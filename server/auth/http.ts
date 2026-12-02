@@ -2,6 +2,7 @@ import { authProvider, localClientIpHeader } from './runtime.ts'
 import { readAuthEnv } from '../env.ts'
 import { transactionDatabaseProvider } from '../db/transactional.ts'
 import type { WorkspaceUser } from '../../shared/auth.ts'
+import { canAuthor } from './roles.ts'
 import {
   jsonError as failure,
   mutationRequestError,
@@ -24,6 +25,7 @@ const publicErrors = new Set([
 export function createAuthEndpoint(
   env: NodeJS.ProcessEnv,
   database = transactionDatabaseProvider(env),
+  roleFor = async (id: string) => canAuthor(await database(), id),
 ) {
   const auth = authProvider(env, database)
 
@@ -45,9 +47,12 @@ export function createAuthEndpoint(
         })
         if (!session) return failure('authentication_required', 401)
         const { id, name } = session.user
-        return Response.json({ id, name } satisfies WorkspaceUser, {
-          headers: noStore,
-        })
+        return Response.json(
+          { id, name, canAuthor: await roleFor(id) } satisfies WorkspaceUser,
+          {
+            headers: noStore,
+          },
+        )
       }
 
       const { BETTER_AUTH_URL } = readAuthEnv(env)

@@ -1,4 +1,4 @@
-import { asc, desc, eq, isNotNull } from 'drizzle-orm'
+import { and, asc, desc, eq, isNotNull, isNull, or } from 'drizzle-orm'
 import { coursesPayload, type CourseSummary } from '../shared/courses.ts'
 import { javascript } from '../shared/javascript.ts'
 import { databaseProvider, type Database } from './db/runtime.ts'
@@ -8,6 +8,7 @@ import {
   courseModules,
   courseLessons,
 } from './db/schema.ts'
+import { studioDrafts, studioReleases } from './db/studio-schema.ts'
 
 async function readCourses(db: Database) {
   const published = db
@@ -17,7 +18,26 @@ async function readCourses(db: Database) {
       version: courseVersions.version,
     })
     .from(courseVersions)
-    .where(isNotNull(courseVersions.publishedAt))
+    .leftJoin(
+      studioReleases,
+      eq(studioReleases.courseVersionId, courseVersions.id),
+    )
+    .leftJoin(
+      studioDrafts,
+      and(
+        eq(studioDrafts.lesson, studioReleases.lesson),
+        eq(studioDrafts.revision, studioReleases.revision),
+      ),
+    )
+    .where(
+      and(
+        isNotNull(courseVersions.publishedAt),
+        or(
+          isNull(studioReleases.courseVersionId),
+          eq(studioDrafts.phase, 'published'),
+        ),
+      ),
+    )
     .orderBy(asc(courseVersions.courseId), desc(courseVersions.version))
     .as('published')
 

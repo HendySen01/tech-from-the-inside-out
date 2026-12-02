@@ -11,6 +11,7 @@ import ClassroomPage from './ClassroomPage.vue'
 import OverviewPage from './OverviewPage.vue'
 import PathsPage from './PathsPage.vue'
 import PlaygroundPage from './PlaygroundPage.vue'
+import PublishedClassroom from './PublishedClassroom.vue'
 import {
   formalLessons,
   readProgress,
@@ -39,6 +40,9 @@ const pages = [
 
 const page = computed(
   () => pages.find(({ id }) => props.path === pageUrl(id)) ?? pages[0],
+)
+const publishedClassroom = computed(
+  () => new URLSearchParams(props.search).get('course') === 'studio-test',
 )
 const progressKey = storageKey('lessons.v1')
 const guestCompleted = ref(sync ? [] : readProgress(progressKey))
@@ -143,6 +147,7 @@ onMounted(async () => {
         <span class="brand-mark"><UiIcon name="logo" /></span>
         <span>Inside Out<span class="brand-subtitle">DEVELOPER LAB</span></span>
       </a>
+      <a v-if="user?.canAuthor" class="button" href="/studio">Course Studio</a>
       <nav class="main-nav" aria-label="工作区导航">
         <span class="nav-label">工作区</span>
         <a
@@ -217,12 +222,13 @@ onMounted(async () => {
         />
         <PathsPage v-else-if="page.id === 'paths'" :completed="completed" />
         <ClassroomPage
-          v-else-if="page.id === 'classroom'"
+          v-else-if="page.id === 'classroom' && !publishedClassroom"
           :completed="completed"
           :storage-warning="storageWarning"
           @toggle-complete="toggleComplete"
           @lesson-change="classroomLesson = $event"
         />
+        <PublishedClassroom v-else-if="page.id === 'classroom'" />
         <PlaygroundPage v-else :key="search" />
       </main>
     </div>

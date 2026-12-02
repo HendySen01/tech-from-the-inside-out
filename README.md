@@ -17,15 +17,28 @@ npm.cmd run dev
 
 macOS、Linux 或 Windows Command Prompt 可将 `npm.cmd` 写成 `npm`。
 
-### 启动 Course Studio
+### 使用 Course Studio
 
-在 VS Code 的 PowerShell 终端运行 `npm.cmd run dev:all`，可同时启动学习网站和离线 Course Studio。默认学习网站为 `http://localhost:5173/`，Studio 为 `http://127.0.0.1:4282/`。如果学习网站已由 `npm.cmd run dev` 启动，在第二个终端运行 `npm.cmd run studio` 即可。两种方式均从终端复制完整的「作者访问链接」到浏览器，进入后选择第 09 课，点击「整课生成」或「模块化生成」。
-
-Studio 需要独立的本机作者会话。学习账户登录不会授予作者权限。完整作者链接仅供当前本机进程使用，每次重启生成新链接。请使用终端提供的链接，不要在聊天、截图或共享日志中转发。Studio 默认使用 Mock。`Ctrl+C` 停止当前终端启动的服务。
+`npm run dev` 启动同一个 Vue 应用和同源 API。学习工作区在 `/workspace/overview`，作者工作台在 `/studio`。注册账户默认拥有学习权限。迁移完成后，在本机终端明确指定已注册的邮箱来授予作者权限。
 
 ```powershell
-npm.cmd run check    # 格式、静态检查、类型、基础测试、生产构建
-npm.cmd run preview  # 在本地预览已生成的 dist/
+npm run studio:admin -- grant --email author@example.test
+npm run studio:admin -- revoke --email author@example.test
+```
+
+授予后刷新已登录页面，侧栏顶部即可进入 Course Studio。当前工作台使用 Mock，可选择第 09 课调试生成，或使用「Studio 测试课程」验收发布和回滚。测试课的课堂地址为 `/workspace/classroom?course=studio-test`，发布后也会出现在学习首页目录。第 09 课仅在作者工作台预览。
+
+通过本机命令显式导入旧档案。先确认选择的目录、已授权账户和 development 环境。
+
+```powershell
+npm run studio:admin -- import --email author@example.test --root .cache/course-generation
+```
+
+导入会核对草稿版本、任务 ID、模块检查点和原始响应。同一档案可重复执行。同标识异内容时整个事务退出，已有数据和本机文件保留，导入草稿仍需提交教学审核。旧本机 CLI 的校验与预览命令继续可用。
+
+```powershell
+npm run check
+npm run preview
 ```
 
 ### 连接 Neon development
@@ -36,7 +49,7 @@ npm.cmd run preview  # 在本地预览已生成的 dist/
 - `DATABASE_URL_DIRECT` 使用关闭连接池的直连地址。
 - `NEON_DEVELOPMENT_BRANCH_ID` 从该分支详情复制以 `br-` 开头的 ID，独立于连接字符串核实。
 - `BETTER_AUTH_SECRET` 填入至少 32 个字符的独立随机密钥，只保存在服务端。
-- `BETTER_AUTH_URL` 填入学习网站实际使用的 origin，例如 `http://localhost:5173`。保持学习网站主机名与端口一致。浏览器对 `localhost` 和 `127.0.0.1` 分别保存登录 Cookie，改用另一个主机名后需要在对应 origin 重新登录。统一启动可用 `--learning-host` 和 `--learning-port` 调整学习网站地址，用 `--port` 调整 Studio 端口。
+- `BETTER_AUTH_URL` 填入学习网站实际使用的 origin，例如 `http://localhost:5173`。保持学习网站主机名与端口一致。浏览器对 `localhost` 和 `127.0.0.1` 分别保存登录 Cookie，改用另一个主机名后需要在对应 origin 重新登录。调整端口时用 `npm run dev -- --port <端口>`，并同步更新 `BETTER_AUTH_URL`。
 
 ```powershell
 npm.cmd run db:status

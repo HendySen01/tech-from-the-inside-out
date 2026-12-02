@@ -21,6 +21,8 @@ import {
 } from './provider.ts'
 import { draftStore, withGenerationLock } from './store.ts'
 import { teachingSchemaVersion } from '../../shared/teaching/schema.ts'
+import type { GenerationPersistence } from './persistence.ts'
+import type { Job } from './studio-history.ts'
 
 const retryable = new Set([
   'timeout',
@@ -39,6 +41,7 @@ type Request = {
   revision?: number
   newRevision?: boolean
   requireConfiguredLab?: boolean
+  persistence?: GenerationPersistence
 }
 
 export function generateDraft({
@@ -51,11 +54,14 @@ export function generateDraft({
   revision,
   newRevision,
   requireConfiguredLab,
+  persistence,
 }: Request) {
-  return withGenerationLock(root, async () => {
+  const execute = async () => {
     signal.throwIfAborted()
-    const store = draftStore(root, target)
-    const latest = store.latest()
+    const store = persistence ?? draftStore(root, target)
+    const latest = persistence
+      ? await persistence.latest()
+      : draftStore(root, target).latest()
     if (!blockId && latest && !newRevision)
       return { status: 'reused' as const, draft: latest }
     if (blockId && (!latest || latest.revision !== revision))
@@ -65,6 +71,7 @@ export function generateDraft({
     const prompt = buildPrompt(target, latest, blockId, requireConfiguredLab)
     return runGeneration({
       root,
+      persistence,
       target,
       provider: model(latest),
       limits,
@@ -72,7 +79,7 @@ export function generateDraft({
       prompt,
       blockId,
       validate: (raw) => applyOutput(raw, target, latest, blockId),
-      save(output, generation) {
+      async save(output, generation) {
         const draft: Draft = {
           ...output,
           schemaVersion: teachingSchemaVersion,
@@ -85,7 +92,7 @@ export function generateDraft({
           revision: (latest?.revision ?? 0) + 1,
           generation,
         }
-        store.save(draft)
+        await store.save(draft)
         return {
           value: {
             status: 'generated' as const,
@@ -96,12 +103,13 @@ export function generateDraft({
         }
       },
     })
-  })
+  }
+  return persistence ? execute() : withGenerationLock(root, execute)
 }
 
 type UnitRequest<T, R> = Pick<
   Request,
-  'root' | 'target' | 'limits' | 'signal' | 'blockId'
+  'root' | 'target' | 'limits' | 'signal' | 'blockId' | 'persistence'
 > & {
   provider: ModelProvider
   prompt: ReturnType<typeof buildPrompt>
@@ -113,11 +121,14 @@ type UnitRequest<T, R> = Pick<
   save: (
     output: T,
     generation: Draft['generation'],
-  ) => { value: R; draftRevision?: number }
+  ) =>
+    | { value: R; draftRevision?: number }
+    | Promise<{ value: R; draftRevision?: number }>
 }
 
 export async function runGeneration<T, R>({
   root,
+  persistence,
   target,
   limits,
   signal,
@@ -148,7 +159,7 @@ export async function runGeneration<T, R>({
     jobId,
   }
   const jobs = join(root, 'jobs')
-  mkdirSync(jobs, { recursive: true })
+  if (!persistence) mkdirSync(jobs, { recursive: true })
   const jobPath = join(jobs, jobId + '.jsonl')
   const createdAt = new Date().toISOString()
   let calls = 0
@@ -156,39 +167,40 @@ export async function runGeneration<T, R>({
   const persist = (
     status: 'running' | 'succeeded' | 'failed' | 'cancelled',
     draftRevision?: number,
+    response?: { raw?: string; error?: string },
   ) => {
     const estimates = attempts.map(({ estimatedUsd }) => estimatedUsd)
-    appendFileSync(
-      jobPath,
-      JSON.stringify({
-        createdAt,
-        updatedAt: new Date().toISOString(),
-        status,
-        course: 'javascript',
-        lesson: target.id,
-        draftRevision,
-        unit,
-        runId,
-        localError,
-        ...generation,
-        limits,
-        requestOptions: provider.requestOptions,
-        calls,
-        estimatedUsd:
-          calls !== attempts.length || estimates.includes(null)
-            ? null
-            : estimates.reduce<number>((sum, amount) => sum + (amount ?? 0), 0),
-      }) + '\n',
-      { mode: 0o600 },
-    )
+    const receipt = {
+      createdAt,
+      updatedAt: new Date().toISOString(),
+      status,
+      course: 'javascript',
+      lesson: target.id,
+      draftRevision,
+      unit,
+      runId,
+      localError,
+      ...generation,
+      limits,
+      requestOptions: provider.requestOptions,
+      calls,
+      estimatedUsd:
+        calls !== attempts.length || estimates.includes(null)
+          ? null
+          : estimates.reduce<number>((sum, amount) => sum + (amount ?? 0), 0),
+    } satisfies Job & { course: string }
+    if (persistence) return persistence.saveJob(receipt, response)
+    appendFileSync(jobPath, JSON.stringify(receipt) + '\n', { mode: 0o600 })
   }
-  persist('running')
+  const initialWrite = persist('running')
+  if (initialWrite) await initialWrite
   try {
     for (let index = 0; index <= limits.retries; index++) {
       if (index) await delay(350 * index, undefined, { signal })
       signal.throwIfAborted()
       calls += 1
-      persist('running')
+      const attemptWrite = persist('running')
+      if (attemptWrite) await attemptWrite
       const timeout = AbortSignal.timeout(limits.timeout)
       const requestSignal = AbortSignal.any([signal, timeout])
       const started = performance.now()
@@ -198,13 +210,14 @@ export async function runGeneration<T, R>({
       let errorBody: string | undefined
       let validation: Attempt['validation']
       let diagnostic: string | undefined
-      const recordAttempt = (status: Attempt['status']) => {
+      const recordAttempt = async (status: Attempt['status']) => {
         const archive = (suffix: string, text: string) => {
           const file = jobId + '.attempt-' + calls + suffix
-          writeFileSync(join(jobs, file), text, {
-            flag: 'wx',
-            mode: 0o600,
-          })
+          if (!persistence)
+            writeFileSync(join(jobs, file), text, {
+              flag: 'wx',
+              mode: 0o600,
+            })
           return file
         }
         if (rawText !== undefined && responseDetails)
@@ -220,7 +233,7 @@ export async function runGeneration<T, R>({
           diagnostic,
           response: responseDetails,
         })
-        persist('running')
+        await persist('running', undefined, { raw: rawText, error: errorBody })
       }
       let output: T
       try {
@@ -283,21 +296,21 @@ export async function runGeneration<T, R>({
               ? error.status
               : 'network'
         if (error instanceof ModelError) usage = error.usage
-        recordAttempt(status)
+        await recordAttempt(status)
         if (index < limits.retries && retryable.has(status)) continue
         throw new ModelError(status)
       }
-      recordAttempt('succeeded')
+      await recordAttempt('succeeded')
       signal.throwIfAborted()
-      const result = save(output, generation)
-      persist('succeeded', result.draftRevision)
+      const result = await save(output, generation)
+      await persist('succeeded', result.draftRevision)
       return result.value
     }
     throw new Error('生成重试已耗尽。')
   } catch (error) {
     if (!signal.aborted && !(error instanceof ModelError))
       localError = (error as NodeJS.ErrnoException).code ?? 'local-error'
-    persist(signal.aborted ? 'cancelled' : 'failed')
+    await persist(signal.aborted ? 'cancelled' : 'failed')
     throw new Error(
       '课程生成任务 ' +
         jobId +

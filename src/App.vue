@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import {
+  computed,
+  defineAsyncComponent,
+  onMounted,
+  onUnmounted,
+  ref,
+  watch,
+} from 'vue'
 import type { WorkspaceUser } from '../shared/auth'
 import AuthForm from './auth/AuthForm.vue'
 import AuthLayout from './auth/AuthLayout.vue'
@@ -15,7 +22,20 @@ import LearningWorkspace from './preview/LearningWorkspace.vue'
 
 const { route, go } = useNavigation()
 const path = computed(() => route.value.pathname.replace(/\/$/, ''))
-const isPrivate = computed(() => isWorkspacePath(path.value))
+const isStudio = computed(() => path.value === '/studio')
+const isPrivate = computed(() => isStudio.value || isWorkspacePath(path.value))
+const CourseStudio = defineAsyncComponent(
+  () => import('./course-studio/CourseStudio.vue'),
+)
+const learningReturn = ref('/workspace/overview')
+watch(
+  route,
+  (current) => {
+    if (isWorkspacePath(current.pathname))
+      learningReturn.value = current.pathname + current.search + current.hash
+  },
+  { immediate: true },
+)
 const register = computed(() => path.value === '/register')
 const isAuthPage = computed(() => register.value || path.value === '/login')
 const returnTo = computed(() =>
@@ -144,6 +164,16 @@ onUnmounted(() => {
     :return-to="returnTo"
     @authenticated="authenticated"
   />
+  <CourseStudio
+    v-else-if="isStudio && user?.canAuthor"
+    :key="user.id"
+    :learning-url="learningReturn"
+    @session-changed="restoreSession()"
+  />
+  <AuthLayout v-else-if="isStudio && user">
+    <h1 id="auth-title">需要课程作者权限</h1>
+    <a class="button" href="/workspace/overview">返回学习工作区</a>
+  </AuthLayout>
   <LearningWorkspace
     v-else-if="!isPrivate || user"
     :key="isPrivate ? 'account:' + workspaceUser?.id : 'guest'"

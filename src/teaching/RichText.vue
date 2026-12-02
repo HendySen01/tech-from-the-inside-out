@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { InlineContent } from '../../shared/teaching/schema'
+import { useLearningScope } from '../preview/learning-scope'
 defineProps<{ parts: InlineContent[] }>()
+const { lessonUrl } = useLearningScope()
 </script>
 
 <template>
@@ -9,7 +11,7 @@ defineProps<{ parts: InlineContent[] }>()
     ><a
       v-else-if="part.kind === 'lesson-link'"
       class="text-link"
-      :href="'#' + part.lessonId"
+      :href="lessonUrl(part.lessonId)"
       >{{ part.text }}</a
     ><template v-else>{{ part.text }}</template></template
   >

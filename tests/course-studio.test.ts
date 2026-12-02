@@ -22,7 +22,7 @@ import {
   studioRuns,
 } from '../server/course-generation/studio-history.ts'
 import { performStudioAction } from '../server/course-generation/studio-actions.ts'
-import { startStudio } from '../server/course-generation/studio.ts'
+import { createStudioEndpoint } from '../server/course-generation/studio-http.ts'
 
 const target = selectLesson('javascript', '09')
 const limits = { timeout: 1000, maxTokens: 4000, retries: 0 }
@@ -327,59 +327,53 @@ test.each(['chat-json', 'responses-json-schema'] as const)(
   },
 )
 
-test('rejects production, unauthenticated state and writes with the wrong origin', async () => {
-  vi.stubEnv('NODE_ENV', 'production')
-  try {
-    await expect(startStudio({ root: root() })).rejects.toThrow('仅在本地')
-  } finally {
-    vi.unstubAllEnvs()
-  }
-  const studio = await startStudio({ root: root() })
-  const origin = new URL(studio.url).origin
-  try {
-    expect((await fetch(studio.url + 'api/state')).status).toBe(401)
-    expect((await fetch(studio.url + 'api/raw')).status).toBe(401)
-    const key = new URLSearchParams(
-      new URL(studio.authorUrl).hash.slice(1),
-    ).get('access')!
-    const response = await fetch(studio.url + 'api/session', {
-      method: 'POST',
-      headers: { Origin: origin, 'X-Studio-Launch': key },
-    })
-    const { session } = await response.json()
-    const headers = {
-      Authorization: 'Studio ' + session,
-      'Content-Type': 'application/json',
+test('gates every author endpoint before reading any content and checks mutation origin', async () => {
+  const origin = 'http://localhost:5173'
+  const database = vi
+    .fn()
+    .mockRejectedValue(new Error('database should not be called'))
+  for (const [identity, expected] of [
+    [null, 401],
+    [false, 403],
+  ] as const) {
+    const handle = createStudioEndpoint({}, database, async () => identity)
+    for (const view of ['catalog', 'state', 'feedback', 'raw', 'action']) {
+      const response = await handle(
+        new Request(origin + '/api/studio?view=' + view, {
+          method: view === 'action' ? 'POST' : 'GET',
+          headers: {
+            Authorization: 'Studio obsolete-token',
+            'x-role': 'author',
+          },
+        }),
+      )
+      expect(response.status).toBe(expected)
+      expect(response.headers.get('cache-control')).toBe('private, no-store')
     }
-    expect((await fetch(studio.url + 'api/state', { headers })).status).toBe(
-      200,
-    )
-    expect(
-      (
-        await fetch(studio.url + 'api/action', {
-          method: 'POST',
-          headers: { ...headers, Origin: 'https://example.com' },
-        })
-      ).status,
-    ).toBe(403)
-    const paid = await fetch(studio.url + 'api/action', {
-      method: 'POST',
-      headers: { ...headers, Origin: origin },
-      body: JSON.stringify({
-        kind: 'whole',
-        settings: { ...settings, provider: 'deepseek' },
-      }),
-    })
-    expect(paid.status).toBe(422)
-    expect(await paid.json()).toMatchObject({
-      error: '当前 Studio 仅允许运行离线 Mock。',
-    })
-    expect(
-      (await fetch(studio.url + '.env.course-generation.local', { headers }))
-        .status,
-    ).toBe(404)
-  } finally {
-    studio.server.closeAllConnections()
-    await new Promise<void>((resolve) => studio.server.close(() => resolve()))
   }
-}, 20000)
+  const author = createStudioEndpoint(
+    {
+      BETTER_AUTH_URL: origin,
+      BETTER_AUTH_SECRET: 'test-fixture-with-no-production-secret',
+    },
+    database,
+    async () => 'author-fixture',
+  )
+  expect(
+    (
+      await author(
+        new Request(origin + '/api/studio?view=action', {
+          method: 'POST',
+          headers: {
+            Origin: 'https://other.example',
+            'Content-Type': 'application/json',
+          },
+        }),
+      )
+    ).status,
+  ).toBe(403)
+  expect(
+    (await author(new Request(origin + '/api/studio?view=catalog'))).status,
+  ).toBe(200)
+  expect(database).not.toHaveBeenCalled()
+})

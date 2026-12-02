@@ -1,4 +1,4 @@
-body {
+.studio-shell {
   background:
     radial-gradient(ellipse at 48% -30%, #34304f 0%, transparent 63%), #111219;
   min-width: 0;
@@ -510,4 +510,9 @@ body {
   .studio-hero h1 {
     font-size: 1.45rem;
   }
+}
+
+.studio-switch {
+  padding: 0.65rem;
+  border-bottom: 1px solid var(--color-line);
 }

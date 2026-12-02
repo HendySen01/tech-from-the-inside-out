@@ -7,6 +7,7 @@ import { generateDraft } from './generate.ts'
 import { deepSeekProvider } from './provider.ts'
 import { applyOutput, requireUnprotected } from './protocol.ts'
 import { draftStore, withGenerationLock } from './store.ts'
+import type { GenerationPersistence } from './persistence.ts'
 
 const block = z.string().regex(/^draft-js-\d\d-b[1-9][0-9]?$/)
 const revision = z.number().int().min(1).max(99999)
@@ -54,12 +55,17 @@ export function performStudioAction(
   root: string,
   target: GenerationLesson,
   action: z.infer<typeof studioAction>,
-  options: { allowPaid: boolean; signal: AbortSignal },
+  options: {
+    allowPaid: boolean
+    signal: AbortSignal
+    persistence?: GenerationPersistence
+  },
 ) {
-  if (action.kind === 'review' || action.kind === 'edit')
-    return withGenerationLock(root, async () => {
-      const store = draftStore(root, target)
-      const latest = store.latest()
+  const { persistence } = options
+  if (action.kind === 'review' || action.kind === 'edit') {
+    const execute = async () => {
+      const store = persistence ?? draftStore(root, target)
+      const latest = await store.latest()
       if (!latest || latest.revision !== action.revision)
         throw new Error('草稿已有新版本，请查看最新版本。')
       const blockIndex = latest.lesson.blocks.findIndex(
@@ -94,8 +100,10 @@ export function performStudioAction(
           { origin: 'author-edit' },
         )
       }
-      store.save(next)
-    })
+      await store.save(next)
+    }
+    return persistence ? execute() : withGenerationLock(root, execute)
+  }
 
   const { settings } = action
   if (
@@ -121,6 +129,7 @@ export function performStudioAction(
   if (action.kind === 'modular')
     return generateModular({
       root,
+      persistence,
       target,
       limits,
       signal: options.signal,
@@ -141,6 +150,7 @@ export function performStudioAction(
     }).then(() => undefined)
   return generateDraft({
     root,
+    persistence,
     target,
     limits,
     signal: options.signal,

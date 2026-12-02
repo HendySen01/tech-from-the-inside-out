@@ -12,7 +12,7 @@ export type Job = {
   unit?: string
   localError?: string
   runId?: string
-  targetBlock?: string
+  targetBlock?: string | null
   provider: string
   model: string
   createdAt: string
@@ -54,21 +54,23 @@ export function studioRuns(root: string, lesson: string) {
       if (!id.success) return []
       const run = loadCheckpoint(root, id.data)
       if (run.lesson !== lesson) return []
-      const { parts, receipts, ...metadata } = run
-      return [
-        {
-          ...metadata,
-          completed: Object.keys(parts),
-          jobs: Object.fromEntries(
-            Object.entries(receipts).map(([unit, receipt]) => [
-              unit,
-              receipt.jobId,
-            ]),
-          ),
-        },
-      ]
+      return [summarizeRun(run)]
     })
     .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
+}
+
+export function summarizeRun({
+  parts,
+  receipts,
+  ...metadata
+}: ReturnType<typeof loadCheckpoint>) {
+  return {
+    ...metadata,
+    completed: Object.keys(parts),
+    jobs: Object.fromEntries(
+      Object.entries(receipts).map(([unit, receipt]) => [unit, receipt.jobId]),
+    ),
+  }
 }
 
 export function studioRaw(

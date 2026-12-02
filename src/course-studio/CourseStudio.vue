@@ -13,16 +13,22 @@ import type { z } from 'zod'
 import { provideDraftLearningScope } from '../preview/learning-scope'
 import { javascriptContent } from '../teaching/content/javascript'
 import LessonRenderer from '../teaching/LessonRenderer.vue'
+import type { LifecycleAction } from '../../server/course-generation/publication'
+import type { Phase } from '../../server/course-generation/studio-store'
+import './studio.css'
 
 type Lesson = Pick<
   GenerationLesson,
   'id' | 'number' | 'title' | 'module' | 'status'
 >
 type Run = ReturnType<typeof studioRuns>[number]
-type Action = z.infer<typeof studioAction>
+type Action =
+  z.infer<typeof studioAction> | { kind: LifecycleAction; revision: number }
 type State = {
   draft?: Draft
+  phase?: Phase
   revisions: number[]
+  versions: { revision: number; phase: Phase }[]
   jobs: Job[]
   runs: Run[]
   active: boolean
@@ -50,18 +56,28 @@ const stageNames: Record<string, string> = {
   review: '回顾',
 }
 const course = { id: 'javascript-draft', title: 'JavaScript', version: 1 }
-let session = ''
-const sessionKey = 'inside-out.studio-session'
-const feedbackHeaders = (): HeadersInit =>
-  session ? { Authorization: 'Studio ' + session } : {}
-provideDraftLearningScope(feedbackHeaders)
-
+defineProps<{ learningUrl: string }>()
+const emit = defineEmits<{ sessionChanged: [] }>()
+const phaseNames: Record<Phase, string> = {
+  draft: '草稿',
+  pending_review: '待审核',
+  reviewed: '已审核',
+  published: '已发布',
+  archived: '已归档',
+}
+const phase = ref<Phase>()
+const testLesson = ref('')
+const pending = new AbortController()
+provideDraftLearningScope(undefined, (query) =>
+  route('feedback', '&' + query + '&revision=' + draft.value?.revision),
+)
 const lessons = ref<Lesson[]>([])
 const allowPaid = ref(false)
 const sessionError = ref('')
 const lessonId = ref('lesson-09')
 const draft = ref<Draft>()
 const revisions = ref<number[]>([])
+const versionPhases = ref<Record<number, Phase>>({})
 const jobs = ref<Job[]>([])
 const runs = ref<Run[]>([])
 const running = ref(false)
@@ -117,11 +133,13 @@ const selectedBlock = computed(
 const atLatest = computed(() => draft.value?.revision === revisions.value[0])
 const protectedDraft = computed(
   () =>
+    (phase.value !== undefined && phase.value !== 'draft') ||
     draft.value?.review === 'approved' ||
     Boolean(draft.value?.approvedBlocks?.length),
 )
 const protectedBlock = computed(
   () =>
+    (phase.value !== undefined && phase.value !== 'draft') ||
     draft.value?.review === 'approved' ||
     draft.value?.approvedBlocks?.includes(blockId.value),
 )
@@ -132,13 +150,14 @@ const canGenerate = computed(
     atLatest.value &&
     (settings.value.provider === 'deepseek'
       ? allowPaid.value
-      : ['lesson-09', 'scope'].includes(lessonId.value)),
+      : ['lesson-09', 'scope', testLesson.value].includes(lessonId.value)),
 )
 const canModular = computed(
   () =>
     canGenerate.value &&
     !protectedDraft.value &&
-    (settings.value.provider === 'deepseek' || lessonId.value === 'lesson-09'),
+    (settings.value.provider === 'deepseek' ||
+      ['lesson-09', testLesson.value].includes(lessonId.value)),
 )
 const canResume = computed(
   () =>
@@ -238,20 +257,23 @@ const diff = computed(() =>
 )
 
 async function api<T>(route: string, options?: RequestInit): Promise<T> {
-  const headers = new Headers(options?.headers)
-  if (session) headers.set('Authorization', 'Studio ' + session)
-  const response = await fetch(route, { ...options, headers })
+  const response = await fetch(route, { ...options, signal: pending.signal })
+  if (response.status === 401 || response.status === 403) emit('sessionChanged')
   const data = await response.json()
   if (!response.ok) throw new Error(data.error)
   return data
 }
-const route = (path: string, params = '') =>
-  path + '?lesson=' + encodeURIComponent(lessonId.value) + params
+const route = (view: string, params = '') =>
+  '/api/studio?view=' +
+  view +
+  '&lesson=' +
+  encodeURIComponent(lessonId.value) +
+  params
 async function refresh() {
   const target = lessonId.value
   const selected = revision.value
   const state = await api<State>(
-    route('/api/state', selected ? '&revision=' + selected : ''),
+    route('state', selected ? '&revision=' + selected : ''),
   )
   if (target !== lessonId.value || selected !== revision.value) return
   if (
@@ -259,40 +281,34 @@ async function refresh() {
     state.draft?.lesson.id !== draft.value?.lesson.id
   )
     draft.value = state.draft
+  phase.value = state.phase
+  if (selected) return
   revisions.value = state.revisions
+  versionPhases.value = Object.fromEntries(
+    state.versions.map(({ revision, phase }) => [revision, phase]),
+  )
   jobs.value = state.jobs
   runs.value = state.runs
   running.value = state.active
 }
 let timer: ReturnType<typeof setInterval> | undefined
 function onHash() {
-  // Pasting a fresh author link into an open Studio tab only changes the hash.
-  if (new URLSearchParams(location.hash.slice(1)).has('access')) {
-    location.reload()
-    return
-  }
   hash.value = location.hash.slice(1)
   void nextTick(() => document.getElementById(hash.value)?.scrollIntoView())
 }
 onMounted(async () => {
   try {
-    const key = new URLSearchParams(location.hash.slice(1)).get('access')
-    if (key) {
-      history.replaceState(null, '', '/')
-      hash.value = ''
-      const access = await api<{ session: string }>('/api/session', {
-        method: 'POST',
-        headers: { 'x-studio-launch': key },
-      })
-      session = access.session
-      sessionStorage.setItem(sessionKey, session)
-    } else session = sessionStorage.getItem(sessionKey) ?? ''
-    const catalog = await api<{ lessons: Lesson[]; allowPaid: boolean }>(
-      '/api/catalog',
-    )
+    const catalog = await api<{
+      lessons: Lesson[]
+      allowPaid: boolean
+      testLesson: string
+    }>(route('catalog'))
+    testLesson.value = catalog.testLesson
+    document.title = 'Course Studio · Tech from the Inside Out'
     lessons.value = catalog.lessons
     allowPaid.value = catalog.allowPaid
     await refresh()
+    if (pending.signal.aborted) return
     timer = setInterval(() => {
       if (!busy.value && !running.value) return
       void refresh().catch(() => {})
@@ -300,15 +316,17 @@ onMounted(async () => {
   } catch (cause) {
     sessionError.value = (cause as Error).message
   }
-  window.addEventListener('hashchange', onHash)
+  if (!pending.signal.aborted) window.addEventListener('hashchange', onHash)
 })
 onBeforeUnmount(() => {
+  pending.abort()
   clearInterval(timer)
   window.removeEventListener('hashchange', onHash)
 })
 async function safeRefresh() {
   try {
     await refresh()
+    if (pending.signal.aborted) return
   } catch (cause) {
     error.value = (cause as Error).message
   }
@@ -324,13 +342,16 @@ function chooseLesson(id: string) {
   compareRevision.value = undefined
   compareDraft.value = undefined
   draft.value = undefined
+  phase.value = undefined
+  revisions.value = []
+  versionPhases.value = {}
   jobs.value = []
   runs.value = []
   runId.value = ''
   raw.value = undefined
   error.value = ''
   notice.value = ''
-  if (location.hash) history.replaceState(null, '', '/')
+  if (location.hash) history.replaceState(null, '', '/studio')
   hash.value = ''
   void safeRefresh()
 }
@@ -369,7 +390,7 @@ watch(compareRevision, async (value) => {
   if (!value) return
   const target = lessonId.value
   try {
-    const state = await api<State>(route('/api/state', '&revision=' + value))
+    const state = await api<State>(route('state', '&revision=' + value))
     if (target === lessonId.value && compareRevision.value === value)
       compareDraft.value = state.draft
   } catch (cause) {
@@ -381,7 +402,7 @@ async function execute(action: Action, label: string) {
   error.value = ''
   notice.value = ''
   try {
-    await api(route('/api/action'), {
+    await api(route('action'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(action),
@@ -389,6 +410,7 @@ async function execute(action: Action, label: string) {
     revision.value = undefined
     if (action.kind === 'modular' && !action.runId) runId.value = ''
     await refresh()
+    if (pending.signal.aborted) return
     notice.value = label
   } catch (cause) {
     error.value = (cause as Error).message
@@ -451,7 +473,7 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
   try {
     const result = await api<{ raw: string; parseError?: string }>(
       route(
-        '/api/raw',
+        'raw',
         '&job=' +
           job.jobId +
           '&attempt=' +
@@ -486,10 +508,15 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
     <main v-if="!lessons.length" class="studio-locked">
       <h1>作者访问</h1>
       <p>{{ sessionError || '正在读取工作台…' }}</p>
-      <code v-if="sessionError">npm run studio</code>
+      <a v-if="sessionError" class="button" :href="learningUrl"
+        >返回学习工作区</a
+      >
     </main>
     <div v-else class="studio-layout">
       <aside class="studio-outline" aria-label="课程总纲">
+        <nav class="studio-switch" aria-label="切换工作区">
+          <a class="button" :href="learningUrl">学习工作区</a>
+        </nav>
         <div class="studio-aside-heading">
           <p>课程总纲</p>
           <strong>JavaScript</strong
@@ -547,7 +574,7 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
           <p class="studio-kicker">
             {{ lesson?.module }} <span>/</span> 第 {{ lesson?.number }} 课
           </p>
-          <h1 id="studio-lesson-title">{{ lesson?.title }}</h1>
+          <h1 id="studio-lesson-title" tabindex="-1">{{ lesson?.title }}</h1>
           <div class="studio-version">
             <label
               >草稿版本
@@ -564,7 +591,7 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
                   :key="version"
                   :value="version"
                 >
-                  v{{ version }}
+                  v{{ version }} · {{ phaseNames[versionPhases[version]] }}
                 </option>
               </select>
             </label>
@@ -575,7 +602,7 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
                   : draft.origin === 'author-edit'
                     ? '作者修订 · '
                     : ''
-              }}{{ draft.review === 'approved' ? '已审核' : '待教学审核' }}
+              }}{{ phase ? phaseNames[phase] : '草稿' }}
             </span>
           </div>
         </section>
@@ -696,7 +723,7 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
                 审核通过此块
               </button>
             </div>
-            <p v-if="protectedBlock" class="studio-hint">此块已通过审核。</p>
+            <p v-if="protectedBlock" class="studio-hint">此块当前已锁定。</p>
           </template>
           <p v-else class="studio-empty">生成草稿后即可编辑内容块。</p>
         </section>
@@ -878,12 +905,16 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
             </button>
           </div>
           <p v-if="protectedDraft" class="studio-hint">
-            当前版本有已审核内容。可处理尚未审核的单块。
+            {{
+              phase && phase !== 'draft'
+                ? '当前版本已锁定。'
+                : '已审核的内容块已锁定，可以编辑其余内容块。'
+            }}
           </p>
           <p
             v-else-if="
               settings.provider === 'mock' &&
-              !['lesson-09', 'scope'].includes(lessonId)
+              !['lesson-09', 'scope', testLesson].includes(lessonId)
             "
             class="studio-hint"
           >
@@ -1027,34 +1058,122 @@ async function showRaw(job: Job, attempt: number, rejection = false) {
         <section class="studio-panel">
           <div class="studio-section-head">
             <h2>教学审核</h2>
-            <span v-if="draft">{{
-              draft.review === 'approved' ? '已通过' : '待审核'
-            }}</span>
+            <span v-if="phase">{{ phaseNames[phase] }}</span>
           </div>
           <p v-if="draft" class="studio-hint">
             {{
-              draft.review === 'approved'
+              protectedBlock && phase !== 'draft'
                 ? draft.lesson.blocks.length
                 : (draft.approvedBlocks?.length ?? 0)
             }}
             / {{ draft.lesson.blocks.length }} 个内容块已锁定
           </p>
-          <button
-            v-if="draft"
-            type="button"
-            :disabled="
-              !atLatest || busy || running || draft.review === 'approved'
-            "
-            @click="
-              execute(
-                { kind: 'review', revision: draft.revision },
-                '此草稿已通过教学审核并锁定',
-              )
-            "
-          >
-            审核通过当前草稿
-          </button>
-          <p v-else class="studio-hint">草稿校验通过后可进行教学审核。</p>
+          <template v-if="draft">
+            <button
+              v-if="phase === 'draft' && atLatest"
+              type="button"
+              :disabled="busy || running"
+              @click="
+                execute(
+                  { kind: 'submit', revision: draft.revision },
+                  '已提交教学审核',
+                )
+              "
+            >
+              提交教学审核
+            </button>
+            <template v-if="phase === 'pending_review' && atLatest">
+              <button
+                type="button"
+                :disabled="busy || running"
+                @click="
+                  execute(
+                    { kind: 'approve', revision: draft.revision },
+                    '教学审核通过，版本已锁定',
+                  )
+                "
+              >
+                审核通过并锁定
+              </button>
+              <button
+                type="button"
+                :disabled="busy || running"
+                @click="
+                  execute(
+                    { kind: 'reopen', revision: draft.revision },
+                    '已退回草稿',
+                  )
+                "
+              >
+                退回编辑
+              </button>
+            </template>
+            <button
+              v-if="
+                atLatest &&
+                phase &&
+                ['reviewed', 'published', 'archived'].includes(phase)
+              "
+              type="button"
+              :disabled="busy || running"
+              @click="
+                execute(
+                  { kind: 'fork', revision: draft.revision },
+                  '已创建可编辑草稿',
+                )
+              "
+            >
+              从当前版本创建草稿
+            </button>
+            <template v-if="lessonId === testLesson">
+              <button
+                v-if="phase === 'reviewed'"
+                type="button"
+                :disabled="busy || running"
+                @click="
+                  execute(
+                    { kind: 'publish', revision: draft.revision },
+                    '测试课程已发布',
+                  )
+                "
+              >
+                发布测试课程
+              </button>
+              <button
+                v-if="phase === 'published'"
+                type="button"
+                :disabled="busy || running"
+                @click="
+                  execute(
+                    { kind: 'archive', revision: draft.revision },
+                    '已归档公开版本',
+                  )
+                "
+              >
+                归档公开版本
+              </button>
+              <button
+                v-if="phase === 'archived'"
+                type="button"
+                :disabled="busy || running"
+                @click="
+                  execute(
+                    { kind: 'rollback', revision: draft.revision },
+                    '已恢复该版本',
+                  )
+                "
+              >
+                回滚到此版本
+              </button>
+              <a
+                v-if="phase === 'published'"
+                class="button"
+                href="/workspace/classroom?course=studio-test"
+                >打开正式课堂</a
+              >
+            </template>
+          </template>
+          <p v-else class="studio-hint">生成并校验草稿后可提交教学审核。</p>
         </section>
         <section class="studio-panel">
           <div class="studio-section-head">

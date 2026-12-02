@@ -18,6 +18,7 @@ import {
   type Unit,
 } from './modular-protocol.ts'
 import type { ModelProvider, readLimits } from './provider.ts'
+import type { GenerationPersistence } from './persistence.ts'
 
 export type Checkpoint = {
   id: string
@@ -47,6 +48,7 @@ export function generateModular({
   runId,
   only,
   compact = false,
+  persistence,
 }: {
   root: string
   target: GenerationLesson
@@ -56,25 +58,28 @@ export function generateModular({
   runId?: string
   only?: Unit
   compact?: boolean
+  persistence?: GenerationPersistence
 }) {
-  return withGenerationLock(root, async () => {
-    const store = draftStore(root, target)
-    const latest = store.latest()
+  const execute = async () => {
+    const store = persistence ?? draftStore(root, target)
+    const latest = await store.latest()
     requireUnprotected(latest)
     const revision = latest?.revision ?? 0
     if (revision === 99999) throw new Error('草稿版本已达本地上限。')
-    const checkpoint: Checkpoint = runId
-      ? loadCheckpoint(root, runId)
+    const checkpoint = runId
+      ? persistence
+        ? await persistence.loadCheckpoint(runId)
+        : loadCheckpoint(root, runId)
       : {
           id: randomUUID(),
           lesson: target.id,
           createdAt: new Date().toISOString(),
           compact,
           baseRevision: revision,
-          parts: {},
-          receipts: {},
+          parts: {} as Parts,
+          receipts: {} as Checkpoint['receipts'],
         }
-    if (checkpoint.lesson !== target.id)
+    if (!checkpoint || checkpoint.lesson !== target.id)
       throw new Error('生成检查点归属其他课节。')
     if (
       latest?.modularRun === checkpoint.id &&
@@ -89,10 +94,13 @@ export function generateModular({
     if (only && !checkpoint.parts.plan && only !== 'plan')
       throw new Error('请先生成教学规划。')
 
-    mkdirSync(join(root, 'modular'), { recursive: true })
-    const save = () => writeJson(pathFor(root, checkpoint.id), checkpoint)
+    if (!persistence) mkdirSync(join(root, 'modular'), { recursive: true })
+    const save = () =>
+      persistence
+        ? persistence.saveCheckpoint(checkpoint)
+        : writeJson(pathFor(root, checkpoint.id), checkpoint)
     if (checkpoint.assembledRevision && !only) {
-      save()
+      await save()
       return { checkpoint, draft: latest }
     }
 
@@ -103,13 +111,14 @@ export function generateModular({
         : units
     // Continue from disk after a failed attempt. An explicit rerun retains the
     // previous successful checkpoint until the replacement itself validates.
-    save()
+    await save()
     for (const unit of pipeline) {
       if (!only && unit !== 'body-and-lab' && checkpoint.parts[unit]) continue
       const planning = checkpoint.parts.plan
       const { prompt, outputSchema } = modularPrompt(target, unit, planning)
       await runGeneration({
         root,
+        persistence,
         target,
         limits,
         signal,
@@ -120,7 +129,7 @@ export function generateModular({
         prompt,
         outputSchema,
         validate: (raw) => validateUnit(raw, unit, target, planning),
-        save(output, receipt) {
+        async save(output, receipt) {
           if (output.plan && !isDeepStrictEqual(output.plan, planning)) {
             checkpoint.parts = {}
             checkpoint.receipts = {}
@@ -130,7 +139,7 @@ export function generateModular({
           Object.assign(checkpoint.parts, output)
           for (const key of units)
             if (output[key]) checkpoint.receipts[key] = receipt
-          save()
+          await save()
           return { value: undefined }
         },
       })
@@ -156,16 +165,17 @@ export function generateModular({
         modularRun: checkpoint.id,
         generation,
       }
-      store.save(draft)
+      await store.save(draft)
       checkpoint.assembledRevision = draft.revision
       checkpoint.baseRevision = draft.revision
-      save()
+      await save()
       return { checkpoint, draft }
     } catch (error) {
       checkpoint.assemblyError =
         error instanceof Error ? error.message : '组装失败。'
-      save()
+      await save()
       throw error
     }
-  })
+  }
+  return persistence ? execute() : withGenerationLock(root, execute)
 }

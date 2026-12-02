@@ -7,6 +7,8 @@ import { createCoursesEndpoint } from './server/courses.ts'
 import { transactionDatabaseProvider } from './server/db/transactional.ts'
 import { createLearningEndpoint } from './server/learning/http.ts'
 import { lessonFeedback } from './server/teaching/feedback.ts'
+import { createStudioEndpoint } from './server/course-generation/studio-http.ts'
+import { createPublishedLessonEndpoint } from './server/teaching/published.ts'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), [
@@ -18,8 +20,13 @@ export default defineConfig(({ mode }) => {
   const database = transactionDatabaseProvider(env)
   const handleAuth = toNodeHandler(createAuthEndpoint(env, database))
   const handleLearning = toNodeHandler(createLearningEndpoint(env, database))
+  const handleStudio = toNodeHandler(createStudioEndpoint(env, database))
+  const publishedLesson = createPublishedLessonEndpoint(env, database)
+  const handlePublished = toNodeHandler(publishedLesson)
   const handleFeedback = toNodeHandler(async (request) =>
-    lessonFeedback(request),
+    new URL(request.url).searchParams.get('course') === 'studio-test'
+      ? publishedLesson(request, true)
+      : lessonFeedback(request),
   )
   const apiMiddleware: Connect.NextHandleFunction = async (
     request,
@@ -27,6 +34,9 @@ export default defineConfig(({ mode }) => {
     next,
   ) => {
     const path = request.url?.split('?')[0]
+    if (path === '/api/studio') return handleStudio(request, response)
+    if (path === '/api/published-lesson')
+      return handlePublished(request, response)
     if (path === '/api/lesson-feedback') {
       await handleFeedback(request, response)
       return
@@ -50,6 +60,7 @@ export default defineConfig(({ mode }) => {
   return {
     envPrefix: [],
     server: {
+      strictPort: true,
       watch: { ignored: ['**/.cache/**'] },
       fs: {
         deny: [
@@ -60,7 +71,6 @@ export default defineConfig(({ mode }) => {
           '**/server/**',
           '**/api/**',
           '**/scripts/**',
-          '**/src/course-studio/**',
           '**/drizzle/**',
           '**/.cache/**',
         ],

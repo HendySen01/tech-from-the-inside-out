@@ -2,7 +2,7 @@ import { nextTick, onMounted, onUnmounted, shallowRef } from 'vue'
 import { focusLocation } from './preview/location-focus'
 
 const clientPage =
-  /^\/(?:login\/?|register\/?|(?:(?:preview|workspace)(?:\/(?:overview|paths|classroom|playground))?\/?)?)$/
+  /^\/(?:login\/?|register\/?|studio\/?|(?:(?:preview|workspace)(?:\/(?:overview|paths|classroom|playground))?\/?)?)$/
 
 export function useNavigation() {
   const route = shallowRef(new URL(location.href))
@@ -24,7 +24,9 @@ export function useNavigation() {
       anchor?.scrollIntoView?.()
       const heading =
         anchor?.querySelector<HTMLElement>('h1, h2, summary') ??
-        document.querySelector<HTMLElement>('#project-title, #auth-title')
+        document.querySelector<HTMLElement>(
+          '#project-title, #auth-title, #studio-lesson-title',
+        )
       if (heading) {
         heading.tabIndex = -1
         focusLocation(heading)

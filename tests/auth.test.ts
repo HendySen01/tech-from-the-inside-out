@@ -16,10 +16,14 @@ vi.mock('../server/auth/runtime.ts', () => ({
 }))
 
 const origin = 'http://localhost:5173'
-const handle = createAuthEndpoint({
-  BETTER_AUTH_URL: origin,
-  BETTER_AUTH_SECRET: 'automated-test-fixture-never-used-for-sessions',
-})
+const handle = createAuthEndpoint(
+  {
+    BETTER_AUTH_URL: origin,
+    BETTER_AUTH_SECRET: 'automated-test-fixture-never-used-for-sessions',
+  },
+  undefined,
+  async () => false,
+)
 
 function post(path: string, headers: HeadersInit = {}) {
   return new Request(origin + '/api/auth/' + path, {
@@ -51,7 +55,11 @@ test('requires a server session and only returns the session owner', async () =>
   })
   const response = await handle(request)
   expect(response.headers.get('cache-control')).toBe('private, no-store')
-  expect(await response.json()).toEqual({ id: 'owner', name: 'Owner' })
+  expect(await response.json()).toEqual({
+    id: 'owner',
+    name: 'Owner',
+    canAuthor: false,
+  })
 })
 
 test('rejects unsafe origins and methods before invoking Better Auth', async () => {

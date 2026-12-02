@@ -2,7 +2,7 @@ import type { WorkspaceUser } from '../../shared/auth'
 
 const defaultWorkspace = '/workspace/overview'
 const workspacePath =
-  /^\/workspace(?:\/(?:overview|paths|classroom|playground))?\/?$/
+  /^\/(?:studio|workspace(?:\/(?:overview|paths|classroom|playground))?)\/?$/
 
 export function isWorkspacePath(path: string) {
   return path === '/workspace' || path.startsWith('/workspace/')
@@ -31,7 +31,7 @@ export async function readWorkspaceUser(signal: AbortSignal) {
     typeof user.name !== 'string'
   )
     throw new Error('Could not verify the session.')
-  return { id: user.id, name: user.name }
+  return { id: user.id, name: user.name, canAuthor: user.canAuthor === true }
 }
 
 const messages: Record<string, string> = {
