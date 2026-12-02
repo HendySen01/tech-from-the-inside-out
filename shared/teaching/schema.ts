@@ -230,6 +230,7 @@ export type CodeSample = z.infer<typeof codeSample>
 export type LessonAddress = {
   course: TeachingCourse['course']
   lessonId: string
+  released?: boolean
 }
 
 type ValidationError = { ok: false; message: string; path?: string }

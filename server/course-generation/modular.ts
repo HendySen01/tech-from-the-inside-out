@@ -13,6 +13,7 @@ import {
   streamingModularVersion,
   modularPrompt,
   modularVersion,
+  prepareModuleJson,
   units,
   validateUnit,
   type ModelUnit,
@@ -186,6 +187,7 @@ export function generateModular({
         ),
         outputSchema,
         outputFormat: hybrid && unit === 'body' ? 'text' : undefined,
+        prepareJson: hybrid && unit === 'body' ? undefined : prepareModuleJson,
         validate: (raw) =>
           validateUnit(
             raw,

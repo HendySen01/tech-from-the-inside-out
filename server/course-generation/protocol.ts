@@ -139,6 +139,7 @@ export const attempt = z.strictObject({
   validation: z
     .enum(['json-error', 'schema-error', 'rules-error', 'passed'])
     .optional(),
+  jsonFormat: z.enum(['raw-object', 'fence-extracted', 'invalid']).optional(),
   diagnostic: z.string().max(1500).optional(),
   response: z
     .strictObject({

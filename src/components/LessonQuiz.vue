@@ -82,6 +82,7 @@ watch(
       question: props.block.questionId,
       choice,
     })
+    if (props.address.released) query.set('lesson', props.address.lessonId)
     try {
       const response = await fetch(
         feedbackUrl?.(query) ?? `/api/lesson-feedback?${query}`,

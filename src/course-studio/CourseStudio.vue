@@ -14,7 +14,10 @@ import type { z } from 'zod'
 import { provideDraftLearningScope } from '../preview/learning-scope'
 import { javascriptContent } from '../teaching/content/javascript'
 import LessonRenderer from '../teaching/LessonRenderer.vue'
-import type { LifecycleAction } from '../../server/course-generation/publication'
+import type {
+  LifecycleAction,
+  publicationStatus,
+} from '../../server/course-generation/publication'
 import type {
   Phase,
   StudioModelTotals,
@@ -35,7 +38,7 @@ type Lesson = Pick<
 type Run = ReturnType<typeof studioRuns>[number]
 type Action =
   | z.infer<typeof studioAction>
-  | { kind: LifecycleAction; revision: number }
+  | { kind: LifecycleAction; revision: number; confirmedActive?: number | null }
   | KnowledgeAction
   | ({ kind: 'quality-review'; revision: number } & QualityInput)
   | ({ kind: 'unit-correction'; runId: string } & Correction)
@@ -62,7 +65,20 @@ type State = {
   modelTotals: StudioModelTotals
   qualityReviews: (QualityInput & { createdAt: string })[]
   active: boolean
+  publication?: Awaited<ReturnType<typeof publicationStatus>>
 }
+type ReleaseAction = 'publish' | 'rollback' | 'archive'
+const releaseLabels: Record<ReleaseAction, string> = {
+  publish: '发布正式课节',
+  rollback: '回滚到此版本',
+  archive: '归档公开版本',
+}
+const publication = ref<State['publication']>()
+const confirmation = ref<{
+  kind: ReleaseAction
+  revision: number
+  confirmedActive: number | null
+}>()
 type Tab = 'preview' | 'editor' | 'compare' | 'jobs' | 'sources'
 const tabs: { id: Tab; label: string }[] = [
   { id: 'preview', label: '课件预览' },
@@ -515,6 +531,7 @@ async function refresh() {
   )
     draft.value = state.draft
   phase.value = state.phase
+  publication.value = state.publication
   if (!selected)
     lessons.value = lessons.value.map((entry) =>
       entry.id === target ? { ...entry, phase: state.phase } : entry,
@@ -624,6 +641,8 @@ function chooseLesson(id: string) {
   compareDraft.value = undefined
   draft.value = undefined
   phase.value = undefined
+  publication.value = undefined
+  confirmation.value = undefined
   revisions.value = []
   versionPhases.value = {}
   jobs.value = []
@@ -736,6 +755,22 @@ async function execute(action: Action, label: string) {
     }
     busy.value = false
   }
+}
+
+watch([lessonId, revision, () => publication.value?.active], () => {
+  confirmation.value = undefined
+})
+
+function confirmRelease() {
+  if (!confirmation.value) return
+  const action = confirmation.value
+  confirmation.value = undefined
+  const message = {
+    publish: '正式课节已发布',
+    rollback: '已恢复该版本',
+    archive: '已归档公开版本',
+  }
+  void execute(action, message[action.kind])
 }
 async function watchTask(options: RequestInit) {
   task.value = crypto.randomUUID()
@@ -1356,6 +1391,16 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
             >
               <p>
                 {{ attempt.status }} ·
+                <template v-if="attempt.jsonFormat">
+                  {{
+                    {
+                      'raw-object': '原始 JSON 格式合规',
+                      'fence-extracted': '原始格式含围栏 · 已提取 JSON',
+                      invalid: '原始 JSON 格式无效',
+                    }[attempt.jsonFormat]
+                  }}
+                  ·
+                </template>
                 {{ attempt.validation || '未进入结构校验'
                 }}<template v-if="attempt.response?.httpStatus">
                   · HTTP {{ attempt.response.httpStatus }} ·
@@ -1977,7 +2022,107 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
             >
               从当前版本创建草稿
             </button>
-            <template v-if="lessonId === testLesson">
+            <section
+              v-if="publication"
+              class="studio-details"
+              aria-labelledby="publication-title"
+            >
+              <h3 id="publication-title">正式发布</h3>
+              <p>
+                所选课件 v{{ draft.revision }} ·
+                {{ phase ? phaseNames[phase] : '' }}
+              </p>
+              <p>
+                {{
+                  publication.active
+                    ? `当前公开 v${publication.active}`
+                    : '暂无 Studio 正式版本'
+                }}
+              </p>
+              <p>
+                {{
+                  publication.reviewRequired
+                    ? publication.reviewPassed
+                      ? '技术与中文教学审核通过'
+                      : '技术与中文教学审核待通过'
+                    : '沿用该版本的审核记录'
+                }}
+              </p>
+              <p>
+                课件校验 ·
+                {{ publication.validationError ?? '结构、评分和教学环节通过' }}
+              </p>
+              <p v-if="!publication.prerequisites.length">无需先修</p>
+              <ul v-else aria-label="先修课节">
+                <li v-for="prior in publication.prerequisites" :key="prior.id">
+                  {{ prior.title }} ·
+                  {{ prior.available ? '已正式开放' : '等待正式发布' }}
+                </li>
+              </ul>
+              <p v-if="phase === 'published' && publication.dependents.length">
+                归档前请先归档依赖课节：{{ publication.dependents.join('、') }}
+              </p>
+              <template v-if="confirmation">
+                <p role="status">
+                  核对 v{{ confirmation.revision }}
+                  与上方先修后，确认更新学习工作区。
+                </p>
+                <button
+                  type="button"
+                  :disabled="busy || running"
+                  @click="confirmRelease"
+                >
+                  确认{{ releaseLabels[confirmation.kind] }}
+                </button>
+                <button type="button" @click="confirmation = undefined">
+                  取消
+                </button>
+              </template>
+              <button
+                v-else-if="
+                  phase === 'reviewed' ||
+                  phase === 'archived' ||
+                  phase === 'published'
+                "
+                type="button"
+                :disabled="
+                  busy ||
+                  running ||
+                  (phase === 'published'
+                    ? !!publication.dependents.length
+                    : !publication.ready)
+                "
+                @click="
+                  confirmation = {
+                    kind:
+                      phase === 'reviewed'
+                        ? 'publish'
+                        : phase === 'archived'
+                          ? 'rollback'
+                          : 'archive',
+                    revision: draft.revision,
+                    confirmedActive: publication.active,
+                  }
+                "
+              >
+                {{
+                  releaseLabels[
+                    phase === 'reviewed'
+                      ? 'publish'
+                      : phase === 'archived'
+                        ? 'rollback'
+                        : 'archive'
+                  ]
+                }}
+              </button>
+              <a
+                v-if="phase === 'published'"
+                class="button"
+                :href="'/workspace/classroom#' + lessonId"
+                >打开正式课堂</a
+              >
+            </section>
+            <template v-else-if="lessonId === testLesson">
               <button
                 v-if="phase === 'reviewed'"
                 type="button"

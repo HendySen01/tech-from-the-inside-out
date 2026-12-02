@@ -4,7 +4,11 @@ import UiIcon from '../components/UiIcon.vue'
 import { coursesPayload, type CourseSummary } from '../../shared/courses'
 import { javascript } from '../../shared/javascript'
 import { useLearningScope } from './learning-scope'
-import { formalLessons, lessons, type LessonId } from './lessons'
+import {
+  lessons as bundledLessons,
+  type LearningLesson,
+  type LessonId,
+} from './lessons'
 import { javascriptOutline } from '../../shared/javascript-outline'
 import { presets } from '../../shared/simulation'
 
@@ -12,10 +16,16 @@ const props = defineProps<{
   completed: LessonId[]
   courseLink: string
   resuming: boolean
+  lessons: LearningLesson[]
 }>()
 const { pageUrl } = useLearningScope()
 const moduleComplete = computed(() =>
-  formalLessons.every(({ id }) => props.completed.includes(id)),
+  props.lessons
+    .filter(({ stage }) => stage === 'formal')
+    .every(({ id }) => props.completed.includes(id)),
+)
+const formalCount = computed(
+  () => props.lessons.filter(({ stage }) => stage === 'formal').length,
 )
 const totalLessons = javascriptOutline.reduce(
   (count, module) => count + module.lessons.length,
@@ -27,18 +37,18 @@ const courseModule = computed(() =>
   course.value?.modules.find(({ slug }) => slug === javascript.module.slug),
 )
 const catalogLessons = computed(() => {
-  if (!courseModule.value) return lessons
-  return courseModule.value.lessons.flatMap((entry) => {
-    const lesson = lessons.find(({ id }) => id === entry.slug)
-    return lesson
-      ? [
-          {
-            ...lesson,
-            title: entry.title,
-            duration: `${entry.durationMinutes} 分钟`,
-          },
-        ]
-      : []
+  return props.lessons.map((lesson) => {
+    const entry = courseModule.value?.lessons.find(
+      ({ slug, stage }) =>
+        slug === lesson.id && (!stage || stage === lesson.stage),
+    )
+    return entry
+      ? {
+          ...lesson,
+          title: entry.title,
+          duration: `${entry.durationMinutes} 分钟`,
+        }
+      : lesson
   })
 })
 
@@ -58,8 +68,14 @@ onMounted(async () => {
           ({ slug }) => slug === javascript.module.slug,
         )?.lessons
         return (
-          entries?.length === lessons.length &&
-          lessons.every(({ id }, index) => entries[index].slug === id)
+          !!entries &&
+          bundledLessons
+            .filter(({ stage }) => stage === 'formal')
+            .every(({ id }) =>
+              modules.some((module) =>
+                module.lessons.some(({ slug }) => slug === id),
+              ),
+            )
         )
       })
     }
@@ -131,7 +147,7 @@ const upcoming = [
           <span
             ><strong>{{ course?.title ?? javascript.title }}</strong
             ><small>{{
-              moduleComplete ? 'Module 1 已完成' : '进入课程'
+              moduleComplete ? '当前正课已完成' : '进入课程'
             }}</small></span
           >
           <UiIcon name="arrow" />
@@ -159,10 +175,14 @@ const upcoming = [
           <div>
             <h3>
               {{ course?.title ?? javascript.title }} ·
-              {{ courseModule?.title ?? javascript.module.title }}
+              {{
+                formalCount > 8
+                  ? '课节目录'
+                  : (courseModule?.title ?? javascript.module.title)
+              }}
             </h3>
             <p>
-              {{ formalLessons.length }} 节正式课 / {{ totalLessons }} 节规划 ·
+              {{ formalCount }} 节正式课 / {{ totalLessons }} 节规划 ·
               {{ Object.keys(presets).length }} 个实验室预设
             </p>
           </div>

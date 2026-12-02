@@ -12,7 +12,7 @@ import { transactionDatabaseProvider } from '../db/transactional.ts'
 import { readAuthEnv } from '../env.ts'
 import { generationCatalog, selectLesson, studioTestLesson } from './catalog.ts'
 import { performStudioAction, studioAction } from './studio-actions.ts'
-import { changeLifecycle } from './publication.ts'
+import { changeLifecycle, publicationStatus } from './publication.ts'
 import {
   hybridModularVersion,
   streamingModularVersion,
@@ -43,6 +43,7 @@ const lifecycle = z.strictObject({
     'rollback',
   ]),
   revision: z.number().int().min(1).max(99999),
+  confirmedActive: z.number().int().positive().nullable().optional(),
 })
 const revisionSchema = z.coerce.number().int().min(1).max(99999)
 const qualityReview = z.strictObject({
@@ -277,11 +278,15 @@ export function createStudioEndpoint(
           return jsonError('question_not_found', 404)
         }
         const qualityReviews = row ? await quality(row.revision) : []
+        const publication = row
+          ? await publicationStatus(db, target, row)
+          : undefined
         if (specified)
           return json({
             draft: row?.content,
             phase: row?.phase,
             qualityReviews,
+            publication,
           })
         const [versions, jobs, runs, active, paidState, modelTotals] =
           await Promise.all([
@@ -297,6 +302,7 @@ export function createStudioEndpoint(
         return json({
           draft: row?.content,
           qualityReviews,
+          publication,
           phase: row?.phase,
           revisions: versions.map(({ revision }) => revision),
           versions,
@@ -635,6 +641,7 @@ export function createStudioEndpoint(
                 actor,
                 action.kind,
                 action.revision,
+                action.confirmedActive,
               )
             }
           })

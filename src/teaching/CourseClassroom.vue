@@ -17,6 +17,8 @@ const props = withDefaults(
     trackCompletion?: boolean
     previewLessonIds?: string[]
     outlineUrl?: string
+    releasedVersions?: Record<string, number>
+    lessonNumbers?: Record<string, number>
   }>(),
   { completed: () => [], previewLessonIds: () => [] },
 )
@@ -65,6 +67,9 @@ const selected = computed(() => {
 const index = computed(() => lessons.value.indexOf(selected.value))
 const previous = computed(() => lessons.value[index.value - 1]?.lesson)
 const next = computed(() => lessons.value[index.value + 1]?.lesson)
+const releasedVersion = computed(
+  () => selected.value && props.releasedVersions?.[selected.value.lesson.id],
+)
 const sections = computed(
   () =>
     selected.value?.lesson.blocks.flatMap((block) => {
@@ -110,6 +115,10 @@ function onHashChange() {
   void followAnchor()
 }
 
+watch(releasedVersion, (version) => {
+  if (version && fragment()) void followAnchor(true)
+})
+
 let initialFocusTimer = 0
 
 function followInitialAnchor() {
@@ -139,12 +148,13 @@ onUnmounted(() => {
   </header>
   <LessonRenderer
     v-else-if="selected"
-    :key="selected.lesson.id"
+    :key="selected.lesson.id + ':' + (releasedVersion ?? 'bundled')"
+    :released-version="releasedVersion"
     :course="parsed.data.course"
     :lesson="selected.lesson"
     :module-title="selected.moduleTitle"
     :mark="selected.mark"
-    :lesson-number="index + 1"
+    :lesson-number="lessonNumbers?.[selected.lesson.id] ?? index + 1"
     :preview="previewLessonIds.includes(selected.lesson.id)"
     :completed="completed.includes(selected.lesson.id)"
     :track-completion="trackCompletion"
@@ -205,7 +215,9 @@ onUnmounted(() => {
                       >–</template
                     >
                     <template v-else>{{
-                      String(lessonIndex + 1).padStart(2, '0')
+                      String(
+                        lessonNumbers?.[lesson.id] ?? lessonIndex + 1,
+                      ).padStart(2, '0')
                     }}</template>
                   </span>
                   {{ lesson.title }}

@@ -1,5 +1,6 @@
 import { z } from 'zod/mini'
 import { javascript } from './javascript.ts'
+import { javascriptOutlineLessons } from './javascript-outline.ts'
 import { moduleOneQuizzes } from './module-one-quizzes.ts'
 import { presetIds, type PresetId } from './simulation.ts'
 
@@ -7,8 +8,11 @@ export const learningCourse = {
   course: javascript.slug,
   version: javascript.version,
 }
-export const lessonIds = javascript.lessons.map(({ id }) => id)
-export type LessonId = (typeof lessonIds)[number]
+export type LessonId =
+  (typeof javascript.lessons)[number]['id'] | `lesson-${string}`
+export const lessonIds = javascriptOutlineLessons.map(
+  ({ id }) => id as LessonId,
+)
 
 export const quizzes = {
   ...moduleOneQuizzes,

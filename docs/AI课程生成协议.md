@@ -202,4 +202,10 @@ Phase 04B.2R 的 Studio 使用当时的本机验收开关试跑第 09 课。数�
 }
 ```
 
+### 第 11 课的失败诊断
+
+- 实验 JSON 必须包含 `lookupTitle`、`lookupPrompt`、`comparisonTitle` 和 `comparisonPrompt`。生成提示逐项列出四个字段。缺字段保留原始失败，作者可在任务记录中补齐并说明校订。
+- 单层 `json` 围栏须完整包住一个合法 JSON 对象。任务回执分别记录原始 JSON 合规、提取围栏或格式无效，以及后续结构或业务校验结果。回执中的原文始终按供应商响应保存。
+- 作用域独立实践的 `starterCode` 要包含学生将要移动的具名函数定义及调用。服务端进行编译语法和定义检查，参考步骤仍由模型或作者填写。起始代码交给课堂作为文本展示。
+
 [生成协议与本地校验](../server/course-generation/modular-protocol.ts)

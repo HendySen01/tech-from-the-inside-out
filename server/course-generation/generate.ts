@@ -131,6 +131,10 @@ type UnitRequest<T, R> = Pick<
   outputFormat?: 'text'
   onProgress?: (unit: string | undefined, progress: StreamProgress) => void
   references?: Reference[]
+  prepareJson?: (raw: string) => {
+    text: string
+    format: NonNullable<Attempt['jsonFormat']>
+  }
   validate: (raw: string) => T
   save: (
     output: T,
@@ -156,6 +160,7 @@ export async function runGeneration<T, R>({
   outputFormat,
   onProgress,
   references,
+  prepareJson,
   validate,
   save,
 }: UnitRequest<T, R>): Promise<R> {
@@ -236,6 +241,7 @@ export async function runGeneration<T, R>({
       let errorBody: string | undefined
       let envelope: string | undefined
       let validation: Attempt['validation']
+      let jsonFormat: Attempt['jsonFormat']
       let diagnostic: string | undefined
       const recordAttempt = async (status: Attempt['status']) => {
         const archive = (suffix: string, text: string) => {
@@ -263,6 +269,7 @@ export async function runGeneration<T, R>({
           }),
           elapsedMs: Math.round(performance.now() - started),
           validation,
+          jsonFormat,
           diagnostic,
           response: responseDetails,
         })
@@ -308,7 +315,9 @@ export async function runGeneration<T, R>({
           throw new ModelError('oversized', usage)
         if (!response.text.trim()) throw new ModelError('blank', usage)
         try {
-          output = validate(response.text)
+          const prepared = prepareJson?.(response.text)
+          jsonFormat = prepared?.format
+          output = validate(prepared?.text ?? response.text)
           validation = 'passed'
         } catch (error) {
           validation =

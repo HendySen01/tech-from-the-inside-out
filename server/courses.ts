@@ -1,6 +1,8 @@
 import { and, asc, desc, eq, isNotNull, isNull, or } from 'drizzle-orm'
 import { coursesPayload, type CourseSummary } from '../shared/courses.ts'
 import { javascript } from '../shared/javascript.ts'
+import { javascriptOutlineLessons } from '../shared/javascript-outline.ts'
+import { readOfficialReleases } from './course-generation/publication.ts'
 import { databaseProvider, type Database } from './db/runtime.ts'
 import {
   courses,
@@ -108,6 +110,46 @@ async function readCourses(db: Database) {
         durationMinutes,
         stage,
       }))
+    if (current) {
+      const releases = await readOfficialReleases(db)
+      const active = new Map(releases.map(({ lesson }) => [lesson.id, lesson]))
+      publishedModule.lessons = publishedModule.lessons.filter(
+        ({ slug }) => !active.has(slug),
+      )
+      const modules = new Map([[0, publishedModule]])
+      for (const entry of javascriptOutlineLessons) {
+        const lesson = active.get(entry.id)
+        if (!lesson) continue
+        let module = modules.get(entry.moduleIndex)
+        if (!module) {
+          module = {
+            slug: `javascript-module-${entry.moduleIndex + 1}`,
+            title: entry.module,
+            description: '',
+            lessons: [],
+          }
+          modules.set(entry.moduleIndex, module)
+          current.modules.push(module)
+        }
+        module.lessons.push({
+          slug: lesson.id,
+          title: lesson.title,
+          description: lesson.objectives[0],
+          durationMinutes: lesson.durationMinutes ?? 15,
+          stage: 'formal',
+        })
+      }
+      const positions = new Map(
+        javascriptOutlineLessons.map(({ id, number }) => [id, number]),
+      )
+      publishedModule.lessons.sort(
+        (left, right) =>
+          (left.stage === 'preview' ? 100 : 0) +
+          (positions.get(left.slug) ?? 0) -
+          ((right.stage === 'preview' ? 100 : 0) +
+            (positions.get(right.slug) ?? 0)),
+      )
+    }
   }
   return coursesPayload.parse({ courses: result })
 }

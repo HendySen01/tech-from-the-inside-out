@@ -1,5 +1,7 @@
 import { jsonError, privateHeaders } from '../auth/request.ts'
 import {
+  readOfficialLesson,
+  readOfficialReleases,
   readPublishedLesson,
   studioTestCourse,
 } from '../course-generation/publication.ts'
@@ -13,13 +15,26 @@ export function createPublishedLessonEndpoint(
     if (request.method !== 'GET')
       return jsonError('method_not_allowed', 405, { Allow: 'GET' })
     const query = new URL(request.url).searchParams
-    if (query.get('course') !== studioTestCourse)
+    const course = query.get('course')
+    if (course !== studioTestCourse && course !== 'javascript')
       return jsonError('lesson_not_found', 404)
     try {
-      const published = await readPublishedLesson(await database())
-      if (!published) return jsonError('lesson_not_found', 404)
       const json = (data: unknown) =>
         Response.json(data, { headers: privateHeaders })
+      const db = await database()
+      const id = query.get('lesson')
+      if (course === 'javascript' && !id && !feedback)
+        return json(await readOfficialReleases(db))
+      const revision = Number(query.get('version'))
+      if (feedback && (!Number.isSafeInteger(revision) || revision < 1))
+        return jsonError('question_not_found', 404)
+      const published =
+        course === studioTestCourse
+          ? await readPublishedLesson(db)
+          : id
+            ? await readOfficialLesson(db, id, feedback ? revision : undefined)
+            : undefined
+      if (!published) return jsonError('lesson_not_found', 404)
       if (!feedback)
         return json({ version: published.version, lesson: published.lesson })
       const question = query.get('question')
@@ -41,4 +56,12 @@ export function createPublishedLessonEndpoint(
       return jsonError('course_unavailable', 503)
     }
   }
+}
+
+export function usesPublishedFeedback(request: Request) {
+  const query = new URL(request.url).searchParams
+  return (
+    query.get('course') === studioTestCourse ||
+    (query.get('course') === 'javascript' && query.has('lesson'))
+  )
 }

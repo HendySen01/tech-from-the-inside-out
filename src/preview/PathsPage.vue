@@ -2,74 +2,105 @@
 import { useLearningScope } from './learning-scope'
 import { computed, ref } from 'vue'
 import UiIcon from '../components/UiIcon.vue'
-import { javascriptOutline } from '../../shared/javascript-outline'
-import { formalLessons, lessonEdges, lessons, type LessonId } from './lessons'
+import {
+  javascriptOutline,
+  javascriptOutlineLessons,
+} from '../../shared/javascript-outline'
+import type { LearningLesson, LessonId } from './lessons'
 
-const props = defineProps<{ completed: LessonId[] }>()
-const selected = ref<LessonId>(formalLessons[0].id)
+const props = defineProps<{
+  completed: LessonId[]
+  lessons: LearningLesson[]
+}>()
+const formalLessons = computed(() =>
+  props.lessons.filter(({ stage }) => stage === 'formal'),
+)
+const lessonEdges = computed(() =>
+  props.lessons.flatMap(({ id, prerequisites }) =>
+    prerequisites.map((from) => ({ from, to: id })),
+  ),
+)
+const selected = ref<LessonId>(formalLessons.value[0].id)
 const listMode = ref(false)
 const node = computed(
-  () => lessons.find(({ id }) => id === selected.value) ?? lessons[0],
+  () =>
+    props.lessons.find(({ id }) => id === selected.value) ?? props.lessons[0],
 )
 const prerequisites = computed(() =>
-  lessons.filter(({ id }) =>
-    lessonEdges.some(({ from, to }) => from === id && to === selected.value),
+  props.lessons.filter(({ id }) =>
+    lessonEdges.value.some(
+      ({ from, to }) => from === id && to === selected.value,
+    ),
   ),
 )
 const subsequent = computed(() =>
-  lessons.filter(({ id }) =>
-    lessonEdges.some(({ from, to }) => from === selected.value && to === id),
+  props.lessons.filter(({ id }) =>
+    lessonEdges.value.some(
+      ({ from, to }) => from === selected.value && to === id,
+    ),
   ),
 )
 
 const formalCompleted = computed(
-  () => formalLessons.filter(({ id }) => props.completed.includes(id)).length,
+  () =>
+    formalLessons.value.filter(({ id }) => props.completed.includes(id)).length,
 )
-const graphHeight = Math.ceil(formalLessons.length / 2) * 110
-const nodes = formalLessons.map((lesson, index) => {
-  const row = Math.floor(index / 2)
-  const left = index % 2 === row % 2
-  return { lesson, x: left ? 120 : 380, y: 55 + row * 110 }
-})
-const connections = lessonEdges.flatMap(({ from, to }) => {
-  const start = nodes.find(({ lesson }) => lesson.id === from)
-  const end = nodes.find(({ lesson }) => lesson.id === to)
-  if (!start || !end) return []
-  const direction = Math.sign(end.x - start.x)
-  const path =
-    start.y === end.y
-      ? `M ${start.x + direction * 70} ${start.y} H ${end.x - direction * 76}`
-      : `M ${start.x} ${start.y + 34} V ${end.y - 39}`
-  return [{ from, to, path }]
-})
+const graphHeight = computed(
+  () => Math.ceil(formalLessons.value.length / 2) * 110,
+)
+const nodes = computed(() =>
+  formalLessons.value.map((lesson, index) => {
+    const row = Math.floor(index / 2)
+    const left = index % 2 === row % 2
+    return { lesson, x: left ? 120 : 380, y: 55 + row * 110 }
+  }),
+)
+const connections = computed(() =>
+  lessonEdges.value.flatMap(({ from, to }) => {
+    const start = nodes.value.find(({ lesson }) => lesson.id === from)
+    const end = nodes.value.find(({ lesson }) => lesson.id === to)
+    if (!start || !end) return []
+    const direction = Math.sign(end.x - start.x)
+    const path =
+      start.y === end.y
+        ? `M ${start.x + direction * 70} ${start.y} H ${end.x - direction * 76}`
+        : `M ${start.x} ${start.y + 34} V ${end.y - 39}`
+    return [{ from, to, path }]
+  }),
+)
 const { pageUrl } = useLearningScope()
-const outline = javascriptOutline.map(({ title, lessons: entries }, index) => ({
-  title,
-  open: index === 0,
-  entries: entries.map((entry) => ({
-    title: entry.title,
-    lesson:
-      'lessonId' in entry
-        ? lessons.find(({ id }) => id === entry.lessonId)
-        : undefined,
+const outline = computed(() =>
+  javascriptOutline.map(({ title }, index) => ({
+    title,
+    open:
+      index === 0 ||
+      javascriptOutlineLessons.some(
+        (entry) =>
+          entry.moduleIndex === index &&
+          formalLessons.value.some(({ id }) => id === entry.id),
+      ),
+    entries: javascriptOutlineLessons
+      .filter(({ moduleIndex }) => moduleIndex === index)
+      .map((entry) => ({
+        title: entry.title,
+        lesson: props.lessons.find(({ id }) => id === entry.id),
+      })),
   })),
-}))
+)
 </script>
 
 <template>
   <header class="page-intro">
     <p class="eyebrow"><UiIcon name="paths" /> JAVASCRIPT CURRICULUM</p>
     <h1 id="project-title">学习路线</h1>
-    <p>
-      先完成 Values &amp; Objects 的八节正课，再预习词法作用域与函数调用栈。
-    </p>
+    <p>从值与对象开始，沿先修关系学习已开放的课节。</p>
   </header>
   <div class="path-grid">
     <section class="panel path-board" aria-labelledby="path-heading">
       <div class="section-bar">
         <span class="js-mark">JS</span>
         <div>
-          <h2 id="path-heading">Module 1 · 值与对象</h2>
+          <h2 id="path-heading">JavaScript · 已开放正课</h2>
           <p>
             {{ formalCompleted }} / {{ formalLessons.length }} 节正式课已完成
           </p>
@@ -242,7 +273,12 @@ const outline = javascriptOutline.map(({ title, lessons: entries }, index) => ({
     aria-labelledby="outline-title"
   >
     <h2 id="outline-title">JavaScript 八模块总纲</h2>
-    <p>Module 1 正式开放。后续 48 节正课待开放，两节已有预习可进入。</p>
+    <p>
+      {{ formalLessons.length }} 节正课已开放，{{
+        javascriptOutlineLessons.length - formalLessons.length
+      }}
+      节正课待开放。
+    </p>
     <details v-for="module in outline" :key="module.title" :open="module.open">
       <summary>{{ module.title }}</summary>
       <ol>

@@ -89,3 +89,25 @@ export const javascriptOutline = [
     ],
   },
 ] as const
+
+type OutlineEntry = { lessonId?: string; title: string }
+
+function outlineLessonId(entry: OutlineEntry, number: number) {
+  return entry.lessonId ?? 'lesson-' + String(number).padStart(2, '0')
+}
+
+export const javascriptOutlineLessons = javascriptOutline
+  .flatMap(({ title: module, lessons }, moduleIndex) =>
+    (lessons as readonly OutlineEntry[]).map((entry) => ({
+      entry,
+      module,
+      moduleIndex,
+    })),
+  )
+  .map(({ entry, module, moduleIndex }, index) => ({
+    id: outlineLessonId(entry, index + 1),
+    title: entry.title,
+    number: index + 1,
+    module,
+    moduleIndex,
+  }))

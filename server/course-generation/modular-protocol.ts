@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import { Script } from 'node:vm'
 import { teachingBlock } from '../../shared/teaching/schema.ts'
 import {
   acceptedLessons,
@@ -373,6 +374,37 @@ function objectiveList(target: GenerationLesson, planning: Plan) {
   return [target.objective, ...planning.additionalObjectives]
 }
 
+export function prepareModuleJson(raw: string) {
+  const fence = raw.trim().match(/^```json[ \t]*\r?\n([\s\S]*?)\r?\n```$/i)
+  const text = fence?.[1] ?? raw
+  try {
+    const value: unknown = JSON.parse(text)
+    if (value && typeof value === 'object' && !Array.isArray(value))
+      return {
+        text,
+        format: fence ? ('fence-extracted' as const) : ('raw-object' as const),
+      }
+  } catch {
+    // The validation step reports the JSON parser's diagnostic.
+  }
+  return { text: raw, format: 'invalid' as const }
+}
+
+function validateScopeStarter(code: string) {
+  try {
+    // Compiling checks syntax only. Generated code is never executed here.
+    new Script(code)
+  } catch {
+    throw new Error(
+      'practice.starterCode：请输入语法完整的 JavaScript 起始代码。',
+    )
+  }
+  if (!/^\s*function\s+[$\w]+\s*\(/m.test(code))
+    throw new Error(
+      'practice.starterCode：补齐独立运行所需的具名函数定义，供学生移动定义位置。',
+    )
+}
+
 export function validateUnit(
   raw: string,
   unit: ModelUnit,
@@ -382,14 +414,10 @@ export function validateUnit(
   streaming = false,
   production = false,
 ): Parts {
-  const assessmentJson =
-    hybrid && streaming && production && unit === 'assessment'
-      ? raw.trim().match(/^```json\r?\n([\s\S]*?)\r?\n```$/i)?.[1]
-      : undefined
   let json: unknown =
     hybrid && unit === 'body'
       ? parseBodyMarkdown(raw)
-      : JSON.parse(assessmentJson ?? raw)
+      : JSON.parse(prepareModuleJson(raw).text)
   requireSafeText(json)
   if (hybrid && unit === 'assessment') {
     if (streaming && target.id === 'lesson-10') {
@@ -404,9 +432,12 @@ export function validateUnit(
         practice: [{ ...practice, source: starterCode }],
         review: [functionValue, chooseForm],
       })
-    } else if (streaming && production)
-      json = compactAssessmentParts(compactAssessment.parse(json))
-    else json = materializeAssessment(hybridAssessment.parse(json))
+    } else if (streaming && production) {
+      const assessment = compactAssessment.parse(json)
+      if (target.id === 'scope')
+        validateScopeStarter(assessment.practice.starterCode)
+      json = compactAssessmentParts(assessment)
+    } else json = materializeAssessment(hybridAssessment.parse(json))
   }
   if (unit === 'plan') {
     const result = plan.parse(json)
@@ -568,7 +599,7 @@ export function modularPrompt(
       : returnLab
         ? '设计一个数字翻倍的箭头函数实验。写一个简短的标题和引导预测的 prompt，不提前公布结果。input 给出能试负数、零和正数的整数范围与非零初值（min 为 -20 至 -1，max 为 1 至 20）。cases 为 expression、block-return、block-no-return 各给一个清楚的中文标签，按适合观察的顺序排列。程序依据 form 生成代码、操作步骤、连线和输出。'
         : lexicalLab
-          ? '写好两个实验的标题和引导问题。第一项使用课前已有 rate 和 total 逐层查找图解，第二项让学生比较同一块内调用下 read 定义在块外或块内。程序已提供全部源码、状态和打印结果。引导先预测，再单步观察命中和未命中。'
+          ? '只返回含四个必填字符串的 JSON 对象：lookupTitle（查找标题）、lookupPrompt（查找引导）、comparisonTitle（对照标题）、comparisonPrompt（对照引导）。第一项使用课前已有 rate 和 total 逐层查找图解，第二项让学生比较同一块内调用下 read 定义在块外或块内。程序已提供全部源码、状态和打印结果。引导先预测，再单步观察命中和未命中。提交前逐项核对四个字段。'
           : projectedLab
             ? '设计两到三个可单步对比的模拟方案。stateLabel 指明关注的状态，每个步骤给出源码行号、观察指引、真实状态和本步打印的整数、布尔值或字符串 output；本步未打印时 output 为 null。对象等复杂状态写在 state 或步骤说明中。每行代码单独填入数组，省略空行；核对源码行、状态和输出。程序生成组件、状态节点和操作。'
             : compactEvaluation
@@ -585,6 +616,9 @@ export function modularPrompt(
     hybrid && unit === 'assessment' && !compactEvaluation
       ? '分析和实践提示用普通字符串。预测题代码、现象和目标必须一致。练习要求自己修改调用、预测并验证输出，并提供可核对的参考。'
       : undefined,
+    compactEvaluation &&
+      target.id === 'scope' &&
+      'practice.starterCode 必须是可独立复制运行的完整程序，包含初始绑定、具名函数定义和调用。学生只移动函数定义位置，调用行留在原位置。检查起始代码中的函数调用已有定义，勿把预测题的代码当作前提。',
     !evidence &&
       '正文代码和图解仅用于教学展示。只能链接至 links 列出的课节。不要填写块、活动或选项 ID。',
   ]
@@ -648,7 +682,22 @@ export function modularPrompt(
                 : '',
             ].filter(Boolean)
           : undefined,
-    assessmentExample: compactEvaluation ? compactAssessmentExample : undefined,
+    assessmentExample: compactEvaluation
+      ? target.id === 'scope'
+        ? {
+            ...compactAssessmentExample,
+            practice: {
+              title: '移动函数定义',
+              task: '先预测输出，再把 read 的定义移入块内。保持调用行的位置，比较修改前后的输出。',
+              starterCode:
+                'const value = 1;\nfunction read() { return value; }\n{\n  const value = 2;\n  console.log(read());\n}',
+              reference:
+                '移动整段函数定义到块内，输出由 1 变为 2。定义位置改变了查找路径。',
+              objectives: [0],
+            },
+          }
+        : compactAssessmentExample
+      : undefined,
     curriculum:
       evidence && unit === 'plan'
         ? generationCatalog

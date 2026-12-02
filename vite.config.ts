@@ -8,7 +8,10 @@ import { transactionDatabaseProvider } from './server/db/transactional.ts'
 import { createLearningEndpoint } from './server/learning/http.ts'
 import { lessonFeedback } from './server/teaching/feedback.ts'
 import { createStudioEndpoint } from './server/course-generation/studio-http.ts'
-import { createPublishedLessonEndpoint } from './server/teaching/published.ts'
+import {
+  createPublishedLessonEndpoint,
+  usesPublishedFeedback,
+} from './server/teaching/published.ts'
 
 export default defineConfig(({ mode, command, isPreview }) => {
   const env = loadEnv(mode, process.cwd(), [
@@ -31,7 +34,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
   const publishedLesson = createPublishedLessonEndpoint(env, database)
   const handlePublished = toNodeHandler(publishedLesson)
   const handleFeedback = toNodeHandler(async (request) =>
-    new URL(request.url).searchParams.get('course') === 'studio-test'
+    usesPublishedFeedback(request)
       ? publishedLesson(request, true)
       : lessonFeedback(request),
   )

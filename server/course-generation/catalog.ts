@@ -1,5 +1,8 @@
 import { readFileSync } from 'node:fs'
-import { javascriptOutline } from '../../shared/javascript-outline.ts'
+import {
+  javascriptOutline,
+  javascriptOutlineLessons,
+} from '../../shared/javascript-outline.ts'
 import { experiments } from '../../shared/learning.ts'
 import { presets, type PresetId } from '../../shared/simulation.ts'
 import { javascriptContent } from '../../src/teaching/content/javascript.ts'
@@ -10,14 +13,8 @@ const documentation = (filename: URL) =>
 const rows = documentation(
   new URL('../../docs/课程/JavaScript-from-the-Inside-Out.md', import.meta.url),
 ).split('\n')
-const outline = javascriptOutline.flatMap(({ title: module, lessons }) =>
-  lessons.map((lesson) => ({ ...lesson, module })),
-)
-const ids = outline.map((entry, index) =>
-  'lessonId' in entry
-    ? String(entry.lessonId)
-    : 'lesson-' + String(index + 1).padStart(2, '0'),
-)
+const outline = javascriptOutlineLessons
+const ids = outline.map(({ id }) => id)
 const presetByLesson: Partial<Record<string, readonly PresetId[]>> = {
   'value-types': experiments['type-labels'],
   values: experiments['primitive-values'],

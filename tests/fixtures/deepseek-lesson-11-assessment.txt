@@ -1,0 +1,70 @@
+```json
+{
+  "prediction": {
+    "title": "先预测输出",
+    "question": "下面的代码会打印什么？",
+    "code": "const value = 1;\nfunction read() {\n  return value;\n}\n{\n  const value = 2;\n  console.log(read());\n}",
+    "options": [
+      "1",
+      "2",
+      "ReferenceError",
+      "undefined"
+    ],
+    "answer": 0,
+    "hint": "read 的定义位置在哪里？它看到的 value 是从哪个作用域开始的？",
+    "explanation": "read 定义在块外，它的外层词法作用域是全局（脚本）作用域，那里的 value 是 1。块内声明的 value = 2 与 read 没有词法上的关联。调用位置在块内并不会改变查找路径，所以打印 1。",
+    "objectives": [
+      0,
+      1,
+      2
+    ]
+  },
+  "practice": {
+    "title": "把 read 定义移入块内",
+    "task": "保持调用不变，只把 read 的定义移到块内（放在 const value = 2 之后）。先写出预测，再运行比较结果。",
+    "starterCode": "const value = 1;\n{\n  const value = 2;\n  console.log(read());\n}",
+    "reference": "const value = 1;\n{\n  const value = 2;\n  function read() {\n    return value;\n  }\n  console.log(read());\n}\n此时 read 定义在块内，它的词法外层是块作用域，所以查找 value 时先在块内命中 2，输出 2。",
+    "objectives": [
+      0,
+      1,
+      2
+    ]
+  },
+  "understanding": {
+    "title": "调用位置不能决定查找",
+    "question": "函数 read 定义在块外并引用 value。为什么在块内调用 read() 时，块内的同名 value 绑定不会被命中？",
+    "options": [
+      "因为函数记录的词法外层在定义时确定，调用者作用域不会成为它的外层。",
+      "因为块内 value 用 const 声明，而函数只能读取外层用 var 声明的绑定。",
+      "因为函数调用时先在调用点查找名字，再跳到定义位置继续找。",
+      "因为同名绑定在块内创建了新的全局变量，没有影响块外函数。"
+    ],
+    "answer": 0,
+    "hint": "函数带着自己的外层环境走，这个外层是什么时候固定下来的？",
+    "explanation": "普通函数在创建时保存 [[Environment]]，即定义位置所在的词法环境。调用时新建的环境以这个保存的环境为外层，不会插入调用者环境。所以 read 的外层始终指向块外的环境。",
+    "objectives": [
+      0,
+      1,
+      2
+    ]
+  },
+  "transfer": {
+    "title": "模块顶层绑定",
+    "question": "每个模块文件的顶层都有自己的作用域。两个模块都声明了 const rate = 2，A 模块从 B 模块导入函数 calc() 并在自己的顶层调用。calc 内部引用 rate。A 调用 calc() 时，calc 会看到哪个 rate？",
+    "options": [
+      "B 模块顶层的 rate",
+      "A 模块顶层的 rate",
+      "全局对象的 rate",
+      "调用所在的栈帧里的 rate"
+    ],
+    "answer": 0,
+    "hint": "函数定义在哪个模块，它的词法外层就固定在哪个模块。",
+    "explanation": "calc 定义在 B 模块，创建时保存的词法环境是 B 模块顶层环境。A 导入并调用它，并不会改变这个保存的外层。因此 calc 内部的 rate 解析到 B 模块的 rate。",
+    "objectives": [
+      0,
+      1,
+      2
+    ]
+  }
+}
+```

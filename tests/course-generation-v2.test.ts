@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, vi } from 'vitest'
@@ -23,12 +23,15 @@ import { type StreamProgress } from '../server/course-generation/responses-strea
 import {
   materialize,
   modularPrompt,
+  prepareModuleJson,
   units,
   validateUnit,
 } from '../server/course-generation/modular-protocol.ts'
 import { labFrames } from '../shared/teaching/configured-lab.ts'
 import { responsesOutputSchema } from '../server/course-generation/responses-schema.ts'
 import { performStudioAction } from '../server/course-generation/studio-actions.ts'
+import { runGeneration } from '../server/course-generation/generate.ts'
+import { mockProvider } from '../server/course-generation/mock.ts'
 import {
   studioJobs,
   studioRaw,
@@ -859,6 +862,75 @@ test('materializes the two Lesson 11 traces without accepting model-defined exec
       frames.slice(0, -1).every((frame) => !frame.output.length),
     ),
   ).toBe(true)
+})
+
+test('keeps Lesson 11 raw failures and distinguishes fenced JSON from passing content', async () => {
+  const target = selectLesson('javascript', '11')
+  const fixture = (unit: string) =>
+    readFileSync(
+      new URL(`./fixtures/deepseek-lesson-11-${unit}.txt`, import.meta.url),
+      'utf8',
+    )
+  const plan = {
+    additionalObjectives: [],
+    priorKnowledge: ['函数调用'],
+    scenario: '比较同名绑定',
+    durationMinutes: 20,
+  }
+  const lab = fixture('lab')
+  expect(prepareModuleJson(lab).format).toBe('raw-object')
+  expect(() =>
+    validateUnit(lab, 'lab', target, plan, true, true, true),
+  ).toThrow(/comparisonTitle[\s\S]*comparisonPrompt/)
+  const assessment = fixture('assessment')
+  const prepared = prepareModuleJson(assessment)
+  expect(prepared.format).toBe('fence-extracted')
+  for (const raw of [
+    '```json\n[]\n```',
+    assessment + '\n' + assessment,
+    '以下是答案\n' + assessment,
+  ])
+    expect(prepareModuleJson(raw)).toEqual({ text: raw, format: 'invalid' })
+  const { prompt } = modularPrompt(target, 'assessment', plan, true, [], true)
+  const root = mkdtempSync(join(tmpdir(), 'scope-receipt-'))
+  const validate = (text: string) =>
+    validateUnit(text, 'assessment', target, plan, true, true, true)
+  const save = vi.fn(async () => ({ value: undefined }))
+  const run = (raw: string) =>
+    runGeneration({
+      root,
+      target,
+      prompt,
+      unit: 'assessment',
+      provider: mockProvider(target, undefined, undefined, undefined, raw),
+      signal: new AbortController().signal,
+      limits: { timeout: 1000, maxTokens: 4000, retries: 0 },
+      prepareJson: prepareModuleJson,
+      validate,
+      save,
+    })
+  await expect(run(assessment)).rejects.toThrow()
+  expect(save).not.toHaveBeenCalled()
+  const [failed] = studioJobs(root, target.id)
+  expect(failed.attempts[0]).toMatchObject({
+    jsonFormat: 'fence-extracted',
+    validation: 'rules-error',
+    diagnostic: expect.stringContaining('practice.starterCode'),
+  })
+  expect(studioRaw(root, target.id, failed.jobId, 0, 'raw')).toBe(assessment)
+  const passing =
+    '```json\n' +
+    JSON.stringify(JSON.parse(prompt.user).assessmentExample) +
+    '\n```'
+  await run(passing)
+  const passed = studioJobs(root, target.id).find(
+    ({ status }) => status === 'succeeded',
+  )!
+  expect(passed.attempts[0]).toMatchObject({
+    jsonFormat: 'fence-extracted',
+    validation: 'passed',
+  })
+  expect(studioRaw(root, target.id, passed.jobId, 0, 'raw')).toBe(passing)
 })
 
 test('builds the Lesson 50 Responses request without contacting its provider', async () => {

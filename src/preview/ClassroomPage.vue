@@ -1,17 +1,38 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { javascript } from '../../shared/javascript'
+import { javascriptOutlineLessons } from '../../shared/javascript-outline'
 import { lessonIds, type LessonId } from '../../shared/learning'
 import CourseClassroom from '../teaching/CourseClassroom.vue'
 import { javascriptContent } from '../teaching/content/javascript'
-import { previewLessonIds } from './lessons'
+import {
+  withOfficialReleases,
+  type OfficialRelease,
+} from '../../shared/teaching/releases'
 import { useLearningScope } from './learning-scope'
 
-defineProps<{ completed: LessonId[]; storageWarning: boolean }>()
+const props = defineProps<{
+  completed: LessonId[]
+  storageWarning: boolean
+  releases: OfficialRelease[]
+  previewLessonIds: string[]
+}>()
+const content = computed(() =>
+  withOfficialReleases(javascriptContent, props.releases),
+)
+const releases = computed(() =>
+  Object.fromEntries(
+    props.releases.map(({ version, lesson }) => [lesson.id, version]),
+  ),
+)
 const emit = defineEmits<{
   toggleComplete: [id: LessonId]
   lessonChange: [id: LessonId]
 }>()
 const expected = { id: javascript.slug, version: javascript.version }
+const lessonNumbers = Object.fromEntries(
+  javascriptOutlineLessons.map(({ id, number }) => [id, number]),
+)
 const { pageUrl } = useLearningScope()
 
 function toggleComplete(id: string) {
@@ -27,7 +48,9 @@ function lessonChange(id: string) {
 
 <template>
   <CourseClassroom
-    :content="javascriptContent"
+    :content="content"
+    :released-versions="releases"
+    :lesson-numbers="lessonNumbers"
     :expected="expected"
     :completed="completed"
     :storage-warning="storageWarning"

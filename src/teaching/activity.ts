@@ -3,6 +3,7 @@ import type { LessonAddress } from '../../shared/teaching/schema'
 
 export function workspaceLesson(address: LessonAddress) {
   if (
+    address.released ||
     address.course.id !== learningCourse.course ||
     address.course.version !== learningCourse.version
   )
@@ -15,5 +16,6 @@ export function localActivityKey(
   type: 'quiz' | 'practice',
   id: string,
 ) {
-  return `teaching.${address.course.id}.v${address.course.version}.${address.lessonId}.${type}.${id}`
+  const namespace = address.released ? 'release' : 'teaching'
+  return `${namespace}.${address.course.id}.v${address.course.version}.${address.lessonId}.${type}.${id}`
 }

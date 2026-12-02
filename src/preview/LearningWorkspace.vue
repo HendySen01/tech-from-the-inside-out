@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue'
 import UiIcon from '../components/UiIcon.vue'
 import type { WorkspaceUser } from '../../shared/auth'
 import { lessonIds } from '../../shared/learning'
@@ -13,11 +21,15 @@ import PathsPage from './PathsPage.vue'
 import PlaygroundPage from './PlaygroundPage.vue'
 import PublishedClassroom from './PublishedClassroom.vue'
 import {
-  formalLessons,
+  availableLessons,
   readProgress,
   saveProgress,
   type LessonId,
 } from './lessons'
+import {
+  officialReleases,
+  type OfficialRelease,
+} from '../../shared/teaching/releases'
 
 const props = defineProps<{
   path: string
@@ -56,13 +68,34 @@ const completed = computed(() =>
 )
 const legacy = sync ? readLegacyLearning(storageKey) : []
 const storageWarning = ref(false)
+const releases = shallowRef<OfficialRelease[]>([])
+const lessons = computed(() => availableLessons(releases.value))
+const formalLessons = computed(() =>
+  lessons.value.filter(({ stage }) => stage === 'formal'),
+)
+const releaseRequest = new AbortController()
+onMounted(async () => {
+  try {
+    const response = await fetch('/api/published-lesson?course=javascript', {
+      signal: releaseRequest.signal,
+    })
+    if (!response.ok) return
+    const result = officialReleases.safeParse(await response.json())
+    if (result.success && !releaseRequest.signal.aborted)
+      releases.value = result.data
+  } catch {
+    // Bundled lessons stay available while the publication service is unreachable.
+  }
+})
+onUnmounted(() => releaseRequest.abort())
 const formalCompleted = computed(
-  () => formalLessons.filter(({ id }) => completed.value.includes(id)).length,
+  () =>
+    formalLessons.value.filter(({ id }) => completed.value.includes(id)).length,
 )
 const nextLesson = computed(
   () =>
-    formalLessons.find(({ id }) => !completed.value.includes(id)) ??
-    formalLessons[0],
+    formalLessons.value.find(({ id }) => !completed.value.includes(id)) ??
+    formalLessons.value[0],
 )
 const lastPosition = computed(() => {
   const change = sync?.current('position')
@@ -72,7 +105,8 @@ const courseLink = computed(() => {
   const target = lastPosition.value
   if (target?.page === 'playground')
     return pageUrl(`playground?preset=${target.preset}`)
-  return pageUrl(`classroom#${target?.lesson ?? nextLesson.value.id}`)
+  const available = lessons.value.find(({ id }) => id === target?.lesson)
+  return pageUrl(`classroom#${available?.id ?? nextLesson.value.id}`)
 })
 
 function recordClassroomPosition(lesson: LessonId) {
@@ -100,7 +134,13 @@ function toggleComplete(id: LessonId) {
 
 if (sync) {
   watch([sync.ready, classroomLesson], ([ready, lesson]) => {
-    if (ready && lesson && page.value.id === 'classroom')
+    const requested = location.hash.slice(1).split('--')[0]
+    if (
+      ready &&
+      lesson &&
+      page.value.id === 'classroom' &&
+      (!requested || requested === lesson)
+    )
       recordClassroomPosition(lesson)
   })
 }
@@ -219,12 +259,23 @@ onMounted(async () => {
           :completed="completed"
           :course-link="courseLink"
           :resuming="!!lastPosition"
+          :lessons="lessons"
         />
-        <PathsPage v-else-if="page.id === 'paths'" :completed="completed" />
+        <PathsPage
+          v-else-if="page.id === 'paths'"
+          :completed="completed"
+          :lessons="lessons"
+        />
         <ClassroomPage
           v-else-if="page.id === 'classroom' && !publishedClassroom"
           :completed="completed"
           :storage-warning="storageWarning"
+          :releases="releases"
+          :preview-lesson-ids="
+            lessons
+              .filter(({ stage }) => stage === 'preview')
+              .map(({ id }) => id)
+          "
           @toggle-complete="toggleComplete"
           @lesson-change="classroomLesson = $event"
         />

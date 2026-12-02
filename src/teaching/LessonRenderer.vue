@@ -19,12 +19,16 @@ const props = defineProps<{
   completed: boolean
   trackCompletion: boolean
   labelledBy?: string
+  releasedVersion?: number
 }>()
 const emit = defineEmits<{ toggleComplete: [id: string] }>()
 const { pageUrl } = useLearningScope()
 const address = computed(() => ({
-  course: props.course,
+  course: props.releasedVersion
+    ? { ...props.course, version: props.releasedVersion }
+    : props.course,
   lessonId: props.lesson.id,
+  released: props.releasedVersion !== undefined,
 }))
 const blocks = computed(() =>
   props.lesson.blocks.map((block) => ({

@@ -164,9 +164,10 @@ async function run() {
         .from(courseLessons)
         .where(eq(courseLessons.moduleId, module.id))
       if (
-        ordered.length !== javascriptStorageOrder.length ||
-        !ordered.every(
-          ({ slug, position }) => javascriptStorageOrder[position] === slug,
+        !javascriptStorageOrder.every((id, position) =>
+          ordered.some(
+            ({ slug, position: stored }) => id === slug && position === stored,
+          ),
         )
       )
         throw new Error(

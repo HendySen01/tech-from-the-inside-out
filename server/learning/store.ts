@@ -14,7 +14,6 @@ import {
   labLessons,
   learningCourse,
   learningKey,
-  lessonIds,
   practiceId,
   practices,
   quizIds,
@@ -45,6 +44,7 @@ import type {
   TransactionalDatabase,
 } from '../db/transactional.ts'
 import { scoreQuiz } from '../teaching/grading.ts'
+import { readOfficialReleases } from '../course-generation/publication.ts'
 
 export class MissingCurriculum extends Error {}
 export class ReusedOperation extends Error {}
@@ -85,7 +85,7 @@ async function loadCurriculum(tx: DatabaseTransaction, course: CourseQuery) {
       ),
     )
   const ids = new Map(rows.map(({ slug, lessonId }) => [slug, lessonId]))
-  if (!rows.length || !lessonIds.every((id) => ids.has(id)))
+  if (!rows.length || !javascript.lessons.every(({ id }) => ids.has(id)))
     throw new MissingCurriculum()
   return { courseVersionId: rows[0].courseVersionId, ids }
 }
@@ -201,7 +201,10 @@ export async function readLearning(
       return {
         records,
         history,
-        courseComplete: formalLessons.every(({ id }) => done.has(id)),
+        courseComplete: [
+          ...formalLessons.map(({ id }) => id),
+          ...(await readOfficialReleases(tx)).map(({ lesson }) => lesson.id),
+        ].every((id) => done.has(id as LessonId)),
       }
     },
     { isolationLevel: 'repeatable read', accessMode: 'read only' },
@@ -217,6 +220,7 @@ export async function writeLearning(
   return db.transaction(async (tx) => {
     const { courseVersionId, ids } = await loadCurriculum(tx, course)
     const { id: operationId, baseRevision, change } = operation
+    if (!ids.has(lessonFor(change))) throw new MissingCurriculum()
     const fingerprint = createHash('sha256')
       .update(JSON.stringify([courseVersionId, baseRevision, change]))
       .digest('hex')
@@ -316,6 +320,8 @@ export async function importLearning(
 ) {
   return db.transaction(async (tx) => {
     const { courseVersionId, ids } = await loadCurriculum(tx, course)
+    if (changes.some((change) => !ids.has(lessonFor(change))))
+      throw new MissingCurriculum()
     // Acquire conflicting keys in the same order if imports overlap across tabs.
     const unique = new Map(
       changes.map((change) => [learningKey(change), change]),

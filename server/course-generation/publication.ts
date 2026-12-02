@@ -1,4 +1,15 @@
-import { and, eq, sql } from 'drizzle-orm'
+import { and, desc, eq, isNotNull, ne, or, sql } from 'drizzle-orm'
+import {
+  formalLessons,
+  javascript,
+  javascriptStorageOrder,
+} from '../../shared/javascript.ts'
+import {
+  withOfficialReleases,
+  type OfficialRelease,
+} from '../../shared/teaching/releases.ts'
+import { validateCourse } from '../../shared/teaching/schema.ts'
+import { javascriptContent } from '../../src/teaching/content/javascript.ts'
 import {
   courseLessons,
   courseModules,
@@ -9,17 +20,192 @@ import {
   studioDrafts,
   studioEvents,
   studioReleases,
+  studioQualityReviews,
 } from '../db/studio-schema.ts'
 import type {
   DatabaseTransaction,
   TransactionalDatabase,
 } from '../db/transactional.ts'
-import { studioTestLesson, type GenerationLesson } from './catalog.ts'
+import {
+  generationCatalog,
+  studioTestLesson,
+  type GenerationLesson,
+} from './catalog.ts'
+import { streamingModularVersion } from './modular-protocol.ts'
+import { draftSchema, validateGenerated } from './protocol.ts'
 import { studioStore, type Phase } from './studio-store.ts'
 
 export const studioTestCourse = 'studio-test'
 export type LifecycleAction =
   'submit' | 'approve' | 'reopen' | 'fork' | 'publish' | 'archive' | 'rollback'
+
+type Reader = TransactionalDatabase | DatabaseTransaction
+type DraftRow = typeof studioDrafts.$inferSelect
+
+export async function readOfficialReleases(
+  db: Pick<Reader, 'select'>,
+): Promise<OfficialRelease[]> {
+  return db
+    .select({
+      version: studioDrafts.revision,
+      lesson: sql<OfficialRelease['lesson']>`${studioDrafts.content}->'lesson'`,
+    })
+    .from(studioDrafts)
+    .where(
+      and(
+        eq(studioDrafts.phase, 'published'),
+        ne(studioDrafts.lesson, studioTestLesson.id),
+      ),
+    )
+}
+
+export async function readOfficialLesson(
+  db: Reader,
+  lessonId: string,
+  revision?: number,
+) {
+  if (!generationCatalog.some(({ id }) => id === lessonId)) return
+  const [row] = await db
+    .select({
+      version: studioDrafts.revision,
+      lesson: sql<OfficialRelease['lesson']>`${studioDrafts.content}->'lesson'`,
+      grading: sql<Record<string, string>>`${studioDrafts.content}->'grading'`,
+    })
+    .from(studioDrafts)
+    .where(
+      and(
+        eq(studioDrafts.lesson, lessonId),
+        revision === undefined
+          ? eq(studioDrafts.phase, 'published')
+          : and(
+              eq(studioDrafts.revision, revision),
+              or(
+                eq(studioDrafts.phase, 'published'),
+                eq(studioDrafts.phase, 'archived'),
+              ),
+            ),
+      ),
+    )
+  return row
+}
+
+export async function publicationStatus(
+  db: Reader,
+  target: GenerationLesson,
+  row: DraftRow,
+) {
+  if (target.id === studioTestLesson.id) return
+  const releases = await readOfficialReleases(db)
+  const available = new Set<string>([
+    ...formalLessons.map(({ id }) => id),
+    ...releases.map(({ lesson }) => lesson.id),
+  ])
+  const active =
+    releases.find(({ lesson }) => lesson.id === target.id)?.version ?? null
+  const prerequisites = target.prerequisites.map((id) => ({
+    id,
+    title: generationCatalog.find((item) => item.id === id)?.title ?? id,
+    available: available.has(id),
+  }))
+  const reviewRequired =
+    row.content.generation.promptVersion === streamingModularVersion
+  const reviews = reviewRequired
+    ? await db
+        .select({
+          category: studioQualityReviews.category,
+          outcome: studioQualityReviews.outcome,
+        })
+        .from(studioQualityReviews)
+        .where(
+          and(
+            eq(studioQualityReviews.lesson, target.id),
+            eq(studioQualityReviews.revision, row.revision),
+          ),
+        )
+        .orderBy(
+          desc(studioQualityReviews.createdAt),
+          desc(studioQualityReviews.id),
+        )
+    : []
+  const reviewPassed =
+    !reviewRequired ||
+    (['technical', 'teaching'] as const).every(
+      (category) =>
+        reviews.find((review) => review.category === category)?.outcome ===
+        'passed',
+    )
+  let validationError: string | undefined
+  try {
+    const draft = draftSchema.parse(row.content)
+    validateGenerated(draft, target, row.revision)
+    if (prerequisites.every(({ available }) => available)) {
+      const result = validateCourse(
+        withOfficialReleases(javascriptContent, [
+          ...releases.filter(({ lesson }) => lesson.id !== target.id),
+          { version: row.revision, lesson: draft.lesson },
+        ]),
+      )
+      if (!result.ok) validationError = result.message
+    }
+  } catch (error) {
+    validationError = error instanceof Error ? error.message : '结构校验失败。'
+  }
+  const dependents = formalLessons.some(({ id }) => id === target.id)
+    ? []
+    : releases
+        .filter(({ lesson }) => lesson.prerequisites.includes(target.id))
+        .map(({ lesson }) => lesson.title)
+  return {
+    active,
+    prerequisites,
+    reviewRequired,
+    reviewPassed,
+    validationError,
+    dependents,
+    ready:
+      ['reviewed', 'archived'].includes(row.phase) &&
+      reviewPassed &&
+      !validationError &&
+      prerequisites.every(({ available }) => available),
+  }
+}
+
+async function ensureLearningIdentity(
+  tx: DatabaseTransaction,
+  target: GenerationLesson,
+  row: DraftRow,
+) {
+  const [module] = await tx
+    .select({ id: courseModules.id })
+    .from(courseModules)
+    .innerJoin(
+      courseVersions,
+      eq(courseVersions.id, courseModules.courseVersionId),
+    )
+    .innerJoin(courses, eq(courses.id, courseVersions.courseId))
+    .where(
+      and(
+        eq(courses.slug, javascript.slug),
+        eq(courseVersions.version, javascript.version),
+        isNotNull(courseVersions.publishedAt),
+        eq(courseModules.slug, javascript.module.slug),
+      ),
+    )
+  if (!module) throw new Error('JavaScript 学习课程尚未初始化。')
+  await tx
+    .insert(courseLessons)
+    .values({
+      moduleId: module.id,
+      slug: target.id,
+      title: target.title,
+      description: target.objective,
+      position: javascriptStorageOrder.length + Number(target.number),
+      durationMinutes: row.content.lesson.durationMinutes ?? 15,
+    })
+    .onConflictDoNothing({
+      target: [courseLessons.moduleId, courseLessons.slug],
+    })
+}
 
 export async function changeLifecycle(
   tx: DatabaseTransaction,
@@ -27,6 +213,7 @@ export async function changeLifecycle(
   actor: string,
   action: LifecycleAction,
   revision: number,
+  confirmedActive?: number | null,
 ) {
   const lesson = target.id
   const store = studioStore(tx, target, actor, action)
@@ -78,8 +265,16 @@ export async function changeLifecycle(
     return
   }
 
-  if (lesson !== studioTestLesson.id)
-    throw new Error('本阶段只开放 Studio 测试课程发布。')
+  const formal = lesson !== studioTestLesson.id
+  if (formal) {
+    const status = (await publicationStatus(tx, target, current))!
+    if (confirmedActive !== status.active)
+      throw new Error('请刷新并确认当前公开版本后再操作。')
+    if (action === 'archive' && status.dependents.length)
+      throw new Error('请先归档依赖本课的公开课节。')
+    if (action !== 'archive' && !status.ready)
+      throw new Error(status.validationError ?? '请先通过审核并发布所需先修。')
+  }
   if (action === 'archive') {
     if (!hasPhase('published')) throw new Error('只有当前发布版本可归档。')
     await setPhase(revision, 'archived')
@@ -88,7 +283,8 @@ export async function changeLifecycle(
   if (action === 'publish' ? !hasPhase('reviewed') : !hasPhase('archived'))
     throw new Error('发布需要已审核版本，回滚需要已归档版本。')
 
-  if (action === 'publish') {
+  if (formal) await ensureLearningIdentity(tx, target, current)
+  else if (action === 'publish') {
     await tx
       .insert(courses)
       .values({
