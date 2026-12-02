@@ -18,6 +18,7 @@ const props = defineProps<{
   preview: boolean
   completed: boolean
   trackCompletion: boolean
+  labelledBy?: string
 }>()
 const emit = defineEmits<{ toggleComplete: [id: string] }>()
 const { pageUrl } = useLearningScope()
@@ -37,22 +38,24 @@ const blocks = computed(() =>
   <section
     :id="lesson.id"
     class="lesson-section"
-    aria-labelledby="project-title"
+    :aria-labelledby="labelledBy ?? 'project-title'"
   >
     <header class="page-intro lesson-intro">
-      <p class="eyebrow">
+      <p v-if="!labelledBy" class="eyebrow">
         <span v-if="mark" class="js-mark compact">{{ mark }}</span>
         {{ moduleTitle }}
       </p>
       <div class="lesson-meta">
-        <span>{{
+        <span v-if="!labelledBy">{{
           preview ? '预习课' : `第 ${String(lessonNumber).padStart(2, '0')} 课`
         }}</span>
         <span v-if="lesson.durationMinutes"
           >约 {{ lesson.durationMinutes }} 分钟</span
         >
       </div>
-      <h1 id="project-title" tabindex="-1">{{ lesson.title }}</h1>
+      <h1 v-if="!labelledBy" id="project-title" tabindex="-1">
+        {{ lesson.title }}
+      </h1>
       <div class="lesson-objectives">
         <h2>学习目标</h2>
         <ul>
@@ -64,7 +67,10 @@ const blocks = computed(() =>
     </header>
     <div class="classroom-grid">
       <slot name="directory" />
-      <article class="classroom-content" aria-labelledby="project-title">
+      <article
+        class="classroom-content"
+        :aria-labelledby="labelledBy ?? 'project-title'"
+      >
         <div
           v-for="{ block, component } in blocks"
           :id="lesson.id + '--' + block.id"

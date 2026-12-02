@@ -2,6 +2,8 @@ import completeLessonExample from '../../shared/teaching/examples/scope-generati
 import type { GenerationLesson } from './catalog.ts'
 import type { Draft } from './protocol.ts'
 import type { ModelProvider } from './provider.ts'
+import { lessonNineOutput, lessonNineParts } from './lesson-nine-mock.ts'
+import type { ModelUnit } from './modular-protocol.ts'
 
 const header = { schemaVersion: 1, capabilityGaps: [] }
 
@@ -10,9 +12,14 @@ export function mockProvider(
   target: GenerationLesson,
   prior?: Draft,
   blockId?: string,
+  unit?: ModelUnit,
+  invalidOutput?: string,
 ): ModelProvider {
-  if (target.id !== 'scope')
-    throw new Error('Mock 固定夹具适用于 JavaScript 第 11 课（scope）。')
+  if (
+    !['scope', 'lesson-09'].includes(target.id) ||
+    (unit && target.id !== 'lesson-09')
+  )
+    throw new Error('Mock 整课夹具支持第 09、11 课，模块化夹具支持第 09 课。')
   const index = prior?.lesson.blocks.findIndex(({ id }) => id === blockId) ?? -1
   const replacement =
     prior && index >= 0 ? prior.lesson.blocks[index] : undefined
@@ -48,15 +55,24 @@ export function mockProvider(
             }),
           },
         }
-      : completeLessonExample
+      : unit === 'body-and-lab'
+        ? { body: lessonNineParts.body, lab: lessonNineParts.lab }
+        : unit
+          ? lessonNineParts[unit]
+          : target.id === 'lesson-09'
+            ? lessonNineOutput()
+            : completeLessonExample
   return {
     name: 'mock',
-    model: 'lexical-scope-fixture-v1',
+    model:
+      target.id === 'scope'
+        ? 'lexical-scope-fixture-v1'
+        : 'lesson-09-fixture-v1',
     estimate: () => 0,
     async complete({ signal }) {
       signal.throwIfAborted()
       return {
-        text: JSON.stringify(output),
+        text: invalidOutput ?? JSON.stringify(output),
         usage: { input: 0, output: 0, cachedInput: 0 },
       }
     },

@@ -8,7 +8,8 @@ import LessonRenderer from '../teaching/LessonRenderer.vue'
 const draft = shallowRef<{
   lesson: TeachingLesson
   revision: number
-  origin?: 'edited'
+  origin?: 'edited' | 'author-edit'
+  review: 'pending' | 'approved'
   exampleLabel?: string
   capabilityGaps: string[]
   moduleTitle: string
@@ -58,7 +59,10 @@ onMounted(async () => {
         <h2>
           本地草稿 · 版本 {{ draft.revision }} ·
           <template v-if="draft.origin === 'edited'">离线校订 · </template>
-          待教学审核
+          <template v-if="draft.origin === 'author-edit'">作者修订 · </template>
+          {{
+            draft.review === 'approved' ? '已通过本地教学审核' : '待教学审核'
+          }}
         </h2>
         <p v-if="draft.exampleLabel && !reference">{{ draft.exampleLabel }}</p>
         <a v-if="reference" class="text-link" :href="'#' + draft.lesson.id"

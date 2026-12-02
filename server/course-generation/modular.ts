@@ -1,0 +1,171 @@
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
+import { z } from 'zod'
+import { type GenerationLesson } from './catalog.ts'
+import { runGeneration } from './generate.ts'
+import { assembleOutput, requireUnprotected, type Draft } from './protocol.ts'
+import { draftStore, withGenerationLock, writeJson } from './store.ts'
+import {
+  assembledParts,
+  modularPrompt,
+  modularVersion,
+  units,
+  validateUnit,
+  type ModelUnit,
+  type Parts,
+  type Unit,
+} from './modular-protocol.ts'
+import type { ModelProvider, readLimits } from './provider.ts'
+
+export type Checkpoint = {
+  id: string
+  lesson: string
+  createdAt: string
+  compact: boolean
+  baseRevision: number
+  assembledRevision?: number
+  parts: Parts
+  receipts: Partial<Record<Unit, Draft['generation']>>
+  assemblyError?: string
+}
+
+function pathFor(root: string, id: string) {
+  return join(root, 'modular', z.uuid().parse(id) + '.json')
+}
+export function loadCheckpoint(root: string, id: string): Checkpoint {
+  return JSON.parse(readFileSync(pathFor(root, id), 'utf8'))
+}
+
+export function generateModular({
+  root,
+  target,
+  limits,
+  signal,
+  provider,
+  runId,
+  only,
+  compact = false,
+}: {
+  root: string
+  target: GenerationLesson
+  limits: ReturnType<typeof readLimits>
+  signal: AbortSignal
+  provider: (unit: ModelUnit) => ModelProvider
+  runId?: string
+  only?: Unit
+  compact?: boolean
+}) {
+  return withGenerationLock(root, async () => {
+    const store = draftStore(root, target)
+    const latest = store.latest()
+    requireUnprotected(latest)
+    const revision = latest?.revision ?? 0
+    if (revision === 99999) throw new Error('草稿版本已达本地上限。')
+    const checkpoint: Checkpoint = runId
+      ? loadCheckpoint(root, runId)
+      : {
+          id: randomUUID(),
+          lesson: target.id,
+          createdAt: new Date().toISOString(),
+          compact,
+          baseRevision: revision,
+          parts: {},
+          receipts: {},
+        }
+    if (checkpoint.lesson !== target.id)
+      throw new Error('生成检查点归属其他课节。')
+    if (
+      latest?.modularRun === checkpoint.id &&
+      checkpoint.baseRevision === revision - 1
+    ) {
+      // The draft rename can succeed before the final checkpoint rename.
+      checkpoint.assembledRevision = revision
+      checkpoint.baseRevision = revision
+    }
+    if (checkpoint.baseRevision !== revision)
+      throw new Error('草稿已有新版本，请为最新版本开启新的模块任务。')
+    if (only && !checkpoint.parts.plan && only !== 'plan')
+      throw new Error('请先生成教学规划。')
+
+    mkdirSync(join(root, 'modular'), { recursive: true })
+    const save = () => writeJson(pathFor(root, checkpoint.id), checkpoint)
+    if (checkpoint.assembledRevision && !only) {
+      save()
+      return { checkpoint, draft: latest }
+    }
+
+    const pipeline: readonly ModelUnit[] = only
+      ? [only]
+      : checkpoint.compact && !checkpoint.parts.body && !checkpoint.parts.lab
+        ? ['plan', 'body-and-lab', 'assessment']
+        : units
+    // Continue from disk after a failed attempt. An explicit rerun retains the
+    // previous successful checkpoint until the replacement itself validates.
+    save()
+    for (const unit of pipeline) {
+      if (!only && unit !== 'body-and-lab' && checkpoint.parts[unit]) continue
+      const planning = checkpoint.parts.plan
+      const { prompt, outputSchema } = modularPrompt(target, unit, planning)
+      await runGeneration({
+        root,
+        target,
+        limits,
+        signal,
+        provider: provider(unit),
+        runId: checkpoint.id,
+        unit,
+        version: modularVersion,
+        prompt,
+        outputSchema,
+        validate: (raw) => validateUnit(raw, unit, target, planning),
+        save(output, receipt) {
+          if (output.plan && !isDeepStrictEqual(output.plan, planning)) {
+            checkpoint.parts = {}
+            checkpoint.receipts = {}
+          }
+          checkpoint.assembledRevision = undefined
+          checkpoint.assemblyError = undefined
+          Object.assign(checkpoint.parts, output)
+          for (const key of units)
+            if (output[key]) checkpoint.receipts[key] = receipt
+          save()
+          return { value: undefined }
+        },
+      })
+    }
+    const { plan, body, lab, assessment } = checkpoint.parts
+    if (!plan || !body || !lab || !assessment) return { checkpoint }
+    const generation = checkpoint.receipts.assessment
+    if (!generation) throw new Error('缺少测评生成回执。')
+    try {
+      const draft: Draft = {
+        ...assembleOutput(
+          assembledParts({ plan, body, lab, assessment }, target),
+          target,
+          revision + 1,
+          latest,
+        ),
+        schemaVersion: 1,
+        status: 'draft',
+        review: 'pending',
+        course: 'javascript',
+        createdAt: new Date().toISOString(),
+        revision: revision + 1,
+        modularRun: checkpoint.id,
+        generation,
+      }
+      store.save(draft)
+      checkpoint.assembledRevision = draft.revision
+      checkpoint.baseRevision = draft.revision
+      save()
+      return { checkpoint, draft }
+    } catch (error) {
+      checkpoint.assemblyError =
+        error instanceof Error ? error.message : '组装失败。'
+      save()
+      throw error
+    }
+  })
+}

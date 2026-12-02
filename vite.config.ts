@@ -50,6 +50,7 @@ export default defineConfig(({ mode }) => {
   return {
     envPrefix: [],
     server: {
+      watch: { ignored: ['**/.cache/**'] },
       fs: {
         deny: [
           '.env',
@@ -59,6 +60,7 @@ export default defineConfig(({ mode }) => {
           '**/server/**',
           '**/api/**',
           '**/scripts/**',
+          '**/src/course-studio/**',
           '**/drizzle/**',
           '**/.cache/**',
         ],

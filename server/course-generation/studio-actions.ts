@@ -1,0 +1,160 @@
+import { z } from 'zod'
+import type { GenerationLesson } from './catalog.ts'
+import { unitSchema } from './modular-protocol.ts'
+import { generateModular } from './modular.ts'
+import { mockProvider } from './mock.ts'
+import { generateDraft } from './generate.ts'
+import { deepSeekProvider } from './provider.ts'
+import { applyOutput, requireUnprotected } from './protocol.ts'
+import { draftStore, withGenerationLock } from './store.ts'
+
+const block = z.string().regex(/^draft-js-\d\d-b[1-9][0-9]?$/)
+const revision = z.number().int().min(1).max(99999)
+const settingsSchema = z.strictObject({
+  provider: z.enum(['mock', 'deepseek']),
+  model: z.enum(['deepseek-flash', 'deepseek-v4-pro']),
+  thinking: z.enum(['none', 'low', 'high', 'max']),
+  output: z.enum(['chat-json', 'responses-json-schema']),
+  maxTokens: z.number().int().min(2000).max(10000),
+  timeout: z.number().int().min(1000).max(120000),
+  retries: z.number().int().min(0).max(2),
+})
+export type Settings = z.infer<typeof settingsSchema>
+const generation = { settings: settingsSchema }
+export const studioAction = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('whole'), ...generation }),
+  z.strictObject({
+    kind: z.literal('modular'),
+    ...generation,
+    runId: z.uuid().optional(),
+    only: unitSchema.optional(),
+    compact: z.boolean().optional(),
+    simulateFailure: z.boolean().optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('regenerate'),
+    ...generation,
+    blockId: block,
+    revision,
+  }),
+  z.strictObject({
+    kind: z.literal('edit'),
+    blockId: block,
+    revision,
+    text: z.string().max(80_000),
+  }),
+  z.strictObject({
+    kind: z.literal('review'),
+    blockId: block.optional(),
+    revision,
+  }),
+])
+
+export function performStudioAction(
+  root: string,
+  target: GenerationLesson,
+  action: z.infer<typeof studioAction>,
+  options: { allowPaid: boolean; signal: AbortSignal },
+) {
+  if (action.kind === 'review' || action.kind === 'edit')
+    return withGenerationLock(root, async () => {
+      const store = draftStore(root, target)
+      const latest = store.latest()
+      if (!latest || latest.revision !== action.revision)
+        throw new Error('草稿已有新版本，请查看最新版本。')
+      const blockIndex = latest.lesson.blocks.findIndex(
+        ({ id }) => id === action.blockId,
+      )
+      if (action.blockId && blockIndex < 0) throw new Error('找不到内容块。')
+      const next = {
+        ...latest,
+        revision: latest.revision + 1,
+        createdAt: new Date().toISOString(),
+      }
+      if (action.kind === 'review') {
+        if (action.blockId) {
+          if (
+            latest.review === 'approved' ||
+            latest.approvedBlocks?.includes(action.blockId)
+          )
+            throw new Error('内容块已通过审核。')
+          next.approvedBlocks = [
+            ...(latest.approvedBlocks ?? []),
+            action.blockId,
+          ]
+        } else {
+          if (latest.review === 'approved') throw new Error('草稿已通过审核。')
+          next.review = 'approved'
+        }
+      } else {
+        requireUnprotected(latest, action.blockId)
+        Object.assign(
+          next,
+          applyOutput(action.text, target, latest, action.blockId),
+          { origin: 'author-edit' },
+        )
+      }
+      store.save(next)
+    })
+
+  const { settings } = action
+  if (
+    settings.provider === 'deepseek' &&
+    (!options.allowPaid ||
+      (action.kind === 'modular' && action.simulateFailure))
+  )
+    throw new Error('当前 Studio 仅允许运行离线 Mock。')
+  const provider =
+    settings.provider === 'deepseek'
+      ? deepSeekProvider({
+          DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY,
+          DEEPSEEK_MODEL: settings.model,
+          DEEPSEEK_THINKING: settings.thinking,
+          DEEPSEEK_OUTPUT_MODE: settings.output,
+        })
+      : undefined
+  const limits = {
+    timeout: settings.timeout,
+    maxTokens: settings.maxTokens,
+    retries: settings.retries,
+  }
+  if (action.kind === 'modular')
+    return generateModular({
+      root,
+      target,
+      limits,
+      signal: options.signal,
+      runId: action.runId,
+      compact: action.compact,
+      only: action.only,
+      provider: (unit) =>
+        provider ??
+        mockProvider(
+          target,
+          undefined,
+          undefined,
+          unit,
+          action.simulateFailure && (unit === 'lab' || unit === 'body-and-lab')
+            ? '{"observations":[,]}'
+            : undefined,
+        ),
+    }).then(() => undefined)
+  return generateDraft({
+    root,
+    target,
+    limits,
+    signal: options.signal,
+    newRevision: true,
+    model: (prior) =>
+      provider ??
+      mockProvider(
+        target,
+        prior,
+        action.kind === 'regenerate' ? action.blockId : undefined,
+      ),
+    ...(action.kind === 'regenerate' && {
+      blockId: action.blockId,
+      revision: action.revision,
+    }),
+  }).then(() => undefined)
+}

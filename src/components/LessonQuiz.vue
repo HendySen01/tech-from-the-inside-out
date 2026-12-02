@@ -11,7 +11,7 @@ const props = defineProps<{
   block: BlockOf<'quiz' | 'prediction'>
   address: LessonAddress
 }>()
-const { storageKey, sync, transient } = useLearningScope()
+const { storageKey, sync, transient, feedbackHeaders } = useLearningScope()
 const lesson = workspaceLesson(props.address)
 const question = quizIds.find(
   (id) => id === props.block.questionId && lesson === quizzes[id].lesson,
@@ -84,6 +84,7 @@ watch(
     try {
       const response = await fetch(`/api/lesson-feedback?${query}`, {
         signal: pending.signal,
+        headers: feedbackHeaders?.(),
       })
       if (!response.ok) throw new Error('Feedback unavailable.')
       const { correct } = await response.json()

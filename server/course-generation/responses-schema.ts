@@ -40,6 +40,6 @@ function project(schema: Schema): Schema {
   return wire
 }
 
-export function responsesOutputSchema(singleBlock: boolean) {
-  return project(generationOutputSchema(singleBlock))
+export function responsesOutputSchema(singleBlock: boolean, schema?: Schema) {
+  return project(schema ?? generationOutputSchema(singleBlock))
 }

@@ -24,6 +24,7 @@ export type ModelResponse = {
   finishReason?: string
   reasoningReturned?: boolean
   rawText?: string
+  textPartBytes?: number[]
   errorBody?: string
 }
 
@@ -41,14 +42,14 @@ export class ModelError extends Error {
 export type ModelProvider = {
   name: 'mock' | 'deepseek'
   model: string
-  requestOptions?:
-    typeof deepSeekRequestOptions | typeof responsesRequestOptions
+  requestOptions?: Readonly<Record<string, unknown>>
   estimate(usage: Usage): number
   complete(request: {
     system: string
     user: string
     maxTokens: number
     singleBlock?: boolean
+    outputSchema?: Record<string, unknown>
     signal: AbortSignal
     recordResponse?: (response: ModelResponse) => void
   }): Promise<ModelOutput>
@@ -71,7 +72,10 @@ const limits = z.object({
 })
 const deepSeekConfig = z.object({
   DEEPSEEK_API_KEY: z.string().regex(/^sk-[a-zA-Z0-9_-]{16,200}$/),
-  DEEPSEEK_MODEL: z.literal('deepseek-flash').default('deepseek-flash'),
+  DEEPSEEK_MODEL: z
+    .enum(['deepseek-flash', 'deepseek-v4-pro'])
+    .default('deepseek-flash'),
+  DEEPSEEK_THINKING: z.enum(['none', 'low', 'high', 'max']).default('none'),
   DEEPSEEK_OUTPUT_MODE: z
     .enum(['chat-json', 'responses-json-schema'])
     .default('chat-json'),
@@ -152,8 +156,12 @@ function readResponsesContent(
   )
   const messages = output.filter(({ type }) => type === 'message')
   const content = responseText.safeParse(messages[0]?.content)
-  if (messages.length === 1 && content.success)
+  if (messages.length === 1 && content.success) {
+    diagnostics.textPartBytes = content.data.map(({ text }) =>
+      Buffer.byteLength(text),
+    )
     diagnostics.rawText = content.data.map(({ text }) => text).join('')
+  }
   if (
     status === 'incomplete' &&
     incomplete_details?.reason === 'max_output_tokens'
@@ -201,23 +209,43 @@ export function deepSeekProvider(
     throw new Error(
       '请配置服务端 DEEPSEEK_API_KEY、DEEPSEEK_MODEL 和 DEEPSEEK_OUTPUT_MODE。',
     )
-  const { DEEPSEEK_API_KEY, DEEPSEEK_MODEL, DEEPSEEK_OUTPUT_MODE } = config.data
+  const {
+    DEEPSEEK_API_KEY,
+    DEEPSEEK_MODEL,
+    DEEPSEEK_OUTPUT_MODE,
+    DEEPSEEK_THINKING,
+  } = config.data
   const structured = DEEPSEEK_OUTPUT_MODE === 'responses-json-schema'
+  const responsesOptions = {
+    ...responsesRequestOptions,
+    reasoning: { effort: DEEPSEEK_THINKING },
+  }
+  const chatOptions =
+    DEEPSEEK_THINKING === 'none'
+      ? deepSeekRequestOptions
+      : {
+          ...deepSeekRequestOptions,
+          thinking: { type: 'enabled' },
+          reasoning_effort: DEEPSEEK_THINKING,
+        }
+  const [miss, hit, completion] =
+    DEEPSEEK_MODEL === 'deepseek-flash'
+      ? [0.3, 0.006, 1.2]
+      : [1.32, 0.044, 3.96]
   return {
     name: 'deepseek',
     model: DEEPSEEK_MODEL,
-    requestOptions: structured
-      ? responsesRequestOptions
-      : deepSeekRequestOptions,
+    requestOptions: structured ? responsesOptions : chatOptions,
     // USD peak rates per million tokens, from the official pricing table on 2026-12-02.
     estimate: ({ input, output, cachedInput = 0 }) =>
-      ((input - cachedInput) * 0.3 + cachedInput * 0.006 + output * 1.2) /
+      ((input - cachedInput) * miss + cachedInput * hit + output * completion) /
       1_000_000,
     async complete({
       system,
       user,
       maxTokens,
       singleBlock = false,
+      outputSchema,
       signal,
       recordResponse,
     }) {
@@ -227,11 +255,11 @@ export function deepSeekProvider(
             instructions: system,
             input: user,
             max_output_tokens: maxTokens,
-            ...responsesRequestOptions,
+            ...responsesOptions,
             text: {
               format: {
-                ...responsesRequestOptions.text.format,
-                schema: responsesOutputSchema(singleBlock),
+                ...responsesOptions.text.format,
+                schema: responsesOutputSchema(singleBlock, outputSchema),
               },
             },
           }
@@ -241,7 +269,7 @@ export function deepSeekProvider(
               { role: 'system', content: system },
               { role: 'user', content: user },
             ],
-            ...deepSeekRequestOptions,
+            ...chatOptions,
             max_tokens: maxTokens,
           }
       const response = await request(
@@ -283,7 +311,8 @@ export function deepSeekProvider(
         }
         if (structured) {
           try {
-            return readResponsesContent(payload, diagnostics)
+            const result = readResponsesContent(payload, diagnostics)
+            return { ...result, text: redact(result.text) }
           } catch (error) {
             if (error instanceof ModelError && error.status === 'rejected')
               diagnostics.errorBody = redact(text)
@@ -315,8 +344,10 @@ export function deepSeekProvider(
         if (finish_reason === 'insufficient_system_resource')
           throw new ModelError('upstream', usage)
         if (finish_reason !== 'stop') throw new ModelError('rejected', usage)
-        return { text: message.content ?? '', usage }
+        return { text: redact(message.content ?? ''), usage }
       } finally {
+        if (diagnostics.rawText !== undefined)
+          diagnostics.rawText = redact(diagnostics.rawText)
         recordResponse?.(diagnostics)
       }
     },

@@ -2,7 +2,7 @@
 
 ## 使用本地入口
 
-Node.js 24 下默认使用 Mock。固定夹具取材于已验证的词法作用域预设，只用于第 11 课的工作流验收。
+Node.js 24 下默认使用 Mock。固定夹具支持第 09 课函数调用与第 11 课词法作用域。
 
 ```powershell
 npm run course -- generate javascript 11
@@ -45,7 +45,7 @@ Prompt 版本为 `javascript-lesson-v3`。第 09 课使用 Module 1 的第 02 �
 }
 ```
 
-保存后由程序分配 `draft-js-11-b1` 等内容块 ID。单块再生成保留位置、块类型、环节和块 ID。替换的交互活动取得新 ID，例如第二版预测题的 `draft-js-11-b2-r2-q`。原版活动和评分随原版草稿保留。选项 ID 由程序按顺序分配。评分键在私有本地草稿的 `grading` 字段保存，例如 `{"draft-js-11-b2-r2-q":"option-2"}`。浏览器只接收课件和必要的预览元数据，反馈接口返回作答是否正确。草稿始终标记 `status: draft` 及 `review: pending`。一份完整示例可用默认 Mock 命令生成。
+保存后由程序分配 `draft-js-11-b1` 等内容块 ID。单块再生成保留位置、块类型、环节和块 ID。替换的交互活动取得新 ID，例如第二版预测题的 `draft-js-11-b2-r2-q`。原版活动和评分随原版草稿保留。选项 ID 由程序按顺序分配。评分键在私有本地草稿的 `grading` 字段保存，例如 `{"draft-js-11-b2-r2-q":"option-2"}`。浏览器只接收课件和必要的预览元数据，反馈接口返回作答是否正确。草稿保存时标记 `status: draft`，生成或编辑的内容默认待教学审核。一份完整示例可用默认 Mock 命令生成。
 
 ## 结构校验与人工审核
 
@@ -58,7 +58,7 @@ Prompt 版本为 `javascript-lesson-v3`。第 09 课使用 Module 1 的第 02 �
 
 ## DeepSeek 配置与首次试跑
 
-DeepSeek 调用继续使用 `deepseek-flash`。`DEEPSEEK_OUTPUT_MODE` 默认 `chat-json`，发送非流式 `POST /chat/completions`，显式关闭思考并选择 `response_format.type: json_object`。引擎独立检查响应结束原因、是否空白、JSON、Schema 和业务规则。 [模型与价格](https://api-docs.deepseek.com/quick_start/pricing/) · [Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/) · [JSON Output](https://api-docs.deepseek.com/guides/json_mode/)
+DeepSeek 默认使用 `deepseek-flash`。`DEEPSEEK_OUTPUT_MODE` 默认 `chat-json`，发送非流式 `POST /chat/completions`，显式关闭思考并选择 `response_format.type: json_object`。引擎独立检查响应结束原因、是否空白、JSON、Schema 和业务规则。 [模型与价格](https://api-docs.deepseek.com/quick_start/pricing/) · [Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/) · [JSON Output](https://api-docs.deepseek.com/guides/json_mode/)
 
 `responses-json-schema` 为显式选择，发送 `POST /responses` 及 `text.format.type: json_schema`，使用 `reasoning.effort: none`，从 assistant 的 `output_text` 内容段按顺序取得正文。DeepSeek 文档给出了请求形状，完整关键字矩阵仍待供应商验证。客户端从本地 Schema 投影基本字段、必填、联合和枚举，元组位置、模式、边界与跨字段关系继续由本地校验负责。Mock 验证了整课与单块请求、计量、截断和拒绝工具返回。失败按原模式留档。 [Responses API](https://api-docs.deepseek.com/api/create-response/)
 
@@ -73,3 +73,28 @@ Function Calling Strict Mode 使用 Beta 工具接口，要求闭合对象的每
 Responses 的 `output_text` 同样逐次原样留档。HTTP 拒绝响应体在响应大小上限内脱敏保存为同一任务的 `.error.txt`。Phase 04B.1R 使用 `--new-revision --require-configured-lab`，以 9,000 输出 Token、120 秒超时和零次重试测试第 09 课。供应商返回 HTTP 200 和 `completed`，课件仍在 JSON 解析阶段失败。本地校验与浏览器验收见 [开发进度](进度.md)。
 
 正常运行限制为 100,000 字节提示、最多 96,000 字节课件输出、项目本地单任务并发，最多 1 次默认重试且可配为 0 到 2 次。重试仅用于空白、限流、网络、超时与临时上游故障。记录请求次数、逐次状态和用量，估算使用峰值美元价，未拿到用量时成本为未知。Ctrl+C 可取消请求。若强制终止后遗留 `generation.lock`，确认文件内 PID 的任务已结束，再移除这一个本地锁文件。
+
+## Phase 04B.2 模块化生成
+
+启动 `npm run studio`，打开终端打印的本机作者访问链接。默认使用 Mock。第 09 课支持整课与模块化，第 11 课保留整课夹具。工作台读取本机草稿目录，可按版本预览、比较并查看任务原文。只有通过作者会话授权的页面可以查看私有评分键及任务回执。
+
+| 生成单元       | 输入重点                       | 输出及校验                                                                       |
+| -------------- | ------------------------------ | -------------------------------------------------------------------------------- |
+| 教学规划       | 总纲目标、误解和应用           | 贯穿场景、附加目标、先备知识和预计时长。首目标由程序填入                         |
+| 正文与代码     | 场景、知识目标、参考资料       | 开场、代码、机制解释与总结，按环节限制块类型                                     |
+| 图解与交互实验 | 场景、知识目标、声明式配置示例 | 图解和参数化实验。能力不足时须给出逐步手工推演及能力缺口                         |
+| 题目与独立实践 | 场景、知识目标                 | 预测题、实践、理解题。模型给出正确选项索引，校验范围、选项唯一性及目标覆盖       |
+| 组装与校验     | 已通过校验的全部模块           | 确定顺序、分配块和活动标识、映射私有评分键、复用同位置的未改活动，再运行整课校验 |
+
+正文与实验可使用一个合并 Schema。课程语境使用同一份规划，独立请求不注入其他模块的完整输出。每次成功先写本机检查点，再进入下一任务。恢复时只请求缺失模块。显式重跑保留最后一次成功的模块，替代结果通过才更新检查点。规划实际变化会使其下游检查点失效。组装失败保留通过的模块和组装诊断。所有模型调用独立记录请求次数、用量、耗时和估算费用，确定性组装消耗 0 次请求。
+
+单块编辑使用同一严格的替换协议，保存后即时更新预览。已审核的整版锁定。审核单块会保留该块在后续单块修订中的内容和审核标记，包含审核块的版本禁用重建整课。审核以新本地版本记录，历史修订与原始失败归档继续可读。审核按钮表示作者完成了教学内容检查，发布机制属于 Phase 04B.3。
+
+工作台支持 DeepSeek Flash、V4 Pro、思考关闭或低/高/最大，Chat JSON 和 Responses Schema、输出 Token、超时与 0–2 次临时错误重试。DeepSeek 在界面可查看配置，实际网络调用须单独获批并通过 `npm run studio -- --allow-paid` 启用。API Key 只从本机服务端环境读取。成本为峰值估算。 [DeepSeek 模型与价格](https://api-docs.deepseek.com/quick_start/pricing/) · [Responses API](https://api-docs.deepseek.com/api/create-response/) · [思考模式](https://api-docs.deepseek.com/guides/thinking_mode/)
+
+### 历史失败复核
+
+- 第一轮 Phase 04B.0R 的 Chat JSON 原文 12,641 字节，在 UTF-16 偏移 3495、列 3496 出错。第二轮 Responses Schema 原文 14,702 字节，在偏移 3122、列 3123 出错。两次都是 JSON 属性边界错误，回复后续仍有内容。两轮结束原因分别是 `stop` 和 `completed`。
+- 对第二轮核对离线保存的未认证请求体、回执上下文哈希和当前投影，三个记录一致。请求使用 9,000 输出 Token、`text.format.type: json_schema`、`stream: false` 和 `reasoning.effort: none`。官方 API 记录了这几个字段，历史请求未发送 `strict`。投影保留必填键、类型、闭合对象、分支和枚举，省略本地边界和元组位置约束。第二次原文的语法错误先于任何 Schema 规则。
+- Chat 从唯一 `message.content` 取得文本。Responses 只接受一个 assistant message，按原顺序无分隔拼接其中的 `output_text`，推理项不混入正文。离线用中文、反斜杠、引号和分段边界测试，原字符串可逐字符往返。两次历史归档没有外层 HTTP 包络或 Responses 分段边界，无法确定当时供应商侧约束是否实际生效，也无法独立定位历史分段问题。新 Responses 回执保存各正文段字节数。两份归档和两份独立离线校订保持原样。
+- 后续取得真实调用授权后，先通过「仅生成教学规划」用第 09 课规划单元、Flash、Responses Schema、关闭思考、零重试核对最小 Schema 与实际回执。要求传输、JSON、Schema 和业务规则均通过，再分步验证正文、实验与测评。记录分段数、正文散列、用量和费用，独立核对实验帧及答案。

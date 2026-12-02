@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import {
   blockLinks,
@@ -20,7 +21,7 @@ import example from '../../shared/teaching/examples/scope-generation.json' with 
 import { configuredExamples } from './configured-examples.ts'
 
 export const promptVersion = 'javascript-lesson-v3'
-const stages = [
+export const stages = [
   'understand',
   'predict',
   'experiment',
@@ -62,8 +63,11 @@ const stageTypes = {
 } satisfies Record<(typeof stages)[number], TeachingBlock['type'][]>
 
 const line = z.string().trim().min(1).max(300)
-const gaps = z.array(line).max(6)
-const objectiveIndices = z.array(z.number().int().min(0).max(5)).min(1).max(6)
+export const gaps = z.array(line).max(6)
+export const objectiveIndices = z
+  .array(z.number().int().min(0).max(5))
+  .min(1)
+  .max(6)
 const blockSchemas = (types: readonly string[]) =>
   z.union(
     teachingBlock.def.options.filter((block) =>
@@ -131,12 +135,14 @@ export const attempt = z.strictObject({
   validation: z
     .enum(['json-error', 'schema-error', 'rules-error', 'passed'])
     .optional(),
+  diagnostic: z.string().max(1500).optional(),
   response: z
     .strictObject({
       httpStatus: z.number().int().min(100).max(599),
       model: z.string().optional(),
       finishReason: z.string().optional(),
       reasoningReturned: z.boolean().optional(),
+      textPartBytes: z.array(z.number().int().nonnegative()).optional(),
       rawFile: z.string().optional(),
       errorFile: z.string().optional(),
     })
@@ -146,8 +152,10 @@ export type Attempt = z.infer<typeof attempt>
 export const draftSchema = z.strictObject({
   schemaVersion: z.literal(teachingSchemaVersion),
   status: z.literal('draft'),
-  review: z.literal('pending'),
-  origin: z.literal('edited').optional(),
+  review: z.enum(['pending', 'approved']),
+  approvedBlocks: z.array(teachingId).min(1).max(18).optional(),
+  origin: z.enum(['edited', 'author-edit']).optional(),
+  modularRun: z.uuid().optional(),
   course: z.literal('javascript'),
   revision: z.number().int().min(1).max(99999),
   createdAt: z.iso.datetime(),
@@ -172,10 +180,20 @@ export type Generated = Pick<
   'lesson' | 'stages' | 'grading' | 'capabilityGaps' | 'objectiveCoverage'
 >
 
+export function requireUnprotected(prior?: Draft, blockId?: string) {
+  if (!prior) return
+  const protectedBlocks = prior.approvedBlocks ?? []
+  if (
+    prior.review === 'approved' ||
+    (blockId ? protectedBlocks.includes(blockId) : protectedBlocks.length)
+  )
+    throw new Error('当前草稿包含已审核内容。可以修改尚未审核的单个内容块。')
+}
+
 const executableContent =
   /<\s*(?:\/?\s*[a-z][\w-]*(?=[\s/>])[^<>]*>|!|[?])|(?:&lt;|&#0*60;|&#x0*3c;)\s*\/?\s*[a-z]|(?:javascript|vbscript|data)\s*:|(?:\beval\s*\(|\b(?:new\s+)?Function\s*\(|\b(?:child_process|node:vm)\b|\bdocument\.(?:write|writeln)\s*\(|\b(?:innerHTML|outerHTML)\s*=)|(?:curl|wget)[^\n]{0,150}\|\s*(?:sh|bash|pwsh)|\b(?:Invoke-Expression|EncodedCommand)\b|\brm\s+-rf\b/i
 
-function requireSafeText(value: unknown): void {
+export function requireSafeText(value: unknown): void {
   if (
     typeof value === 'string' &&
     (!value.trim() || executableContent.test(value))
@@ -212,7 +230,7 @@ function checkObjectives(indices: number[], objectiveCount: number) {
     throw new Error('练习引用了重复或不存在的学习目标。')
 }
 
-function requireItems(
+export function requireItems(
   items: readonly GenerationItem[],
   target: GenerationLesson,
   objectiveCount: number,
@@ -439,6 +457,15 @@ export function applyOutput(
     validateGenerated(generated, target, revision)
     return generated
   }
+  return assembleOutput(json, target, revision)
+}
+
+export function assembleOutput(
+  json: unknown,
+  target: GenerationLesson,
+  revision: number,
+  prior?: Draft,
+): Generated {
   const output = fullOutput.parse(json)
   requireItems(output.items, target, output.objectives.length)
   const grading: Draft['grading'] = {}
@@ -450,14 +477,50 @@ export function applyOutput(
       priorKnowledge: output.priorKnowledge,
       prerequisites: target.prerequisites,
       durationMinutes: output.durationMinutes,
-      blocks: output.items.map((entry, index) =>
-        assignIdentity(
+      blocks: output.items.map((entry, index) => {
+        const block = assignIdentity(
           entry,
           'draft-js-' + target.number + '-b' + (index + 1),
           revision,
           grading,
-        ),
-      ),
+        )
+        const previous = prior?.lesson.blocks[index]
+        if (
+          !previous ||
+          previous.type !== block.type ||
+          previous.id !== block.id
+        )
+          return block
+        const activityKey = questionBlock(block)
+          ? 'questionId'
+          : block.type === 'practice'
+            ? 'practiceId'
+            : block.type === 'experiment' || block.type === 'configured-lab'
+              ? 'experimentId'
+              : undefined
+        const previousQuestion = questionBlock(previous)
+        const question = questionBlock(block)
+        const sameAnswer =
+          !previousQuestion ||
+          !question ||
+          prior?.grading[previousQuestion.questionId] ===
+            grading[question.questionId]
+        if (!sameAnswer) return block
+        const comparable = activityKey
+          ? {
+              ...block,
+              [activityKey]: (previous as unknown as Record<string, unknown>)[
+                activityKey
+              ],
+            }
+          : block
+        if (!isDeepStrictEqual(previous, comparable)) return block
+        if (question && previousQuestion) {
+          grading[previousQuestion.questionId] = grading[question.questionId]
+          delete grading[question.questionId]
+        }
+        return previous
+      }),
     },
     stages: output.items.map(({ stage }) => stage),
     capabilityGaps: output.capabilityGaps,
@@ -481,6 +544,8 @@ export function applyOutput(
 
 export const generationOutputSchema = (singleBlock: boolean) =>
   z.toJSONSchema(singleBlock ? blockOutput : fullOutput, { io: 'input' })
+
+export { linkableLessons }
 
 export function buildPrompt(
   target: GenerationLesson,

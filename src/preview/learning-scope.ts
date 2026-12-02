@@ -6,6 +6,7 @@ function learningScope(userId?: string): {
   storageKey: (key: string) => string
   sync?: LearningSync
   transient?: boolean
+  feedbackHeaders?: () => HeadersInit
 } {
   const base = userId ? '/workspace' : '/preview'
   const namespace = userId
@@ -39,6 +40,6 @@ export function useLearningScope() {
   return inject(scopeKey, learningScope())
 }
 
-export function provideDraftLearningScope() {
-  provide(scopeKey, { ...learningScope(), transient: true })
+export function provideDraftLearningScope(feedbackHeaders?: () => HeadersInit) {
+  provide(scopeKey, { ...learningScope(), transient: true, feedbackHeaders })
 }
