@@ -138,6 +138,10 @@ export function performStudioAction(
       runId: action.runId,
       compact: action.compact,
       only: action.only,
+      hybrid:
+        settings.provider === 'deepseek' &&
+        settings.output === 'responses-json-schema' &&
+        !action.compact,
       provider: (unit) =>
         provider ??
         mockProvider(

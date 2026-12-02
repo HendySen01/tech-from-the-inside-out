@@ -16,6 +16,7 @@ export type Job = {
   targetBlock?: string | null
   provider: string
   model: string
+  promptVersion?: string
   createdAt: string
   updatedAt: string
   draftRevision?: number

@@ -182,7 +182,7 @@ export function studioStore(
     },
     async raw(id: string, attempt: number, kind: ResponseKind) {
       const [row] = await db
-        .select({ raw: studioResponses.body })
+        .select({ raw: studioResponses.body, receipt: studioJobsTable.receipt })
         .from(studioResponses)
         .innerJoin(
           studioJobsTable,
@@ -196,7 +196,7 @@ export function studioStore(
             eq(studioResponses.kind, kind),
           ),
         )
-      return row?.raw
+      return row
     },
   }
 }

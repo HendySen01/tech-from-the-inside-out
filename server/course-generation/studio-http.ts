@@ -12,7 +12,7 @@ import { readAuthEnv } from '../env.ts'
 import { generationCatalog, selectLesson, studioTestLesson } from './catalog.ts'
 import { performStudioAction, studioAction } from './studio-actions.ts'
 import { changeLifecycle } from './publication.ts'
-import { units } from './modular-protocol.ts'
+import { hybridModularVersion } from './modular-protocol.ts'
 import { deepSeekProvider } from './provider.ts'
 import {
   studioBusy,
@@ -35,8 +35,48 @@ const lifecycle = z.strictObject({
 })
 const revisionSchema = z.coerce.number().int().min(1).max(99999)
 const actionSchema = z.union([studioAction, lifecycle])
-const trial = 'phase-04b2r'
+const priorTrial = 'phase-04b2r'
+const trial = 'phase-04b2r-hybrid'
 const trialLesson = 'lesson-09'
+const trialLimit = 4
+const remainingUnits = ['body', 'lab', 'assessment'] as const
+
+async function trialState(store: ReturnType<typeof studioStore>) {
+  const [prior, trialJobs] = await Promise.all([
+    store.trialJobs(priorTrial),
+    store.trialJobs(trial),
+  ])
+  const plan = prior.find(
+    ({ unit, status }) => unit === 'plan' && status === 'succeeded',
+  )
+  const runId = plan?.runId
+  const checkpoint = runId ? await store.loadCheckpoint(runId) : undefined
+  const trialCalls = trialJobs.reduce((total, job) => total + job.calls, 0)
+  const valid =
+    checkpoint?.planRevision &&
+    checkpoint.parts.plan &&
+    checkpoint.receipts.plan?.jobId === plan?.jobId &&
+    remainingUnits.every((unit) => {
+      const receipt = checkpoint.receipts[unit]
+      const correction = checkpoint.unitCorrections?.[unit]
+      return (
+        !checkpoint.parts[unit] ||
+        trialJobs.some(
+          (job) =>
+            job.unit === unit &&
+            job.runId === runId &&
+            job.jobId === receipt?.jobId &&
+            (job.attempts.at(-1)?.status === 'succeeded' ||
+              correction?.sourceJob === job.jobId),
+        )
+      )
+    })
+  const nextTrialUnit =
+    valid && trialCalls < trialLimit
+      ? remainingUnits.find((unit) => !checkpoint.parts[unit])
+      : undefined
+  return { trialJobs, trialCalls, trialRunId: runId, nextTrialUnit }
+}
 
 function json(data: unknown) {
   return Response.json(data, { headers: privateHeaders })
@@ -157,12 +197,14 @@ export function createStudioEndpoint(
           return jsonError('question_not_found', 404)
         }
         if (specified) return json({ draft: row?.content, phase: row?.phase })
-        const [versions, jobs, runs, active, trialJobs] = await Promise.all([
+        const [versions, jobs, runs, active, paidState] = await Promise.all([
           store.revisions(),
           store.jobs(),
           store.runs(),
           studioBusy(db),
-          target.id === trialLesson ? store.trialJobs(trial) : [],
+          target.id === trialLesson
+            ? trialState(store)
+            : { trialJobs: [], trialCalls: 0 },
         ])
         return json({
           draft: row?.content,
@@ -172,7 +214,7 @@ export function createStudioEndpoint(
           jobs,
           runs,
           active,
-          trialJobs,
+          ...paidState,
         })
       }
       if (route === 'raw') {
@@ -185,7 +227,7 @@ export function createStudioEndpoint(
           .safeParse(query.get('attempt'))
         if (!id.success || !attempt.success)
           return jsonError('invalid_response', 400)
-        const raw = await store.raw(
+        const response = await store.raw(
           id.data,
           attempt.data,
           query.has('envelope')
@@ -194,12 +236,20 @@ export function createStudioEndpoint(
               ? 'error'
               : 'raw',
         )
-        if (raw === undefined) return jsonError('response_not_found', 404)
+        if (!response) return jsonError('response_not_found', 404)
+        const { raw, receipt } = response
         let parseError: string | undefined
-        try {
-          JSON.parse(raw)
-        } catch (error) {
-          if (error instanceof SyntaxError) parseError = error.message
+        if (!query.has('envelope') && !query.has('rejection')) {
+          if (
+            receipt.promptVersion !== hybridModularVersion ||
+            receipt.unit !== 'body'
+          ) {
+            try {
+              JSON.parse(raw)
+            } catch (error) {
+              if (error instanceof SyntaxError) parseError = error.message
+            }
+          }
         }
         return json({ raw, parseError })
       }
@@ -229,7 +279,7 @@ export function createStudioEndpoint(
               action.kind === 'modular' &&
               action.runId &&
               action.settings.provider === 'mock' &&
-              (await persistence.trialJobs(trial)).some(
+              (await persistence.trialJobs(priorTrial)).some(
                 ({ runId }) => runId === action.runId,
               )
             )
@@ -248,33 +298,22 @@ export function createStudioEndpoint(
                 action.kind !== 'modular' ||
                 action.compact ||
                 action.simulateFailure ||
-                settings.model !== 'deepseek-flash' ||
-                settings.thinking !== 'none' ||
                 settings.output !== 'responses-json-schema' ||
                 settings.retries !== 0
               )
                 throw new Error(
-                  '请选择独立模块、Flash、Responses Schema、关闭思考及零重试。',
+                  '请选择独立模块、Responses Schema 和零自动重试。',
                 )
-              const jobs = await persistence.trialJobs(trial)
-              const next = units[jobs.length]
-              if (!next || jobs.some(({ status }) => status !== 'succeeded'))
-                throw new Error('真实验收已结束，请查看生成记录。')
-              const runId = jobs[0]?.runId
-              if (action.only !== next || action.runId !== runId)
+              const state = await trialState(persistence)
+              if (!state.nextTrialUnit || !state.trialRunId)
+                throw new Error(
+                  '真实验收没有可运行的阶段，请核对规划、检查点与请求额度。',
+                )
+              if (
+                action.only !== state.nextTrialUnit ||
+                action.runId !== state.trialRunId
+              )
                 throw new Error('请对当前验收任务按顺序运行下一阶段。')
-              if (runId) {
-                const checkpoint = await persistence.loadCheckpoint(runId)
-                if (
-                  !checkpoint ||
-                  jobs.some(
-                    ({ unit, jobId }, index) =>
-                      unit !== units[index] ||
-                      checkpoint.receipts[units[index]]?.jobId !== jobId,
-                  )
-                )
-                  throw new Error('真实检查点已变化，请核对生成记录。')
-              }
               const provider = deepSeekProvider({
                 DEEPSEEK_API_KEY: trialKey,
                 DEEPSEEK_MODEL: settings.model,

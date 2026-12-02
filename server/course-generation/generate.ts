@@ -117,6 +117,7 @@ type UnitRequest<T, R> = Pick<
   unit?: string
   runId?: string
   outputSchema?: Record<string, unknown>
+  outputFormat?: 'text'
   validate: (raw: string) => T
   save: (
     output: T,
@@ -139,6 +140,7 @@ export async function runGeneration<T, R>({
   unit,
   runId,
   outputSchema,
+  outputFormat,
   validate,
   save,
 }: UnitRequest<T, R>): Promise<R> {
@@ -182,7 +184,10 @@ export async function runGeneration<T, R>({
       localError,
       ...generation,
       limits,
-      requestOptions: provider.requestOptions,
+      requestOptions:
+        outputFormat === 'text'
+          ? { ...provider.requestOptions, text: { format: { type: 'text' } } }
+          : provider.requestOptions,
       calls,
       estimatedUsd:
         calls !== attempts.length || estimates.includes(null)
@@ -249,6 +254,7 @@ export async function runGeneration<T, R>({
           maxTokens: limits.maxTokens,
           singleBlock: Boolean(blockId),
           outputSchema,
+          outputFormat,
           signal: requestSignal,
           recordResponse: ({
             rawText: original,

@@ -51,6 +51,7 @@ export type ModelProvider = {
     maxTokens: number
     singleBlock?: boolean
     outputSchema?: Record<string, unknown>
+    outputFormat?: 'text'
     signal: AbortSignal
     recordResponse?: (response: ModelResponse) => void
   }): Promise<ModelOutput>
@@ -129,6 +130,9 @@ const responsesUsage = z.object({
   input_tokens_details: z
     .object({ cached_tokens: z.number().int().nonnegative() })
     .nullish(),
+  output_tokens_details: z
+    .object({ reasoning_tokens: z.number().int().nonnegative() })
+    .nullish(),
 })
 const responseText = z.array(
   z.object({ type: z.literal('output_text'), text: z.string() }),
@@ -147,6 +151,7 @@ function readResponsesContent(
         input: metering.data.input_tokens,
         output: metering.data.output_tokens,
         cachedInput: metering.data.input_tokens_details?.cached_tokens,
+        reasoning: metering.data.output_tokens_details?.reasoning_tokens,
       })
     : undefined
   const usage = parsedUsage?.success ? parsedUsage.data : null
@@ -247,9 +252,12 @@ export function deepSeekProvider(
       maxTokens,
       singleBlock = false,
       outputSchema,
+      outputFormat,
       signal,
       recordResponse,
     }) {
+      if (outputFormat === 'text' && !structured)
+        throw new Error('正文文本需要 Responses API。')
       const body = structured
         ? {
             model: DEEPSEEK_MODEL,
@@ -258,10 +266,13 @@ export function deepSeekProvider(
             max_output_tokens: maxTokens,
             ...responsesOptions,
             text: {
-              format: {
-                ...responsesOptions.text.format,
-                schema: responsesOutputSchema(singleBlock, outputSchema),
-              },
+              format:
+                outputFormat === 'text'
+                  ? { type: 'text' }
+                  : {
+                      ...responsesOptions.text.format,
+                      schema: responsesOutputSchema(singleBlock, outputSchema),
+                    },
             },
           }
         : {

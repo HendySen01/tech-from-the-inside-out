@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { teachingBlock } from '../../shared/teaching/schema.ts'
 import { technicalReferences, type GenerationLesson } from './catalog.ts'
 import { configuredExamples } from './configured-examples.ts'
+import { bodyMarkdownInstructions, parseBodyMarkdown } from './body-markdown.ts'
 import {
   gaps,
   linkableLessons,
@@ -13,6 +14,7 @@ import {
 } from './protocol.ts'
 
 export const modularVersion = 'javascript-modular-v1'
+export const hybridModularVersion = 'javascript-modular-v2'
 export const units = ['plan', 'body', 'lab', 'assessment'] as const
 export const unitSchema = z.enum(units)
 export type Unit = z.infer<typeof unitSchema>
@@ -108,6 +110,87 @@ const assessment = z.strictObject({
   review: items('review', ['quiz'], 1, 3),
 })
 const compact = z.strictObject({ body, lab })
+const hybridLab = z.strictObject({
+  observations: items('experiment', ['configured-lab'], 1, 1),
+  capabilityGaps: gaps,
+})
+const prose = z.string().trim().min(1).max(4000)
+const explanationText = z.strictObject({ label: line, body: prose })
+const choice = {
+  title: line,
+  question: line,
+  options: z.array(z.string().trim().min(1).max(180)).min(2).max(6),
+  correctOptionIndex: z.number().int().min(0).max(5),
+  correctFeedback: line,
+  hint: line,
+  analysis: explanationText,
+  objectiveIndices,
+}
+const source = z.string().trim().min(1).max(12_000)
+const hybridAssessment = z.strictObject({
+  prediction: z
+    .array(z.strictObject({ ...choice, source }))
+    .min(1)
+    .max(2),
+  practice: z
+    .array(
+      z.strictObject({
+        title: line,
+        prompt: prose,
+        responseLabel: line,
+        source,
+        analysis: explanationText,
+        objectiveIndices,
+      }),
+    )
+    .min(1)
+    .max(2),
+  review: z.array(z.strictObject(choice)).min(1).max(3),
+})
+
+function materializeAssessment(data: z.infer<typeof hybridAssessment>) {
+  const rich = (text: string) => [{ kind: 'text', text }]
+  const convertChoice = (
+    {
+      options,
+      analysis,
+      correctOptionIndex,
+      objectiveIndices,
+      ...fields
+    }: z.infer<ReturnType<typeof z.strictObject<typeof choice>>>,
+    source?: string,
+  ) => ({
+    stage: source ? 'predict' : 'review',
+    correctOptionIndex,
+    objectiveIndices,
+    block: {
+      ...fields,
+      type: source ? 'prediction' : 'quiz',
+      options: options.map((label) => ({ label })),
+      analysis: { ...analysis, body: rich(analysis.body) },
+      ...(source && { sample: { language: 'javascript', source } }),
+    },
+  })
+  return {
+    prediction: data.prediction.map(({ source, ...item }) =>
+      convertChoice(item, source),
+    ),
+    practice: data.practice.map(
+      ({ prompt, analysis, objectiveIndices, source, ...fields }) => ({
+        stage: 'build',
+        objectiveIndices,
+        block: {
+          ...fields,
+          type: 'practice',
+          prompt: rich(prompt),
+          analysis: { ...analysis, body: rich(analysis.body) },
+          sample: { language: 'javascript', source },
+        },
+      }),
+    ),
+    review: data.review.map((item) => convertChoice(item)),
+  }
+}
 export const unitSchemas = {
   plan,
   body,
@@ -165,9 +248,13 @@ export function validateUnit(
   unit: ModelUnit,
   target: GenerationLesson,
   planning?: Plan,
+  hybrid = false,
 ): Parts {
-  const json: unknown = JSON.parse(raw)
+  let json: unknown =
+    hybrid && unit === 'body' ? parseBodyMarkdown(raw) : JSON.parse(raw)
   requireSafeText(json)
+  if (hybrid && unit === 'assessment')
+    json = materializeAssessment(hybridAssessment.parse(json))
   if (unit === 'plan') {
     const result = plan.parse(json)
     const objectives = objectiveList(target, result)
@@ -207,7 +294,7 @@ export function validateUnit(
     return { body: result }
   }
   if (unit === 'lab') {
-    const result = lab.parse(json)
+    const result = (hybrid ? hybridLab : lab).parse(json)
     checkLab(result)
     return { lab: result }
   }
@@ -254,16 +341,38 @@ export function modularPrompt(
   target: GenerationLesson,
   unit: ModelUnit,
   planning?: Plan,
+  hybrid = false,
 ) {
   const includesLab = unit === 'lab' || unit === 'body-and-lab'
-  const outputSchema = z.toJSONSchema(unitSchemas[unit], { io: 'input' })
+  const markdown = hybrid && unit === 'body'
+  const schema =
+    hybrid && unit === 'assessment'
+      ? hybridAssessment
+      : hybrid && unit === 'lab'
+        ? hybridLab
+        : unitSchemas[unit]
+  const outputSchema = markdown
+    ? undefined
+    : z.toJSONSchema(schema, { io: 'input' })
   const system = [
-    '为 Tech from the Inside Out 编写中文 JavaScript 课件。返回一个符合 Schema 的 json 对象，使用纯文本和注册字段。',
+    markdown
+      ? '为 Tech from the Inside Out 编写中文 JavaScript 课件。' +
+        '\n' +
+        bodyMarkdownInstructions
+      : '为 Tech from the Inside Out 编写中文 JavaScript 课件。返回一个符合 Schema 的 json 对象，使用纯文本和注册字段。',
     unit === 'body-and-lab'
       ? instructions.body + '\n' + instructions.lab
       : instructions[unit],
+    hybrid && unit === 'lab'
+      ? '只生成 1 个 configured-lab。图用 relations，源码按独立行列出。用多个方案观察显式返回、只打印、少传和多传。用可调数字输入。每个方案从展示调用行开始，依次对照实参求值、形参绑定、函数体、调用结果及输出。每个引用必须指向现有输入或先初始化的节点。kind 为 value 且 value 为 null 表示 undefined。多传实参也要求值。'
+      : undefined,
+    hybrid && unit === 'assessment'
+      ? '分析和实践提示用普通字符串。预测题代码、现象和目标必须一致。练习要求自己修改调用、预测并验证输出，并提供可核对的参考。'
+      : undefined,
     '正文代码和图解仅用于教学展示。只能链接至 links 列出的课节。不要填写块、活动或选项 ID。',
-  ].join('\n')
+  ]
+    .filter(Boolean)
+    .join('\n')
   const {
     title,
     objective,
@@ -281,7 +390,7 @@ export function modularPrompt(
       focus,
       misconception,
       experiment,
-      application,
+      application: hybrid ? undefined : application,
       prerequisites,
     },
     planning: planning && {
@@ -290,8 +399,10 @@ export function modularPrompt(
     },
     links: linkableLessons(target),
     references: technicalReferences(target),
-    example: includesLab ? configuredExamples.inventory : undefined,
-    schema: z.toJSONSchema(unitSchemas[unit], { io: 'input', reused: 'ref' }),
+    example: includesLab && !hybrid ? configuredExamples.inventory : undefined,
+    schema: markdown
+      ? undefined
+      : z.toJSONSchema(schema, { io: 'input', reused: 'ref' }),
   })
   const contextHash = createHash('sha256')
     .update(system)

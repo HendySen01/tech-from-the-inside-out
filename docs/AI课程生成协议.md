@@ -90,7 +90,7 @@ Responses 的 `output_text` 同样逐次原样留档。HTTP 拒绝响应体在�
 
 单块编辑使用同一严格的替换协议，保存后即时更新预览。已审核的整版锁定。审核单块会保留该块在后续单块修订中的内容和审核标记，包含审核块的版本禁用重建整课。单块审核创建带锁标记的新修订。历史修订与原始失败归档继续可读。整版从草稿显式提交待审核。通过后锁定整版，后续修改从该版本派生草稿。
 
-Studio 默认使用 Mock。第 09 课的真实验收由本机 Vite 开发服务通过 `STUDIO_DEEPSEEK_TRIAL=1` 和服务端 `DEEPSEEK_API_KEY` 显式启用，数据库连接继续核对 Neon development 身份。作者在工作台按顺序启动下一模块。服务端在写入锁内核对回执和检查点，限定 Flash、Responses Schema、非思考、零重试，最多保存四个阶段的调用回执。任一阶段失败或中断即停止，已通过结果和原始诊断仍可从默认工作台读取。独立 CLI 的付费调用继续要求单独授权和显式付费开关。成本为峰值估算。 [DeepSeek 模型与价格](https://api-docs.deepseek.com/quick_start/pricing/) · [Responses API](https://api-docs.deepseek.com/api/create-response/)
+Studio 默认使用 Mock。本机 Vite 开发服务通过 `STUDIO_DEEPSEEK_TRIAL=1` 和服务端 `DEEPSEEK_API_KEY` 显式启用第 09 课真实验收。数据库连接核对 Neon development 身份。历史轮次按 Flash、Responses Schema、非思考和零重试执行。独立 CLI 的付费调用仍须单独授权并显式开启付费开关。 [DeepSeek 模型与价格](https://api-docs.deepseek.com/quick_start/pricing/) · [Responses API](https://api-docs.deepseek.com/api/create-response/)
 
 真实适配器在响应大小上限内同时保存原始输出和完整脱敏 HTTP 包络。包络保留状态、响应头和完整响应体文本。鉴权及敏感响应头的值会脱敏。没有收到 HTTP 响应时仅保留任务失败诊断。可在「生成记录」按次打开原文与包络。
 
@@ -100,6 +100,13 @@ Studio 默认使用 Mock。第 09 课的真实验收由本机 Vite 开发服务�
 - 对第二轮核对离线保存的未认证请求体、回执上下文哈希和当前投影，三个记录一致。请求使用 9,000 输出 Token、`text.format.type: json_schema`、`stream: false` 和 `reasoning.effort: none`。官方 API 记录了这几个字段，历史请求未发送 `strict`。投影保留必填键、类型、闭合对象、分支和枚举，省略本地边界和元组位置约束。第二次原文的语法错误先于任何 Schema 规则。
 - Chat 从唯一 `message.content` 取得文本。Responses 只接受一个 assistant message，按原顺序无分隔拼接其中的 `output_text`，推理项不混入正文。离线用中文、反斜杠、引号和分段边界测试，原字符串可逐字符往返。两次历史归档没有外层 HTTP 包络或 Responses 分段边界，无法确定当时供应商侧约束是否实际生效，也无法独立定位历史分段问题。新 Responses 回执保存各正文段字节数。两份归档和两份独立离线校订保持原样。
 - Phase 04B.2R 在整合后的 Studio 用 Flash、Responses Schema、关闭思考和零重试完成规划请求。正文响应回显 `json_schema`、状态 `completed`，其唯一 `output_text` 与留档原文一致，JSON 解析仍失败。在本次回复中 `strict` 回显为 `null`。阶段证据、原文散列和费用见 [开发进度](进度.md)。
+
+### Phase 04B.2R 混合输出协议
+
+- `javascript-modular-v2` 在独立 Responses 模块中给正文使用 `text.format.type: text`。受限 Markdown 依次使用 `# Understand`、`# Explain`、`# Review`。每节使用 `##` 普通文字标题。前两节用空行分段，允许行内反引号及位于该节末尾的一块 JavaScript 围栏。Review 用单行列表。解析器生成现有说明、代码、总结块，对错误行报告诊断，拒绝未知结构和安全校验不允许的内容。代码由渲染器作为文字显示。
+- 实验使用单个声明式实验的精简 JSON Schema。测评用普通字符串、选项数组、从零开始的评分索引和目标索引。程序转换富文本，分配 ID，校验分支、关系及目标覆盖，按既定环节组装，并用 JSON 序列化保存版本。原文、脱敏包络、回执、通过校验的模块和组装修订分别保存。原文失败保留原诊断。
+- 作者校订保留原规划或关联原始任务，并记录时间、修改明细和经同一协议校验的结果。包含作者校订的整稿带有作者编辑来源。内容修订继续沿用 Studio 的历史版本及明确审核流程。
+- 本轮真实入口沿用已校订的原规划、逐个完成正文、实验、测评。在写入锁内核对检查点与任务，从实际预记的调用次数计算上限（四次），只有下一缺失模块可启动。显式重试同样消耗一次。每次自动重试固定为零。使用 Pro 或 Flash，Responses 的 `reasoning.effort` 可选 `none`、`low`、`high`、`max`。计量中的推理 Token 已计入总输出。费用记录为官方峰值美元估算。未返回用量的调用记为未知。 [思考模式](https://api-docs.deepseek.com/guides/thinking_mode/) · [Responses 计量](https://api-docs.deepseek.com/guides/responses_api/) · [DeepSeek 模型与价格](https://api-docs.deepseek.com/quick_start/pricing/)
 
 ## Phase 04B.3 审核与发布
 

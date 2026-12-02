@@ -32,7 +32,9 @@ type State = {
   versions: { revision: number; phase: Phase }[]
   jobs: Job[]
   runs: Run[]
-  trialJobs: Job[]
+  trialRunId?: string
+  trialCalls: number
+  nextTrialUnit?: Unit
   active: boolean
 }
 type Tab = 'preview' | 'editor' | 'compare' | 'jobs'
@@ -81,7 +83,12 @@ const draft = ref<Draft>()
 const revisions = ref<number[]>([])
 const versionPhases = ref<Record<number, Phase>>({})
 const jobs = ref<Job[]>([])
-const trialJobs = ref<Job[]>([])
+const trialRunId = ref<string>()
+const trialCalls = ref(0)
+const nextTrialUnitId = ref<Unit>()
+const nextTrialUnit = computed(() =>
+  units.find(({ id }) => id === nextTrialUnitId.value),
+)
 const runs = ref<Run[]>([])
 const running = ref(false)
 const busy = ref(false)
@@ -127,14 +134,13 @@ const isDeepSeek = computed(() => settings.value.provider === 'deepseek')
 watch(isDeepSeek, (value) => {
   if (!value) return
   Object.assign(settings.value, {
-    model: 'deepseek-flash',
-    thinking: 'none',
+    model: 'deepseek-v4-pro',
+    thinking: 'high',
     output: 'responses-json-schema',
+    maxTokens: 10000,
     retries: 0,
   })
 })
-const trialRunId = computed(() => trialJobs.value[0]?.runId)
-const nextTrialUnit = computed(() => units.slice(0, -1)[trialJobs.value.length])
 const run = computed(() =>
   isDeepSeek.value
     ? runs.value.find((item) => item.id === trialRunId.value)
@@ -189,12 +195,14 @@ const generationReason = computed(() => {
       : '此课节没有 Mock 夹具，请选择下方列出的测试课节。'
   if (lessonId.value !== 'lesson-09')
     return '本次真实验收仅开放第 09 课，请切换课节。'
-  if (trialJobs.value.some(({ status }) => status !== 'succeeded'))
-    return '验收任务未通过，请在生成记录中查看原始响应和诊断。'
-  if (!nextTrialUnit.value)
-    return '四个生成阶段已完成，请查看检查点和课件预览。'
   if (!allowPaid.value)
     return '请通过启用真实验收的本机开发工作台使用 DeepSeek。'
+  if (!nextTrialUnit.value)
+    return run.value?.assembledRevision
+      ? '生成已完成，请查看检查点和课件预览。'
+      : trialCalls.value >= 4
+        ? '已用完本轮 4 次请求，请查看检查点与诊断。'
+        : '当前没有可续跑的真实阶段，请查看规划与检查点。'
   return ''
 })
 const draftLockReason = computed(() =>
@@ -363,7 +371,9 @@ async function refresh() {
     state.versions.map(({ revision, phase }) => [revision, phase]),
   )
   jobs.value = state.jobs
-  trialJobs.value = state.trialJobs
+  trialRunId.value = state.trialRunId
+  trialCalls.value = state.trialCalls
+  nextTrialUnitId.value = state.nextTrialUnit
   runs.value = state.runs
   running.value = state.active
 }
@@ -384,7 +394,7 @@ onMounted(async () => {
     lessons.value = catalog.lessons
     allowPaid.value = catalog.allowPaid
     await refresh()
-    if (trialJobs.value.length) settings.value.provider = 'deepseek'
+    if (trialRunId.value) settings.value.provider = 'deepseek'
     if (pending.signal.aborted) return
     timer = setInterval(() => {
       if (!busy.value && !running.value) return
@@ -423,7 +433,9 @@ function chooseLesson(id: string) {
   revisions.value = []
   versionPhases.value = {}
   jobs.value = []
-  trialJobs.value = []
+  trialRunId.value = undefined
+  trialCalls.value = 0
+  nextTrialUnitId.value = undefined
   runs.value = []
   runId.value = ''
   raw.value = undefined
@@ -527,6 +539,7 @@ function stageStatus(id: Unit | 'assembly') {
       : current.assemblyError
         ? '失败'
         : '待运行'
+  if (id !== 'plan' && current.unitCorrections?.[id]) return '已校订'
   const job = jobs.value.find(
     (item) =>
       item.runId === current.id &&
@@ -945,7 +958,10 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
               <small
                 >{{ attempt.elapsedMs ?? '—' }} ms · Token
                 {{ attempt.usage?.input ?? '—' }} →
-                {{ attempt.usage?.output ?? '—' }}</small
+                {{ attempt.usage?.output ?? '—' }}
+                <template v-if="attempt.usage?.reasoning !== undefined">
+                  · 推理 {{ attempt.usage.reasoning }}
+                </template></small
               >
               <pre v-if="attempt.diagnostic">{{ attempt.diagnostic }}</pre>
               <div class="studio-buttons">
@@ -1054,7 +1070,10 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
               >
               <template v-if="settings.provider === 'deepseek'">
                 <label
-                  >模型<select v-model="settings.model" :disabled="allowPaid">
+                  >模型<select
+                    v-model="settings.model"
+                    :disabled="busy || running"
+                  >
                     <option>deepseek-flash</option>
                     <option>deepseek-v4-pro</option>
                   </select></label
@@ -1062,7 +1081,7 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
                 <label
                   >思考<select
                     v-model="settings.thinking"
-                    :disabled="allowPaid"
+                    :disabled="busy || running"
                   >
                     <option value="none">关闭</option>
                     <option value="low">低</option>
@@ -1073,7 +1092,7 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
                 <label
                   >输出<select v-model="settings.output" :disabled="allowPaid">
                     <option value="responses-json-schema">
-                      Responses Schema
+                      Responses · 正文 Markdown / 结构 JSON
                     </option>
                     <option value="chat-json">Chat JSON</option>
                   </select></label
@@ -1122,8 +1141,33 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
         <section class="studio-panel">
           <div class="studio-section-head">
             <h2>模块检查点</h2>
+            <span v-if="isDeepSeek && allowPaid"
+              >{{ trialCalls }} / 4 次请求</span
+            >
             <span v-if="run">{{ run.compact ? '合并' : '独立' }}</span>
           </div>
+          <details v-if="run?.planRevision" class="studio-details">
+            <summary>教学规划校订记录</summary>
+            <ul>
+              <li v-for="change in run.planRevision.changes" :key="change">
+                {{ change }}
+              </li>
+            </ul>
+          </details>
+          <details v-if="run?.unitCorrections" class="studio-details">
+            <summary>模块校订记录</summary>
+            <ul>
+              <template
+                v-for="(correction, unit) in run.unitCorrections"
+                :key="unit"
+              >
+                <li v-for="change in correction?.changes" :key="change">
+                  {{ units.find(({ id }) => id === unit)?.label }} ·
+                  {{ change }}
+                </li>
+              </template>
+            </ul>
+          </details>
           <label
             v-if="
               !isDeepSeek &&

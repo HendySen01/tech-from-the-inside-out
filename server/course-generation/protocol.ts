@@ -110,10 +110,12 @@ export const counts = z
     input: z.number().int().nonnegative(),
     output: z.number().int().nonnegative(),
     cachedInput: z.number().int().nonnegative().optional(),
+    reasoning: z.number().int().nonnegative().optional(),
   })
   .refine(
-    ({ input, cachedInput }) =>
-      cachedInput === undefined || cachedInput <= input,
+    ({ input, cachedInput, output, reasoning }) =>
+      (cachedInput === undefined || cachedInput <= input) &&
+      (reasoning === undefined || reasoning <= output),
   )
 export const attempt = z.strictObject({
   status: z.enum([

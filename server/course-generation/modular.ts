@@ -9,11 +9,13 @@ import { assembleOutput, requireUnprotected, type Draft } from './protocol.ts'
 import { draftStore, withGenerationLock, writeJson } from './store.ts'
 import {
   assembledParts,
+  hybridModularVersion,
   modularPrompt,
   modularVersion,
   units,
   validateUnit,
   type ModelUnit,
+  type Plan,
   type Parts,
   type Unit,
 } from './modular-protocol.ts'
@@ -30,6 +32,13 @@ export type Checkpoint = {
   parts: Parts
   receipts: Partial<Record<Unit, Draft['generation']>>
   assemblyError?: string
+  planRevision?: { original: Plan; editedAt: string; changes: string[] }
+  unitCorrections?: Partial<
+    Record<
+      Exclude<Unit, 'plan'>,
+      { sourceJob: string; editedAt: string; changes: string[] }
+    >
+  >
 }
 
 function pathFor(root: string, id: string) {
@@ -49,6 +58,7 @@ export function generateModular({
   only,
   compact = false,
   persistence,
+  hybrid = false,
 }: {
   root: string
   target: GenerationLesson
@@ -59,6 +69,7 @@ export function generateModular({
   only?: Unit
   compact?: boolean
   persistence?: GenerationPersistence
+  hybrid?: boolean
 }) {
   const execute = async () => {
     const store = persistence ?? draftStore(root, target)
@@ -115,7 +126,12 @@ export function generateModular({
     for (const unit of pipeline) {
       if (!only && unit !== 'body-and-lab' && checkpoint.parts[unit]) continue
       const planning = checkpoint.parts.plan
-      const { prompt, outputSchema } = modularPrompt(target, unit, planning)
+      const { prompt, outputSchema } = modularPrompt(
+        target,
+        unit,
+        planning,
+        hybrid,
+      )
       await runGeneration({
         root,
         persistence,
@@ -125,20 +141,27 @@ export function generateModular({
         provider: provider(unit),
         runId: checkpoint.id,
         unit,
-        version: modularVersion,
+        version: hybrid ? hybridModularVersion : modularVersion,
         prompt,
         outputSchema,
-        validate: (raw) => validateUnit(raw, unit, target, planning),
+        outputFormat: hybrid && unit === 'body' ? 'text' : undefined,
+        validate: (raw) => validateUnit(raw, unit, target, planning, hybrid),
         async save(output, receipt) {
           if (output.plan && !isDeepStrictEqual(output.plan, planning)) {
             checkpoint.parts = {}
             checkpoint.receipts = {}
+            checkpoint.planRevision = undefined
+            checkpoint.unitCorrections = undefined
           }
           checkpoint.assembledRevision = undefined
           checkpoint.assemblyError = undefined
           Object.assign(checkpoint.parts, output)
-          for (const key of units)
-            if (output[key]) checkpoint.receipts[key] = receipt
+          for (const key of units) {
+            if (!output[key]) continue
+            checkpoint.receipts[key] = receipt
+            if (key !== 'plan' && checkpoint.unitCorrections)
+              delete checkpoint.unitCorrections[key]
+          }
           await save()
           return { value: undefined }
         },
@@ -164,6 +187,10 @@ export function generateModular({
         revision: revision + 1,
         modularRun: checkpoint.id,
         generation,
+        ...(checkpoint.unitCorrections &&
+          Object.keys(checkpoint.unitCorrections).length > 0 && {
+            origin: 'author-edit',
+          }),
       }
       await store.save(draft)
       checkpoint.assembledRevision = draft.revision

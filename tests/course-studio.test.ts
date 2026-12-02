@@ -37,6 +37,155 @@ const settings = {
 } as const
 const options = { allowPaid: false, signal }
 
+test('resumes a saved plan with Pro Responses text and preserves the exact split Markdown', async () => {
+  const directory = root()
+  const common = { root: directory, target, limits, signal }
+  const { checkpoint } = await generateModular({
+    ...common,
+    only: 'plan',
+    provider: () => mockProvider(target, undefined, undefined, 'plan'),
+  })
+  const markdown = [
+    '# Understand',
+    '## 调用之后会看到什么',
+    '',
+    '观察 `show(2 + 3)`，先预测屏幕和变量的变化。',
+    '',
+    '```javascript',
+    'function show(a) { console.log("a:", a) }',
+    'const value = show(2 + 3)',
+    '```',
+    '',
+    '# Explain',
+    '## 跟踪表达式',
+    '',
+    '先求值，再把结果绑定给形参。',
+    '',
+    '# Review',
+    '## 回顾调用',
+    '- 调用才运行函数体。',
+  ].join('\r\n')
+  const fakeFetch = vi.fn(
+    async (_url: string | URL | Request, init?: RequestInit) => {
+      expect(JSON.parse(String(init?.body))).toMatchObject({
+        model: 'deepseek-v4-pro',
+        reasoning: { effort: 'high' },
+        text: { format: { type: 'text' } },
+        max_output_tokens: 4000,
+      })
+      return Response.json({
+        model: 'deepseek-v4-pro',
+        status: 'completed',
+        usage: {
+          input_tokens: 80,
+          output_tokens: 500,
+          output_tokens_details: { reasoning_tokens: 250 },
+        },
+        output: [
+          { type: 'reasoning' },
+          {
+            type: 'message',
+            role: 'assistant',
+            content: [markdown.slice(0, 21), markdown.slice(21)].map(
+              (text) => ({ type: 'output_text', text }),
+            ),
+          },
+        ],
+      })
+    },
+  )
+  const provider = deepSeekProvider(
+    {
+      DEEPSEEK_API_KEY: 'sk-fixture-key-only-for-tests',
+      DEEPSEEK_MODEL: 'deepseek-v4-pro',
+      DEEPSEEK_THINKING: 'high',
+      DEEPSEEK_OUTPUT_MODE: 'responses-json-schema',
+    },
+    fakeFetch,
+  )
+  const result = await generateModular({
+    ...common,
+    hybrid: true,
+    runId: checkpoint.id,
+    only: 'body',
+    provider: () => provider,
+  })
+  expect(fakeFetch).toHaveBeenCalledTimes(1)
+  expect(result.checkpoint.receipts.plan).toEqual(checkpoint.receipts.plan)
+  expect(
+    result.checkpoint.parts.body?.opening.map(({ block }) => block.type),
+  ).toEqual(['explanation', 'code'])
+  const job = studioJobs(directory, target.id).find(
+    ({ unit }) => unit === 'body',
+  )!
+  expect(job.requestOptions).toMatchObject({
+    text: { format: { type: 'text' } },
+  })
+  expect(job.attempts[0].usage?.reasoning).toBe(250)
+  expect(studioRaw(directory, target.id, job.jobId, 0, 'raw')).toBe(markdown)
+  const continuation = (unit: Parameters<typeof mockProvider>[3]) => {
+    if (unit === 'lab') return mockProvider(target, undefined, undefined, unit)
+    const question = {
+      title: '跟踪调用',
+      question: '结果是什么？',
+      options: ['5', '3'],
+      correctOptionIndex: 0,
+      correctFeedback: '先求值。',
+      hint: '顺着调用查看。',
+      analysis: { label: '解析', body: '表达式先求值。' },
+      objectiveIndices: [0],
+    }
+    return mockProvider(
+      target,
+      undefined,
+      undefined,
+      unit,
+      JSON.stringify({
+        prediction: [
+          { ...question, source: 'function id(a) { return a }\nid(2 + 3)' },
+        ],
+        practice: [
+          {
+            title: '修改实参',
+            prompt: '替换数字并写出预期值。',
+            responseLabel: '记录结果',
+            source: 'function id(a) { return a }\nid(2 + 3)',
+            analysis: question.analysis,
+            objectiveIndices: [1, 2],
+          },
+        ],
+        review: [{ ...question, objectiveIndices: [0] }],
+      }),
+    )
+  }
+  const assembled = await generateModular({
+    ...common,
+    hybrid: true,
+    runId: checkpoint.id,
+    provider: continuation,
+  })
+  expect(assembled.draft?.lesson.blocks.map(({ type }) => type)).toEqual([
+    'explanation',
+    'code',
+    'prediction',
+    'configured-lab',
+    'explanation',
+    'practice',
+    'summary',
+    'quiz',
+  ])
+  for (const malformed of [
+    markdown.replace('## 回顾调用', '### 回顾调用'),
+    markdown.replace('先求值，再把结果绑定给形参。', '<script>no</script>'),
+    markdown.replace('\r\n```\r\n', '\r\n'),
+    '{"opening":[["文本"}]]}',
+  ]) {
+    expect(() =>
+      validateUnit(malformed, 'body', target, checkpoint.parts.plan, true),
+    ).toThrow()
+  }
+})
+
 test('keeps validated stages after a failed lab and only repeats the failed or selected work', async () => {
   const directory = root()
   const provider = vi.fn((unit: Parameters<typeof mockProvider>[3]) =>
