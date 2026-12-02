@@ -5,6 +5,7 @@ function learningScope(userId?: string): {
   pageUrl: (page: string) => string
   storageKey: (key: string) => string
   sync?: LearningSync
+  transient?: boolean
 } {
   const base = userId ? '/workspace' : '/preview'
   const namespace = userId
@@ -36,4 +37,8 @@ export function provideLearningScope(
 
 export function useLearningScope() {
   return inject(scopeKey, learningScope())
+}
+
+export function provideDraftLearningScope() {
+  provide(scopeKey, { ...learningScope(), transient: true })
 }

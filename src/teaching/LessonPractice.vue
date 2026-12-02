@@ -17,7 +17,7 @@ const props = defineProps<{
   block: BlockOf<'practice'>
   address: LessonAddress
 }>()
-const { storageKey, sync } = useLearningScope()
+const { storageKey, sync, transient } = useLearningScope()
 const lesson = workspaceLesson(props.address)
 const activity = practiceIds.find(
   (id) => id === props.block.practiceId && practices[id] === lesson,
@@ -35,7 +35,7 @@ const localKey = storageKey(
 )
 const guestPractice = ref('')
 const status = ref('')
-if (!account) {
+if (!account && !transient) {
   try {
     guestPractice.value = localStorage.getItem(localKey) ?? ''
     if (guestPractice.value) status.value = '已恢复本机草稿。'
@@ -62,6 +62,10 @@ function update(event: Event) {
     return
   }
   guestPractice.value = text
+  if (transient) {
+    status.value = text ? '输入仅保留在当前预览。' : ''
+    return
+  }
   try {
     if (text) localStorage.setItem(localKey, text)
     else localStorage.removeItem(localKey)

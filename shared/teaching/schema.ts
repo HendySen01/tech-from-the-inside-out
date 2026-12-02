@@ -165,7 +165,7 @@ const action = z.discriminatedUnion('target', [
   z.strictObject({ target: z.literal('playground'), label: shortText, preset }),
 ])
 
-const lessonSchema = z.strictObject({
+export const teachingLessonSchema = z.strictObject({
   id: teachingId,
   title: shortText,
   durationMinutes: z.optional(z.int().check(z.positive())),
@@ -193,14 +193,16 @@ const courseSchema = z.strictObject({
           heading: shortText,
           description: prose,
         }),
-        lessons: z.array(lessonSchema).check(z.minLength(1), z.maxLength(100)),
+        lessons: z
+          .array(teachingLessonSchema)
+          .check(z.minLength(1), z.maxLength(100)),
       }),
     )
     .check(z.minLength(1), z.maxLength(16)),
 })
 
 export type TeachingCourse = z.infer<typeof courseSchema>
-export type TeachingLesson = z.infer<typeof lessonSchema>
+export type TeachingLesson = z.infer<typeof teachingLessonSchema>
 export type TeachingBlock = z.infer<typeof teachingBlock>
 export type BlockOf<K extends TeachingBlock['type']> = Extract<
   TeachingBlock,
@@ -216,7 +218,7 @@ export type LessonAddress = {
 
 type ValidationError = { ok: false; message: string; path?: string }
 
-function blockLinks(block: TeachingBlock): string[] {
+export function blockLinks(block: TeachingBlock): string[] {
   const fromText = (text: InlineContent[]) =>
     text.flatMap((item) => (item.kind === 'lesson-link' ? [item.lessonId] : []))
   switch (block.type) {

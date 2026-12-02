@@ -1,7 +1,7 @@
-import { javascript } from '../../../shared/javascript'
-import { practiceId, quizzes } from '../../../shared/learning'
-import { presetSource } from '../../../shared/simulation'
-import { formalLesson } from './module-one'
+import { javascript } from '../../../shared/javascript.ts'
+import { practiceId, quizzes } from '../../../shared/learning.ts'
+import { presetSource } from '../../../shared/simulation.ts'
+import { formalLesson } from './module-one.ts'
 import type {
   InlineContent,
   TeachingCourse,

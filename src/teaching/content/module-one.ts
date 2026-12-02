@@ -1,6 +1,6 @@
-import { formalLessons } from '../../../shared/javascript'
-import { experiments, quizzes, type QuizId } from '../../../shared/learning'
-import { presetSource } from '../../../shared/simulation'
+import { formalLessons } from '../../../shared/javascript.ts'
+import { experiments, quizzes, type QuizId } from '../../../shared/learning.ts'
+import { presetSource } from '../../../shared/simulation.ts'
 import type { BlockOf, TeachingLesson } from '../../../shared/teaching/schema'
 
 type FormalId = (typeof formalLessons)[number]['id']

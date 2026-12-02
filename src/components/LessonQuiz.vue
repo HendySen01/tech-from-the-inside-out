@@ -11,7 +11,7 @@ const props = defineProps<{
   block: BlockOf<'quiz' | 'prediction'>
   address: LessonAddress
 }>()
-const { storageKey, sync } = useLearningScope()
+const { storageKey, sync, transient } = useLearningScope()
 const lesson = workspaceLesson(props.address)
 const question = quizIds.find(
   (id) => id === props.block.questionId && lesson === quizzes[id].lesson,
@@ -24,7 +24,7 @@ const key = storageKey(
 )
 const local = ref('')
 const storageWarning = ref(false)
-if (!account) {
+if (!account && !transient) {
   try {
     const saved = localStorage.getItem(key)
     local.value =
@@ -105,6 +105,7 @@ function setAnswer(id: string) {
     return
   }
   local.value = id
+  if (transient) return
   try {
     const current = props.block.options.find((option) => option.id === id)
     if (current)
