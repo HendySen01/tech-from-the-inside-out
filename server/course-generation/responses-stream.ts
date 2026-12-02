@@ -3,6 +3,7 @@ import { z } from 'zod'
 export type StreamProgress = {
   phase: 'connected' | 'reasoning' | 'text' | 'tool' | 'terminal'
   firstResponseMs?: number
+  firstContentMs?: number
   lastDataAt?: string
   requestId?: string
   responseId?: string

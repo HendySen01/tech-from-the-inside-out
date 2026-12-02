@@ -20,6 +20,7 @@ const props = defineProps<{
 const emit = defineEmits<{ action: [action: KnowledgeAction] }>()
 const url = ref('')
 const filter = ref('')
+const reviewExcerpts = ref<Record<string, string>>({})
 const visible = computed(() =>
   (props.library?.sources ?? []).filter((source) =>
     `${source.title} ${source.url} ${source.excerpt}`
@@ -99,6 +100,27 @@ const time = (value: Date | string) => new Date(value).toLocaleString('zh-CN')
       </div>
       <small>{{ source.url }}</small>
       <p v-if="source.excerpt">{{ source.excerpt }}</p>
+      <details
+        v-if="source.excerpt && !source.reviewedAt"
+        class="studio-details"
+      >
+        <summary>校订审核摘录</summary>
+        <label>
+          用于生成的知识摘要
+          <textarea
+            :value="reviewExcerpts[source.id] ?? source.excerpt"
+            rows="4"
+            maxlength="720"
+            :disabled="disabled"
+            @input="
+              reviewExcerpts[source.id] = (
+                $event.target as HTMLTextAreaElement
+              ).value
+            "
+          ></textarea>
+        </label>
+        <p class="studio-hint">审核后保存摘要，抓取原文指纹保持原值。</p>
+      </details>
       <p class="studio-hint">
         {{ source.provider === 'mock' ? '离线夹具 · ' : '' }}
         {{
@@ -141,8 +163,18 @@ const time = (value: Date | string) => new Date(value).toLocaleString('zh-CN')
         <button
           v-if="source.excerpt && !source.reviewedAt"
           type="button"
-          :disabled="disabled"
-          @click="emit('action', { kind: 'source-review', id: source.id })"
+          :disabled="
+            disabled ||
+            (reviewExcerpts[source.id] !== undefined &&
+              reviewExcerpts[source.id].trim().length < 16)
+          "
+          @click="
+            emit('action', {
+              kind: 'source-review',
+              id: source.id,
+              excerpt: reviewExcerpts[source.id],
+            })
+          "
         >
           通过资料审核
         </button>

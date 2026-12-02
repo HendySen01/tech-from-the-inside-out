@@ -125,6 +125,8 @@ const streamingLab = z.strictObject({
   ),
   capabilityGaps: gaps,
 })
+const labSchema = (target: GenerationLesson, streaming: boolean) =>
+  streaming && target.id !== 'lesson-10' ? streamingLab : hybridLab
 const prose = z.string().trim().min(1).max(4000)
 const explanationText = z.strictObject({ label: line, body: prose })
 const choice = {
@@ -306,9 +308,9 @@ export function validateUnit(
     return { body: result }
   }
   if (unit === 'lab') {
-    const result = (streaming ? streamingLab : hybrid ? hybridLab : lab).parse(
-      json,
-    )
+    const result = (
+      streaming || hybrid ? labSchema(target, streaming) : lab
+    ).parse(json)
     checkLab(result)
     return { lab: result }
   }
@@ -372,9 +374,7 @@ export function modularPrompt(
     hybrid && unit === 'assessment'
       ? hybridAssessment
       : hybrid && unit === 'lab'
-        ? evidence
-          ? streamingLab
-          : hybridLab
+        ? labSchema(target, Boolean(evidence))
         : unitSchemas[unit]
   const outputSchema = markdown
     ? undefined
@@ -391,7 +391,9 @@ export function modularPrompt(
       : instructions[unit],
     hybrid && unit === 'lab'
       ? evidence
-        ? '优先生成 1 个 configured-lab，可增加一个 configured-diagram。源码按独立行列出。用可调输入和对照方案展示当前机制。每步对应可观察的行与状态。若运行器无法表达机制，用 concept.steps 手工推演并注明缺口。引用必须指向现有输入或已初始化的节点。'
+        ? target.id === 'lesson-10'
+          ? '只生成 1 个 configured-lab，图和参数对照在同一实验中。保持配置精简，先检查三种方案的行号、节点引用和日志，再返回 JSON。'
+          : '优先生成 1 个 configured-lab，可增加一个 configured-diagram。源码按独立行列出。用可调输入和对照方案展示当前机制。每步对应可观察的行与状态。若运行器无法表达机制，用 concept.steps 手工推演并注明缺口。引用必须指向现有输入或已初始化的节点。'
         : '只生成 1 个 configured-lab。图用 relations，源码按独立行列出。用多个方案观察显式返回、只打印、少传和多传。用可调数字输入。每个方案从展示调用行开始，依次对照实参求值、形参绑定、函数体、调用结果及输出。每个引用必须指向现有输入或先初始化的节点。kind 为 value 且 value 为 null 表示 undefined。多传实参也要求值。'
       : undefined,
     hybrid && unit === 'assessment'
@@ -425,6 +427,25 @@ export function modularPrompt(
       scenario: planning.scenario,
       objectives: objectiveList(target, planning),
     },
+    lessonScope:
+      target.id === 'lesson-10'
+        ? [
+            '先修第 09 课的实参、形参、返回值和日志，沿用 Module 1 的值与绑定。',
+            '各模块统一使用把输入 n 翻倍的最小例子，以此对照函数声明、变量初始化为函数表达式、箭头函数的表达式体与块体。若规划提出业务背景，采用此处的纯数字例子。用同一个输入观察函数值、调用及返回。',
+            '把命名绑定与函数对象区分开。只提示定义时机与 this 的选用边界，词法作用域、提升、TDZ 和 this 的机制留待后续课，不能当作先修或练习目标。',
+            ...(unit === 'body'
+              ? [
+                  '正文全篇只在 Understand 末尾使用一段 JavaScript 围栏。开场提问段落和对照说明都写在围栏之前，关闭围栏后直接写 # Explain。Explain 只用段落与行内代码，控制台输出也写在段落中。',
+                  '解释读取函数名得到的值和调用表达式得到的返回值。可以把函数值赋给另一变量再调用；用一个有内部名字的函数表达式说明它与外部变量绑定的差别。决策按复用的具名操作、按值交给其他代码、简短表达式体给出具体情境。',
+                ]
+              : []),
+            ...(unit === 'lab'
+              ? [
+                  '一个参数化 configured-lab 即可。用一个整数输入对照表达式体、带 return 的块体和无 return 的块体，其余条件一致。保留算出的中间值与返回值的区别。运行器中 kind 为 value 且 value 为 null 表示 undefined。只在源码有打印的步骤追加输出。',
+                ]
+              : []),
+          ]
+        : undefined,
     links: linkableLessons(target),
     references: technicalReferences(target),
     example: includesLab && !hybrid ? configuredExamples.inventory : undefined,

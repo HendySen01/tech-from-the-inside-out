@@ -151,6 +151,7 @@ export const attempt = z.strictObject({
       envelopeFile: z.string().optional(),
       errorFile: z.string().optional(),
       firstResponseMs: z.number().int().nonnegative().optional(),
+      firstContentMs: z.number().int().nonnegative().optional(),
       lastDataAt: z.iso.datetime().optional(),
       requestId: z.string().optional(),
       responseId: z.string().optional(),
@@ -165,7 +166,9 @@ export const draftSchema = z.strictObject({
   status: z.literal('draft'),
   review: z.enum(['pending', 'approved']),
   approvedBlocks: z.array(teachingId).min(1).max(18).optional(),
-  origin: z.enum(['edited', 'author-edit']).optional(),
+  origin: z
+    .enum(['edited', 'author-edit', 'deterministic-revalidation'])
+    .optional(),
   modularRun: z.uuid().optional(),
   course: z.literal('javascript'),
   revision: z.number().int().min(1).max(99999),
@@ -204,12 +207,14 @@ export function requireUnprotected(prior?: Draft, blockId?: string) {
 }
 
 const executableContent =
-  /<\s*(?:\/?\s*[a-z][\w-]*(?=[\s/>])[^<>]*>|!|[?])|(?:&lt;|&#0*60;|&#x0*3c;)\s*\/?\s*[a-z]|(?:javascript|vbscript|data)\s*:|(?:\beval\s*\(|\b(?:new\s+)?Function\s*\(|\b(?:child_process|node:vm)\b|\bdocument\.(?:write|writeln)\s*\(|\b(?:innerHTML|outerHTML)\s*=)|(?:curl|wget)[^\n]{0,150}\|\s*(?:sh|bash|pwsh)|\b(?:Invoke-Expression|EncodedCommand)\b|\brm\s+-rf\b/i
+  /<\s*(?:\/?\s*[a-z][\w-]*(?=[\s/>])[^<>]*>|!|[?])|(?:&lt;|&#0*60;|&#x0*3c;)\s*\/?\s*[a-z]|(?:javascript|vbscript|data)\s*:|(?:\beval\s*\(|\b(?:child_process|node:vm)\b|\bdocument\.(?:write|writeln)\s*\(|\b(?:innerHTML|outerHTML)\s*=)|(?:curl|wget)[^\n]{0,150}\|\s*(?:sh|bash|pwsh)|\b(?:Invoke-Expression|EncodedCommand)\b|\brm\s+-rf\b/i
 
 export function requireSafeText(value: unknown): void {
   if (
     typeof value === 'string' &&
-    (!value.trim() || executableContent.test(value))
+    (!value.trim() ||
+      executableContent.test(value) ||
+      /\bFunction\s*\(/.test(value))
   )
     throw new Error('内容含空白字段或禁止的标记、脚本注入与危险执行指令。')
   if (value && typeof value === 'object') {

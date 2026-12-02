@@ -27,7 +27,11 @@ export const knowledgeSettings = z.strictObject({
 export type KnowledgeSettings = z.infer<typeof knowledgeSettings>
 export const knowledgeAction = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('source-add'), url: z.string().max(2048) }),
-  z.strictObject({ kind: z.literal('source-review'), id: z.uuid() }),
+  z.strictObject({
+    kind: z.literal('source-review'),
+    id: z.uuid(),
+    excerpt: z.string().trim().min(16).max(720).optional(),
+  }),
   z.strictObject({
     kind: z.literal('source-select'),
     id: z.uuid(),
@@ -405,7 +409,11 @@ export function knowledgeLibrary(
         if (!source.excerpt) throw new Error('请先抓取此资料的摘录。')
         return db
           .update(studioSources)
-          .set({ reviewedAt: new Date(), reviewer: actor })
+          .set({
+            excerpt: action.excerpt ?? source.excerpt,
+            reviewedAt: new Date(),
+            reviewer: actor,
+          })
           .where(
             and(
               eq(studioSources.id, source.id),

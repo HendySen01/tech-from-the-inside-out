@@ -1,7 +1,7 @@
 export const bodyMarkdownInstructions = [
   '返回受限 Markdown。依次使用且仅使用 # Understand、# Explain、# Review 三个独立行作为环节标记。',
   '每个环节必须有 ## 中文标题。标题只写普通文字。用空行分隔中文段落。开场给出待观察的代码，标题与段落保留悬念。',
-  'Understand 与 Explain 最多各有一个 JavaScript 围栏（```javascript 开始、``` 结束）。将它放在该环节全部段落之后，围栏以后直接换环节。代码只供阅读。',
+  'Understand 与 Explain 最多各有一个 JavaScript 围栏（```javascript 开始、``` 结束）。代码只供阅读。若围栏前后都有段落，用空行分隔。',
   'Review 只写以「- 」起始的单行总结要点。行内允许单对反引号标记代码。其余内容使用普通文本。',
   '不要输出额外标题、链接、列表、HTML、整篇围栏或格式说明。',
   '逐项核对每个算式、控制台输出和调用表达式的值。把可以直接读出的结论留到 Explain 和 Review。',
@@ -43,6 +43,7 @@ export function parseBodyMarkdown(raw: string) {
     const paragraphs: ReturnType<typeof rich>[] = []
     const points: ReturnType<typeof rich>[] = []
     let source: string | undefined
+    let codeAfter = 0
     for (
       blanks();
       index < rows.length && !rows[index].startsWith('# ');
@@ -54,8 +55,9 @@ export function parseBodyMarkdown(raw: string) {
         points.push(rich(point, index))
         continue
       }
-      if (source !== undefined) invalid(index + 1)
       if (rows[index] === fence + 'javascript') {
+        if (source !== undefined || !paragraphs.length) invalid(index + 1)
+        codeAfter = paragraphs.length
         const start = ++index
         while (index < rows.length && rows[index] !== fence) index++
         source = rows.slice(start, index).join('\n')
@@ -76,21 +78,39 @@ export function parseBodyMarkdown(raw: string) {
     }
     if (!(section === 'Review' ? points.length : paragraphs.length))
       invalid(index + 1)
-    return { title, paragraphs, points, source }
+    return { title, paragraphs, points, source, codeAfter }
   })
   if (index < rows.length) invalid(index + 1)
   const [opening, explanation, summary] = parsed
   const prose = (
     stage: 'understand' | 'explain',
-    { title, paragraphs, source }: (typeof parsed)[number],
+    { title, paragraphs, source, codeAfter }: (typeof parsed)[number],
   ) => [
-    { stage, block: { type: 'explanation', title, paragraphs } },
+    {
+      stage,
+      block: {
+        type: 'explanation',
+        title,
+        paragraphs: source ? paragraphs.slice(0, codeAfter) : paragraphs,
+      },
+    },
     ...(source
       ? [
           {
             stage,
             block: { type: 'code', sample: { language: 'javascript', source } },
           },
+          ...(codeAfter < paragraphs.length
+            ? [
+                {
+                  stage,
+                  block: {
+                    type: 'explanation',
+                    paragraphs: paragraphs.slice(codeAfter),
+                  },
+                },
+              ]
+            : []),
         ]
       : []),
   ]

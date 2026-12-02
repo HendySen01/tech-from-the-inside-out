@@ -33,6 +33,7 @@ export type ModelResponse = {
   errorBody?: string
   envelope?: string
   firstResponseMs?: number
+  firstContentMs?: number
   lastDataAt?: string
   requestId?: string
   responseId?: string
@@ -141,10 +142,10 @@ const responsesUsage = z.object({
   input_tokens: z.number().int().nonnegative(),
   output_tokens: z.number().int().nonnegative(),
   input_tokens_details: z
-    .object({ cached_tokens: z.number().int().nonnegative() })
+    .object({ cached_tokens: z.number().int().nonnegative().nullish() })
     .nullish(),
   output_tokens_details: z
-    .object({ reasoning_tokens: z.number().int().nonnegative() })
+    .object({ reasoning_tokens: z.number().int().nonnegative().nullish() })
     .nullish(),
 })
 const responseText = z.array(
@@ -163,8 +164,10 @@ function readResponsesContent(
     ? counts.safeParse({
         input: metering.data.input_tokens,
         output: metering.data.output_tokens,
-        cachedInput: metering.data.input_tokens_details?.cached_tokens,
-        reasoning: metering.data.output_tokens_details?.reasoning_tokens,
+        cachedInput:
+          metering.data.input_tokens_details?.cached_tokens ?? undefined,
+        reasoning:
+          metering.data.output_tokens_details?.reasoning_tokens ?? undefined,
       })
     : undefined
   const usage = parsedUsage?.success ? parsedUsage.data : null
@@ -358,7 +361,10 @@ export function deepSeekProvider(
         .finally(() => clearTimeout(timer))
       const diagnostics: ModelResponse = {
         httpStatus: response.status,
-        requestId: response.headers.get('x-request-id') ?? undefined,
+        requestId:
+          response.headers.get('x-request-id') ??
+          response.headers.get('x-ds-trace-id') ??
+          undefined,
         firstResponseMs: Math.round(performance.now() - started),
       }
       const redact = (text: string) =>
@@ -392,6 +398,9 @@ export function deepSeekProvider(
             diagnostics.responseId = responseId ?? diagnostics.responseId
             if (phase === 'reasoning') diagnostics.reasoningReturned = true
             if (delta) {
+              diagnostics.firstContentMs ??= Math.round(
+                performance.now() - started,
+              )
               outputBytes += Buffer.byteLength(delta)
               if (outputBytes > maxOutputBytes)
                 throw new ModelError('oversized')
@@ -411,6 +420,7 @@ export function deepSeekProvider(
               delta: visible || undefined,
               outputLength: partial.length,
               firstResponseMs: diagnostics.firstResponseMs,
+              firstContentMs: diagnostics.firstContentMs,
               lastDataAt: diagnostics.lastDataAt,
               requestId: diagnostics.requestId && redact(diagnostics.requestId),
               responseId:

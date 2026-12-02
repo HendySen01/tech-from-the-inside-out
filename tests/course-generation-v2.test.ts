@@ -10,7 +10,10 @@ import {
   selectOfficial,
   type ToolReceipt,
 } from '../server/course-generation/knowledge-provider.ts'
+import { knowledgeAction } from '../server/course-generation/knowledge-library.ts'
 import { selectLesson } from '../server/course-generation/catalog.ts'
+import { parseBodyMarkdown } from '../server/course-generation/body-markdown.ts'
+import { requireSafeText } from '../server/course-generation/protocol.ts'
 import {
   deepSeekProvider,
   maxPromptBytes,
@@ -41,6 +44,62 @@ const document =
 const signal = new AbortController().signal
 const hit = { url, title: 'ECMAScript', rerank_score: 2, authority: 4 }
 const target = selectLesson('javascript', 'studio-test-lesson')
+
+test('accepts a short reviewed excerpt without allowing changes to source identity', () => {
+  const action = {
+    kind: 'source-review',
+    id: '9ee05e24-05b2-4b49-ac57-31f3617527ba',
+  }
+  expect(knowledgeAction.parse(action)).toEqual(action)
+  expect(knowledgeAction.parse({ ...action, excerpt: ' ' + document })).toEqual(
+    { ...action, excerpt: document },
+  )
+  for (const extra of [
+    { excerpt: 'too short' },
+    { excerpt: 'x'.repeat(721) },
+    { excerpt: document, fingerprint: fingerprint(document) },
+  ]) {
+    expect(knowledgeAction.safeParse({ ...action, ...extra }).success).toBe(
+      false,
+    )
+  }
+})
+
+test('converts prose after a Markdown code fence without altering its reading order', () => {
+  const code = ['```javascript', 'console.log(2 * 4)', '```'].join('\n')
+  const original = [
+    '# Understand',
+    '## 先看代码',
+    '先观察写法。',
+    code,
+    '预测它会输出什么。',
+    '# Explain',
+    '## 核对结果',
+    '调用结果是 8。',
+    '# Review',
+    '## 回顾',
+    '- 先算表达式。',
+  ].join('\n\n')
+  const { opening } = parseBodyMarkdown(original)
+  expect(opening.map(({ block }) => block.type)).toEqual([
+    'explanation',
+    'code',
+    'explanation',
+  ])
+  expect(opening[1].block.sample?.source).toBe('console.log(2 * 4)')
+  expect(opening[2].block.paragraphs?.[0][0].text).toBe('预测它会输出什么。')
+  expect(() =>
+    parseBodyMarkdown(original.replace(code, code + '\n\n' + code)),
+  ).toThrow('正文 Markdown')
+})
+
+test('accepts anonymous function expressions while rejecting dynamic constructors', () => {
+  expect(() =>
+    requireSafeText('const double = function (n) { return n * 2 }'),
+  ).not.toThrow()
+  expect(() => requireSafeText('new Function(source)')).toThrow('禁止')
+  expect(() => requireSafeText('Function(source)')).toThrow('禁止')
+})
 
 test('sends separate bounded Search and Fetch requests and audits observed charges', async () => {
   const request = vi
@@ -180,13 +239,13 @@ const usage = {
   input_tokens_details: { cached_tokens: 350 },
   output_tokens_details: { reasoning_tokens: 20 },
 }
-const terminal = (status: string, text: string) =>
+const terminal = (status: string, text: string, metering: unknown = usage) =>
   sse('response.' + status, {
     response: {
       id: 'offline-response',
       model: 'deepseek-v4-pro',
       status,
-      usage,
+      usage: metering,
       incomplete_details:
         status === 'incomplete' ? { reason: 'max_output_tokens' } : null,
       output: [
@@ -245,11 +304,21 @@ test('reads segmented UTF-8 SSE, separates tool and reasoning events, and uses f
     'terminal',
   ])
   expect(progress.map(({ delta }) => delta).join('')).toBe(text)
+  expect(
+    progress
+      .slice(0, 4)
+      .every(({ firstContentMs }) => firstContentMs === undefined),
+  ).toBe(true)
+  expect(progress[4].firstContentMs).toBeGreaterThanOrEqual(
+    progress[4].firstResponseMs!,
+  )
+  expect(progress[5].firstContentMs).toBe(progress[4].firstContentMs)
   expect(diagnostics[0]).toMatchObject({
     requestId: 'offline-request',
     responseId: 'offline-response',
     rawText: text,
     firstResponseMs: expect.any(Number),
+    firstContentMs: progress[4].firstContentMs,
     lastDataAt: expect.any(String),
     finishReason: 'completed',
   })
@@ -291,8 +360,62 @@ test.each([
           : expect.objectContaining({ input: 500 }),
     })
     expect(recordResponse).toHaveBeenCalledWith(
-      expect.objectContaining({ rawText: text }),
+      expect.objectContaining({
+        rawText: text,
+        ...(finish === 'disconnect' && {
+          interruption: 'missing-terminal-event',
+        }),
+      }),
     )
+  },
+)
+
+test.each([
+  ['completed', undefined],
+  ['incomplete', 'truncated'],
+  ['failed', 'rejected'],
+])(
+  'keeps zero, missing fields and null usage distinct on %s',
+  async (finish, status) => {
+    const cases = [
+      {
+        metering: { ...usage, input_tokens_details: { cached_tokens: 0 } },
+        expected: { input: 500, output: 120, cachedInput: 0, reasoning: 20 },
+        cost: 0.00774,
+      },
+      {
+        metering: { ...usage, input_tokens_details: {} },
+        expected: { input: 500, output: 120, reasoning: 20 },
+        cost: null,
+      },
+      {
+        metering: { ...usage, output_tokens_details: {} },
+        expected: { input: 500, output: 120, cachedInput: 350 },
+        cost: 0.004695,
+      },
+      { metering: null, expected: null, cost: null },
+    ]
+    for (const { metering, expected, cost } of cases) {
+      const model = deepSeekProvider(
+        env,
+        vi
+          .fn<typeof fetch>()
+          .mockResolvedValue(frames(delta, terminal(finish, text, metering))),
+        { connectMs: 500, idleMs: 500 },
+      )
+      const result = model.complete({
+        system: '',
+        user: '',
+        maxTokens: 2000,
+        signal,
+      })
+      if (status)
+        await expect(result).rejects.toMatchObject({ status, usage: expected })
+      else await expect(result).resolves.toEqual({ text, usage: expected })
+      const estimate = expected ? model.estimateCny?.(expected) : null
+      if (cost === null) expect(estimate).toBeNull()
+      else expect(estimate).toBeCloseTo(cost)
+    }
   },
 )
 
@@ -359,7 +482,7 @@ test('distinguishes connection timeout, idle timeout and client cancellation', a
 })
 
 test('keeps the prompt prefix stable across topics and keeps dynamic evidence at the end', () => {
-  const another = selectLesson('javascript', '10')
+  const another = selectLesson('javascript', '11')
   const evidence = [
     {
       id: '9ee05e24-05b2-4b49-ac57-31f3617527ba',
@@ -398,6 +521,23 @@ test('keeps the prompt prefix stable across topics and keeps dynamic evidence at
     )
     expect(Boolean(outputSchema)).toBe(unit !== 'body')
   }
+})
+
+test('projects a single configured experiment for lesson ten', () => {
+  const lessonTen = selectLesson('javascript', '10')
+  const { prompt, outputSchema } = modularPrompt(
+    lessonTen,
+    'lab',
+    undefined,
+    true,
+    [],
+  )
+  const schema = JSON.stringify(outputSchema)
+  expect(schema).toContain('"const":"configured-lab"')
+  expect(schema).not.toContain('"const":"configured-diagram"')
+  const planPrompt = modularPrompt(lessonTen, 'plan', undefined, true, [])
+  const stableLines = planPrompt.prompt.system.split('\n').slice(0, 5)
+  expect(prompt.system.split('\n').slice(0, 5)).toEqual(stableLines)
 })
 
 test('streams hybrid fixtures, archives a failed stage, resumes only missing stages and records citations', async () => {

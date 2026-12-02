@@ -39,7 +39,12 @@ export type Checkpoint = {
   unitCorrections?: Partial<
     Record<
       Exclude<Unit, 'plan'>,
-      { sourceJob: string; editedAt: string; changes: string[] }
+      {
+        sourceJob: string
+        editedAt: string
+        changes: string[]
+        method?: 'deterministic-revalidation'
+      }
     >
   >
 }
@@ -214,6 +219,7 @@ export function generateModular({
       ).values(),
     ]
     try {
+      const corrections = Object.values(checkpoint.unitCorrections ?? {})
       const draft: Draft = {
         ...assembleOutput(
           assembledParts({ plan, body, lab, assessment }, target),
@@ -229,10 +235,13 @@ export function generateModular({
         revision: revision + 1,
         modularRun: checkpoint.id,
         generation: { ...generation, ...(references.length && { references }) },
-        ...(checkpoint.unitCorrections &&
-          Object.keys(checkpoint.unitCorrections).length > 0 && {
-            origin: 'author-edit',
-          }),
+        ...(corrections.length && {
+          origin: corrections.every(
+            ({ method }) => method === 'deterministic-revalidation',
+          )
+            ? 'deterministic-revalidation'
+            : 'author-edit',
+        }),
       }
       await store.save(draft)
       checkpoint.assembledRevision = draft.revision

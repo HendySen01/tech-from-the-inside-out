@@ -173,9 +173,10 @@ export function deepSeekKnowledge(
           body: JSON.stringify(body),
         },
       )
-      receipt.requestId = response.headers
-        .get('x-request-id')
-        ?.replaceAll(key, '[redacted]')
+      receipt.requestId = (
+        response.headers.get('x-request-id') ??
+        response.headers.get('x-ds-trace-id')
+      )?.replaceAll(key, '[redacted]')
       if (!response.ok) {
         receipt.estimatedCny = 0
         receipt.error = 'HTTP ' + response.status

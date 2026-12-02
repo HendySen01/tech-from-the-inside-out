@@ -692,7 +692,10 @@ function stageStatus(id: Unit | 'assembly') {
       : current.assemblyError
         ? '失败'
         : '待运行'
-  if (id !== 'plan' && current.unitCorrections?.[id]) return '已校订'
+  if (id !== 'plan' && current.unitCorrections?.[id])
+    return current.unitCorrections[id]?.method === 'deterministic-revalidation'
+      ? '已重验'
+      : '已校订'
   const job = jobs.value.find(
     (item) =>
       item.runId === current.id &&
@@ -866,7 +869,9 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
                   ? '离线校订 · '
                   : draft.origin === 'author-edit'
                     ? '作者修订 · '
-                    : ''
+                    : draft.origin === 'deterministic-revalidation'
+                      ? '原文重验 · '
+                      : ''
               }}{{ phase ? phaseNames[phase] : '草稿' }}
             </span>
           </div>
@@ -1109,7 +1114,7 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
               ·
               {{
                 job.attempts.some(
-                  ({ estimatedCny }) => estimatedCny !== undefined,
+                  ({ estimatedCny }) => typeof estimatedCny === 'number',
                 )
                   ? '峰值估算 ¥' +
                     job.attempts
@@ -1151,6 +1156,13 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
                 >{{ attempt.elapsedMs ?? '—' }} ms · Token
                 {{ attempt.usage?.input ?? '—' }} →
                 {{ attempt.usage?.output ?? '—' }}
+                <template v-if="attempt.usage?.cachedInput !== undefined">
+                  · 缓存命中 {{ attempt.usage.cachedInput }} / 未命中
+                  {{ attempt.usage.input - attempt.usage.cachedInput }}
+                </template>
+                <template v-else>
+                  · {{ attempt.usage ? '缓存细分未知' : '用量未知' }}
+                </template>
                 <template v-if="attempt.usage?.reasoning !== undefined">
                   · 推理 {{ attempt.usage.reasoning }}
                 </template></small
@@ -1160,6 +1172,9 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
                 class="studio-hint"
               >
                 首次响应 {{ attempt.response.firstResponseMs }} ms
+                <span v-if="attempt.response.firstContentMs !== undefined">
+                  · 首段正文 {{ attempt.response.firstContentMs }} ms</span
+                >
                 <span v-if="attempt.response.lastDataAt">
                   · 最后数据 {{ date(attempt.response.lastDataAt) }}</span
                 >
@@ -1277,6 +1292,9 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
               }}
               <span v-if="live.progress.firstResponseMs !== undefined">
                 · 首次响应 {{ live.progress.firstResponseMs }} ms</span
+              >
+              <span v-if="live.progress.firstContentMs !== undefined">
+                · 首段正文 {{ live.progress.firstContentMs }} ms</span
               >
               <span v-if="live.progress.lastDataAt">
                 · {{ date(live.progress.lastDataAt) }}</span
@@ -1493,10 +1511,13 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
               </div>
               <button
                 v-if="
-                  !isDeepSeek &&
                   run &&
                   unit.id !== 'assembly' &&
-                  (unit.id === 'plan' || run.completed.includes('plan'))
+                  (isDeepSeek
+                    ? unit.id === 'plan' &&
+                      run.completed.length === 1 &&
+                      run.completed.includes('plan')
+                    : unit.id === 'plan' || run.completed.includes('plan'))
                 "
                 type="button"
                 :aria-label="'重新生成' + unit.label"
@@ -1713,12 +1734,12 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
             <span>{{ totals.calls }} 次</span>
           </div>
           <dl class="studio-meter">
-            <dt>输入 / 输出</dt>
+            <dt>已知输入 / 输出</dt>
             <dd>
               {{ totals.input.toLocaleString() }} /
               {{ totals.output.toLocaleString() }}
             </dd>
-            <dt>缓存命中</dt>
+            <dt>已知缓存计量</dt>
             <dd>
               {{ totals.cached.toLocaleString() }} 命中 /
               {{ totals.missed.toLocaleString() }} 未命中
@@ -1738,7 +1759,7 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
             </dd>
             <dt>累计请求耗时</dt>
             <dd>{{ (totals.elapsed / 1000).toFixed(2) }} s</dd>
-            <dt>费用估算</dt>
+            <dt>已知费用估算</dt>
             <dd>
               ¥{{ totals.modelCny.toFixed(6) }} · 历史 US${{
                 totals.cost.toFixed(6)
