@@ -36,6 +36,8 @@ type Request = {
   signal: AbortSignal
   blockId?: string
   revision?: number
+  newRevision?: boolean
+  requireConfiguredLab?: boolean
 }
 
 export function generateDraft({
@@ -46,16 +48,19 @@ export function generateDraft({
   signal,
   blockId,
   revision,
+  newRevision,
+  requireConfiguredLab,
 }: Request) {
   return withGenerationLock(root, async () => {
     signal.throwIfAborted()
     const store = draftStore(root, target)
     const latest = store.latest()
-    if (!blockId && latest) return { status: 'reused' as const, draft: latest }
+    if (!blockId && latest && !newRevision)
+      return { status: 'reused' as const, draft: latest }
     if (blockId && (!latest || latest.revision !== revision))
       throw new Error('单块再生成须指定当前草稿版本。请先校验最新版本。')
     if (latest?.revision === 99999) throw new Error('草稿版本已达本地上限。')
-    const prompt = buildPrompt(target, latest, blockId)
+    const prompt = buildPrompt(target, latest, blockId, requireConfiguredLab)
     if (
       Buffer.byteLength(prompt.system) + Buffer.byteLength(prompt.user) >
       maxPromptBytes
@@ -120,16 +125,21 @@ export function generateDraft({
         let usage: Attempt['usage'] = null
         let responseDetails: Attempt['response']
         let rawText: string | undefined
+        let errorBody: string | undefined
         let validation: Attempt['validation']
         const recordAttempt = (status: Attempt['status']) => {
-          if (rawText !== undefined && responseDetails) {
-            const rawFile = jobId + '.attempt-' + calls + '.raw.txt'
-            writeFileSync(join(jobs, rawFile), rawText, {
+          const archive = (suffix: string, text: string) => {
+            const file = jobId + '.attempt-' + calls + suffix
+            writeFileSync(join(jobs, file), text, {
               flag: 'wx',
               mode: 0o600,
             })
-            responseDetails.rawFile = rawFile
+            return file
           }
+          if (rawText !== undefined && responseDetails)
+            responseDetails.rawFile = archive('.raw.txt', rawText)
+          if (errorBody !== undefined && responseDetails)
+            responseDetails.errorFile = archive('.error.txt', errorBody)
           attempts.push({
             status,
             usage,
@@ -147,8 +157,13 @@ export function generateDraft({
             maxTokens: limits.maxTokens,
             singleBlock: Boolean(blockId),
             signal: requestSignal,
-            recordResponse: ({ rawText: original, ...details }) => {
+            recordResponse: ({
+              rawText: original,
+              errorBody: rejection,
+              ...details
+            }) => {
               rawText = original
+              errorBody = rejection
               responseDetails = details
             },
           })
@@ -188,7 +203,7 @@ export function generateDraft({
           schemaVersion: teachingSchemaVersion,
           status: 'draft',
           review: 'pending',
-          origin: latest?.origin,
+          origin: blockId ? latest?.origin : undefined,
           course: 'javascript',
           createdAt,
           revision: (latest?.revision ?? 0) + 1,

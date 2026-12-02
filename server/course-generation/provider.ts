@@ -24,6 +24,7 @@ export type ModelResponse = {
   finishReason?: string
   reasoningReturned?: boolean
   rawText?: string
+  errorBody?: string
 }
 
 export class ModelError extends Error {
@@ -169,7 +170,7 @@ function readResponsesContent(
   return { text: diagnostics.rawText ?? '', usage }
 }
 
-async function cappedJson(response: Response) {
+async function cappedText(response: Response) {
   const reader = response.body?.getReader()
   if (!reader) throw new ModelError('invalid-output')
   const chunks: Uint8Array[] = []
@@ -188,11 +189,7 @@ async function cappedJson(response: Response) {
   } finally {
     reader.releaseLock()
   }
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown
-  } catch {
-    throw new ModelError('invalid-output')
-  }
+  return Buffer.concat(chunks).toString('utf8')
 }
 
 export function deepSeekProvider(
@@ -262,9 +259,12 @@ export function deepSeekProvider(
         },
       )
       const diagnostics: ModelResponse = { httpStatus: response.status }
+      const redact = (text: string) =>
+        text.replaceAll(DEEPSEEK_API_KEY, '[redacted]')
       try {
         if (!response.ok) {
-          await response.body?.cancel()
+          if (response.body)
+            diagnostics.errorBody = redact(await cappedText(response))
           throw new ModelError(
             response.status === 429
               ? 'rate-limit'
@@ -273,8 +273,23 @@ export function deepSeekProvider(
                 : 'rejected',
           )
         }
-        const payload = await cappedJson(response)
-        if (structured) return readResponsesContent(payload, diagnostics)
+        const text = await cappedText(response)
+        let payload: unknown
+        try {
+          payload = JSON.parse(text)
+        } catch {
+          diagnostics.errorBody = redact(text)
+          throw new ModelError('invalid-output')
+        }
+        if (structured) {
+          try {
+            return readResponsesContent(payload, diagnostics)
+          } catch (error) {
+            if (error instanceof ModelError && error.status === 'rejected')
+              diagnostics.errorBody = redact(text)
+            throw error
+          }
+        }
         const envelope = chatEnvelope.safeParse(payload)
         if (!envelope.success) throw new ModelError('invalid-output')
         diagnostics.model = envelope.data.model

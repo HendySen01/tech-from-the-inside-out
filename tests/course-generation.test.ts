@@ -128,6 +128,29 @@ test('creates immutable draft revisions, skips duplicates and scopes regeneratio
   )
 })
 
+test('generates a fresh full revision without sending or inheriting the edited draft', async () => {
+  const first = await generateDraft(request())
+  const options = request()
+  const store = draftStore(options.root, target)
+  const edited = { ...first.draft, origin: 'edited' as const }
+  store.save(edited)
+  const complete = vi.fn(mock.complete)
+  const second = await generateDraft({
+    ...options,
+    model: () => ({ ...mock, complete }),
+    newRevision: true,
+    requireConfiguredLab: true,
+  })
+  expect(complete).toHaveBeenCalledTimes(1)
+  const prompt = complete.mock.calls[0][0]
+  expect(prompt.system).toContain('至少有一个你为当前课节原创的 configured-lab')
+  expect(JSON.parse(prompt.user)).not.toHaveProperty('replacement')
+  expect(second.draft.revision).toBe(2)
+  expect(second.draft.origin).toBeUndefined()
+  expect(second.draft.grading).toEqual({ 'draft-js-11-b2-r2-q': 'option-2' })
+  expect(store.load(1)).toEqual(edited)
+})
+
 const rejected: [
   string,
   (draft: ReturnType<typeof JSON.parse>) => void,
@@ -503,6 +526,39 @@ const responsesEnv = {
   DEEPSEEK_API_KEY: ['sk', 'offline_fixture_only'].join('-'),
   DEEPSEEK_OUTPUT_MODE: 'responses-json-schema',
 }
+
+test('archives the redacted Responses rejection and keeps the one-attempt limit', async () => {
+  const options = request()
+  const errorBody = {
+    error: {
+      message: 'Unsupported schema keyword',
+      param: 'text.format.schema',
+    },
+    credential: responsesEnv.DEEPSEEK_API_KEY,
+  }
+  const transport = vi.fn<typeof fetch>(async () =>
+    Response.json(errorBody, { status: 400 }),
+  )
+  const provider = deepSeekProvider(responsesEnv, transport)
+  await expect(
+    generateDraft({ ...options, model: () => provider }),
+  ).rejects.toThrow('rejected')
+  expect(transport).toHaveBeenCalledTimes(1)
+  expect(transport.mock.calls[0][0]).toBe('https://api.deepseek.com/responses')
+  const job = readJob(options.root).at(-1)
+  expect(job.calls).toBe(1)
+  const attempt = job.attempts[0]
+  expect(attempt.response.httpStatus).toBe(400)
+  const archived = readFileSync(
+    join(options.root, 'jobs', attempt.response.errorFile),
+    'utf8',
+  )
+  expect(JSON.parse(archived)).toEqual({
+    ...errorBody,
+    credential: '[redacted]',
+  })
+  expect(draftStore(options.root, target).latest()).toBeUndefined()
+})
 
 test('uses the opt-in Responses transport with a conservative generation Schema', async () => {
   const original = await fixture()

@@ -13,7 +13,7 @@ const root = fileURLToPath(
   new URL('../.cache/course-generation/', import.meta.url),
 )
 const usage =
-  'npm run course -- <generate|validate|preview> javascript <课次|课节ID> [--revision N] [--block ID] [--provider mock|deepseek] [--allow-paid] [--example function-call|inventory]'
+  'npm run course -- <generate|validate|preview> javascript <课次|课节ID> [--revision N] [--block ID | --new-revision] [--require-configured-lab] [--provider mock|deepseek] [--allow-paid] [--example function-call|inventory]'
 
 async function main() {
   const { positionals, values } = parseArgs({
@@ -24,6 +24,8 @@ async function main() {
       block: { type: 'string' },
       example: { type: 'string' },
       'allow-paid': { type: 'boolean' },
+      'new-revision': { type: 'boolean' },
+      'require-configured-lab': { type: 'boolean' },
     },
   })
   const [command, course, lesson] = positionals
@@ -49,7 +51,13 @@ async function main() {
   const target = selectLesson(course, lesson)
   const store = draftStore(root, target)
   if (command !== 'generate') {
-    if (values.provider || values.block || values['allow-paid'])
+    if (
+      values.provider ||
+      values.block ||
+      values['allow-paid'] ||
+      values['new-revision'] ||
+      values['require-configured-lab']
+    )
       throw new Error(usage)
     const draft = revision === undefined ? store.latest() : store.load(revision)
     if (!draft) throw new Error('此课节尚无本地草稿。')
@@ -79,7 +87,9 @@ async function main() {
   if (
     !['mock', 'deepseek'].includes(provider) ||
     Boolean(values['allow-paid']) !== (provider === 'deepseek') ||
-    (values.block !== undefined) !== (revision !== undefined)
+    (values.block !== undefined) !== (revision !== undefined) ||
+    (values.block !== undefined &&
+      (values['new-revision'] || values['require-configured-lab']))
   )
     throw new Error(usage)
   if (provider === 'deepseek') {
@@ -109,6 +119,8 @@ async function main() {
           : mockProvider(target, prior, values.block),
       blockId: values.block,
       revision,
+      newRevision: values['new-revision'],
+      requireConfiguredLab: values['require-configured-lab'],
     })
     console.log(
       JSON.stringify(

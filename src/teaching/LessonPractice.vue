@@ -92,7 +92,10 @@ function update(event: Event) {
       @input="update"
     />
     <p v-if="!account" class="muted" role="status">
-      {{ status || '输入会保存在此浏览器。' }}
+      {{
+        status ||
+        (transient ? '输入仅保留在当前预览。' : '输入会保存在此浏览器。')
+      }}
     </p>
     <LessonDisclosure v-if="block.analysis" :content="block.analysis" />
   </div>

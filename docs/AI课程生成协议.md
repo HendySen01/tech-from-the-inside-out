@@ -16,6 +16,8 @@ npm run course -- preview javascript 09 --revision 1 --example inventory
 
 打开预览命令打印的本机地址。预览固定在启动时选中的版本，可以操作受控实验、选择题、解析和练习。再次生成同一课时会重用最新的结构合格草稿。单块生成必须显式指定最新版本和内容块 ID，成功后创建新版本。可以按旧版本预览或校验。默认路径为 `.cache/course-generation/javascript/<课次>/r00001.json`，任务状态追加到同一根目录的 `jobs/<任务ID>.jsonl`。文件已被 Git 忽略。
 
+`--new-revision` 显式发起新的整课生成。旧草稿保留供对照，整课 Prompt 仅使用课程协议和已选参考资料。`--require-configured-lab` 在整课 Prompt 中要求模型按目标自行编写可调输入的实验，人工验收核对实验是否受输入驱动并符合教学目标。两项均适用于整课任务。
+
 两个 `--example` 选项从现有第 09 课离线校订第 1 版读取课件，在预览内存中替换实验环节。`function-call` 提供本课交互实验，`inventory` 对照同一运行器在库存对象上的表现。两项预览均保留原草稿和 `invalid-output` 任务记录。
 
 ## Prompt 与结构化输出
@@ -67,5 +69,7 @@ Function Calling Strict Mode 使用 Beta 工具接口，要求闭合对象的每
 首次真实请求选择 JavaScript 第 09 课，使用 `DEEPSEEK_MODEL=deepseek-flash`、`COURSE_GENERATION_RETRIES=0`、`COURSE_GENERATION_MAX_OUTPUT_TOKENS=6000`、`COURSE_GENERATION_TIMEOUT_MS=90000`。实测提示为 58,177 字节。用量、费用和预览见 [开发进度](进度.md)。第 09 课提供手工推演并记录实验缺口。首次请求超时或不合格时记录原因，由用户决定是否再试。
 
 可读取的 DeepSeek 原始 `message.content` 按次保存为 `.cache/course-generation/jobs/<任务ID>.attempt-<次数>.raw.txt`，包含返回的空白或截断文本。对应 JSONL 保存请求设置、响应模型、结束原因、耗时和用量，并区分内容 JSON、Schema 与业务规则错误。原始输出和任务结论供离线复核。需要校订时另存独立草稿，使用 `origin: edited` 标记，预览显示「离线校订 · 待教学审核」。JSON 模式返回 `stop` 后仍需本地解析和逐项校验。 [模型与价格](https://api-docs.deepseek.com/quick_start/pricing/) · [JSON Output](https://api-docs.deepseek.com/guides/json_mode/)
+
+Responses 的 `output_text` 同样逐次原样留档。HTTP 拒绝响应体在响应大小上限内脱敏保存为同一任务的 `.error.txt`。Phase 04B.1R 使用 `--new-revision --require-configured-lab`，以 9,000 输出 Token、120 秒超时和零次重试测试第 09 课。供应商返回 HTTP 200 和 `completed`，课件仍在 JSON 解析阶段失败。本地校验与浏览器验收见 [开发进度](进度.md)。
 
 正常运行限制为 100,000 字节提示、最多 96,000 字节课件输出、项目本地单任务并发，最多 1 次默认重试且可配为 0 到 2 次。重试仅用于空白、限流、网络、超时与临时上游故障。记录请求次数、逐次状态和用量，估算使用峰值美元价，未拿到用量时成本为未知。Ctrl+C 可取消请求。若强制终止后遗留 `generation.lock`，确认文件内 PID 的任务已结束，再移除这一个本地锁文件。

@@ -138,6 +138,7 @@ export const attempt = z.strictObject({
       finishReason: z.string().optional(),
       reasoningReturned: z.boolean().optional(),
       rawFile: z.string().optional(),
+      errorFile: z.string().optional(),
     })
     .optional(),
 })
@@ -485,6 +486,7 @@ export function buildPrompt(
   target: GenerationLesson,
   prior?: Draft,
   blockId?: string,
+  requireConfiguredLab = false,
 ) {
   const blockIndex =
     prior?.lesson.blocks.findIndex(({ id }) => id === blockId) ?? -1
@@ -497,6 +499,11 @@ export function buildPrompt(
     'Experiment 可用获准的旧预设，或用 configured-lab 配置能力目录中支持的步骤和操作。两者都不适用时，用 concept.steps 给出可逐步验证的手工推演，并在 capabilityGaps 写明缺口。图解和示例代码不会执行脚本。只写纯文本、已注册字段、允许的操作和真实可验证的效果。',
     '实际课节链接只从 linkableLessons 选取；outline 用于解读学习顺序。尚未开放的课题可以用纯文本提及。block 和活动的临时 ID 要合理且互不冲突。',
     '单块任务保持 replacement 的环节、类型及相邻语境，目标索引沿用当前课节。参考示例只用于说明结构和教学节奏，输出内容以当前目标和本任务约束为准。',
+    ...(requireConfiguredLab
+      ? [
+          '本次整课任务要求 Experiment 至少有一个你为当前课节原创的 configured-lab，带可调整的输入及随输入联动的代码、状态和输出。覆盖 target 中要求对照的行为。自行编写完整配置，主体实验不能仅靠预设或文字推演；库存示例只参考字段与操作。',
+        ]
+      : []),
   ].join('\n')
   const moduleOne = acceptedLessons.filter(({ id }) =>
     generationCatalog.slice(0, 8).some((lesson) => lesson.id === id),
