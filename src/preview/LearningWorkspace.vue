@@ -19,6 +19,8 @@ import {
 } from './lessons'
 
 const props = defineProps<{
+  path: string
+  search: string
   user?: WorkspaceUser
   signingOut?: boolean
   signOutError?: string
@@ -35,10 +37,9 @@ const pages = [
   { id: 'playground', title: '代码实验室', component: PlaygroundPage },
 ] as const
 
-const page =
-  pages.find(
-    ({ id }) => location.pathname.replace(/\/$/, '') === pageUrl(id),
-  ) ?? pages[0]
+const page = computed(
+  () => pages.find(({ id }) => props.path === pageUrl(id)) ?? pages[0],
+)
 const progressKey = storageKey('lessons.v1')
 const guestCompleted = ref(sync ? [] : readProgress(progressKey))
 const completed = computed(() =>
@@ -93,23 +94,32 @@ function toggleComplete(id: LessonId) {
   storageWarning.value = !saveProgress(progressKey, guestCompleted.value)
 }
 
-if (sync && page.id === 'classroom') {
+if (sync) {
   watch([sync.ready, classroomLesson], ([ready, lesson]) => {
-    if (ready && lesson) recordClassroomPosition(lesson)
+    if (ready && lesson && page.value.id === 'classroom')
+      recordClassroomPosition(lesson)
   })
 }
 
 function skipToClassroom(event: MouseEvent) {
-  if (page.id !== 'classroom') return
+  if (page.value.id !== 'classroom') return
   event.preventDefault()
   const main = document.getElementById('main-content')
   main?.scrollIntoView?.()
   main?.focus({ preventScroll: true })
 }
 
+watch(
+  page,
+  (current) => {
+    document.title = `${current.title} · Tech from the Inside Out`
+    if (current.id !== 'classroom') classroomLesson.value = undefined
+  },
+  { immediate: true },
+)
+
 onMounted(async () => {
-  document.title = `${page.title} · Tech from the Inside Out`
-  if (page.id === 'classroom') return
+  if (page.value.id === 'classroom') return
   await nextTick()
   const anchor = location.hash.slice(1)
   if (!anchor) return
@@ -213,7 +223,7 @@ onMounted(async () => {
           @toggle-complete="toggleComplete"
           @lesson-change="classroomLesson = $event"
         />
-        <PlaygroundPage v-else />
+        <PlaygroundPage v-else :key="search" />
       </main>
     </div>
   </div>

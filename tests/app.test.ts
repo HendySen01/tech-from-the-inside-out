@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test, vi } from 'vitest'
-import { createApp, nextTick } from 'vue'
+import { createApp, nextTick, type App } from 'vue'
 import { javascript } from '../shared/javascript'
 
 afterEach(() => {
@@ -162,17 +162,22 @@ test('mounts the learning overview into the HTML app root', async () => {
   vi.resetModules()
   await import('../src/main')
 
-  const heading = root.querySelector('main h1')
-  expect(heading?.textContent).toMatch(/Tech from the\s*Inside Out\./)
-  expect(root.querySelector('main')?.getAttribute('aria-labelledby')).toBe(
-    heading?.id,
-  )
-  expect(
-    root.querySelector('a[aria-current="page"]')?.getAttribute('href'),
-  ).toBe('/preview/overview')
-  expect(
-    root.querySelector('main a[href="/preview/classroom#value-types"]'),
-  ).not.toBeNull()
+  try {
+    const heading = root.querySelector('main h1')
+    expect(heading?.textContent).toMatch(/Tech from the\s*Inside Out\./)
+    expect(root.querySelector('main')?.getAttribute('aria-labelledby')).toBe(
+      heading?.id,
+    )
+    expect(
+      root.querySelector('a[aria-current="page"]')?.getAttribute('href'),
+    ).toBe('/preview/overview')
+    expect(
+      root.querySelector('main a[href="/preview/classroom#value-types"]'),
+    ).not.toBeNull()
+  } finally {
+    const mountedRoot = root as HTMLDivElement & { __vue_app__?: App }
+    mountedRoot.__vue_app__?.unmount()
+  }
 })
 
 test('renders validated catalogue data without changing local lesson progress or links', async () => {
@@ -236,5 +241,78 @@ test('renders validated catalogue data without changing local lesson progress or
     )
   } finally {
     app.unmount()
+  }
+})
+
+test('keeps confirmed identity and learning app across same-origin navigation', async () => {
+  window.history.replaceState(null, '', '/preview/overview')
+  let finishCheck!: (result: Response) => void
+  const fetchSite = vi.fn((path: string) => {
+    if (path === '/api/auth/me')
+      return new Promise<Response>((resolve) => {
+        finishCheck = resolve
+      })
+    if (path.startsWith('/api/learning'))
+      return Promise.resolve(
+        Response.json({
+          owner: 'learner-a',
+          scope: 'scope-a',
+          records: [],
+          history: {},
+        }),
+      )
+    return Promise.resolve(new Response(null, { status: 503 }))
+  })
+  vi.stubGlobal('fetch', fetchSite)
+  const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  const root = document.createElement('div')
+  document.body.append(root)
+  const { default: App } = await import('../src/App.vue')
+  const app = createApp(App)
+  app.mount(root)
+
+  const click = async (href: string) => {
+    root.querySelector<HTMLAnchorElement>('a[href="' + href + '"]')!.click()
+    await nextTick()
+  }
+  try {
+    expect(root.querySelector('.auth-session-status')).toBeNull()
+    finishCheck(Response.json({ id: 'learner-a', name: 'Learner A' }))
+    await vi.waitFor(() =>
+      expect(fetchSite).toHaveBeenCalledWith(
+        '/api/auth/me',
+        expect.any(Object),
+      ),
+    )
+    await click('/workspace/overview')
+    await vi.waitFor(() => {
+      expect(root.querySelector('.account-name')?.textContent).toBe('Learner A')
+    })
+    const workspace = root.querySelector('.workspace')
+    await click('/workspace/paths')
+    expect(location.pathname).toBe('/workspace/paths')
+    expect(root.querySelector('.workspace')).toBe(workspace)
+    await click('/preview/overview')
+    expect(root.querySelector('.account-name')).toBeNull()
+    await click('/workspace/overview')
+    expect(root.querySelector('.auth-session-status')).toBeNull()
+    expect(root.querySelector('.account-name')?.textContent).toBe('Learner A')
+    expect(
+      fetchSite.mock.calls.filter(([path]) => path === '/api/auth/me'),
+    ).toHaveLength(1)
+
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'visible',
+    })
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(root.querySelector('.account-name')?.textContent).toBe('Learner A')
+    finishCheck(new Response(null, { status: 401 }))
+    await vi.waitFor(() => expect(location.pathname).toBe('/login'))
+    expect(root.querySelector('.account-name')).toBeNull()
+  } finally {
+    Reflect.deleteProperty(document, 'visibilityState')
+    app.unmount()
+    scroll.mockRestore()
   }
 })

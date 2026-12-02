@@ -23,8 +23,15 @@ export async function readWorkspaceUser(signal: AbortSignal) {
   const response = await fetch('/api/auth/me', { signal, cache: 'no-store' })
   if (response.status === 401) return null
   if (!response.ok) throw new Error('Could not verify the session.')
-  const user: WorkspaceUser = await response.json()
-  return user
+  const user: Partial<WorkspaceUser> | null = await response.json()
+  if (
+    !user ||
+    typeof user.id !== 'string' ||
+    !user.id ||
+    typeof user.name !== 'string'
+  )
+    throw new Error('Could not verify the session.')
+  return { id: user.id, name: user.name }
 }
 
 const messages: Record<string, string> = {

@@ -266,6 +266,11 @@ async function refresh() {
 }
 let timer: ReturnType<typeof setInterval> | undefined
 function onHash() {
+  // Pasting a fresh author link into an open Studio tab only changes the hash.
+  if (new URLSearchParams(location.hash.slice(1)).has('access')) {
+    location.reload()
+    return
+  }
   hash.value = location.hash.slice(1)
   void nextTick(() => document.getElementById(hash.value)?.scrollIntoView())
 }

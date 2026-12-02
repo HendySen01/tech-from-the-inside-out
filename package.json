@@ -11,6 +11,7 @@
     "course": "node scripts/course-generation.ts",
     "studio": "node scripts/course-studio.ts",
     "dev": "vite",
+    "dev:all": "node scripts/course-studio.ts --with-learning",
     "preview": "vite preview",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
