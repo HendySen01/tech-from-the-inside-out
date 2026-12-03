@@ -108,7 +108,8 @@ export async function publicationStatus(
     available: available.has(id),
   }))
   const reviewRequired =
-    row.content.generation.promptVersion === streamingModularVersion
+    Boolean(row.content.authoredBy) ||
+    row.content.generation?.promptVersion === streamingModularVersion
   const reviews = reviewRequired
     ? await db
         .select({

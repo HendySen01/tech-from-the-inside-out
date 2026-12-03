@@ -5,7 +5,11 @@ import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { type GenerationLesson } from './catalog.ts'
 import { runGeneration } from './generate.ts'
-import { assembleOutput, requireUnprotected, type Draft } from './protocol.ts'
+import {
+  assembleOutput,
+  requireUnprotected,
+  type ModelDraft,
+} from './protocol.ts'
 import { draftStore, withGenerationLock, writeJson } from './store.ts'
 import {
   assembledParts,
@@ -36,7 +40,7 @@ export type Checkpoint = {
   assembledRevision?: number
   parts: Parts
   bodyEdit?: Parts['body']
-  receipts: Partial<Record<Unit, Draft['generation']>>
+  receipts: Partial<Record<Unit, ModelDraft['generation']>>
   assemblyError?: string
   planRevision?: { original: Plan; editedAt: string; changes: string[] }
   unitCorrections?: Partial<
@@ -258,7 +262,7 @@ export function generateModular({
     ]
     try {
       const corrections = Object.values(checkpoint.unitCorrections ?? {})
-      const draft: Draft = {
+      const draft: ModelDraft = {
         ...assembleOutput(
           assembledParts({ plan, body, lab, assessment }, target),
           target,

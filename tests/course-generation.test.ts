@@ -352,10 +352,9 @@ test('records transient attempts and refuses concurrent requests', async () => {
   })
   await expect(generateDraft(options)).rejects.toThrow('已有本地生成任务')
   const result = await running
-  expect(result.draft.generation.attempts.map(({ status }) => status)).toEqual([
-    'rate-limit',
-    'succeeded',
-  ])
+  expect(result.draft.generation?.attempts.map(({ status }) => status)).toEqual(
+    ['rate-limit', 'succeeded'],
+  )
   expect(readJob(options.root).at(-1)).toMatchObject({
     status: 'succeeded',
     draftRevision: 1,
@@ -512,13 +511,14 @@ test('archives the raw response separately from the validated draft', async () =
     fetcher,
   )
   const { draft } = await generateDraft({ ...options, model: () => provider })
-  expect(draft.generation.attempts[0]).toMatchObject({
+  expect(draft.generation?.attempts[0]).toMatchObject({
     status: 'succeeded',
     validation: 'passed',
     response: { model: 'deepseek-flash', finishReason: 'stop' },
   })
-  const rawFile = draft.generation.attempts[0].response!.rawFile!
-  expect(readFileSync(join(options.root, 'jobs', rawFile), 'utf8')).toBe(raw)
+  const rawFile = draft.generation?.attempts[0].response?.rawFile
+  expect(rawFile).toBeDefined()
+  expect(readFileSync(join(options.root, 'jobs', rawFile!), 'utf8')).toBe(raw)
   expect(draftStore(options.root, target).load(1).lesson).toEqual(draft.lesson)
 })
 
@@ -610,7 +610,7 @@ test('uses the opt-in Responses transport with a conservative generation Schema'
   expect(schema).not.toMatch(
     /"(?:\$ref|prefixItems|pattern|minItems|maxItems|oneOf)":/,
   )
-  expect(draft.generation.attempts[0]).toMatchObject({
+  expect(draft.generation?.attempts[0]).toMatchObject({
     validation: 'passed',
     response: { finishReason: 'completed', reasoningReturned: false },
     usage: { input: 1000, output: 250, cachedInput: 10 },

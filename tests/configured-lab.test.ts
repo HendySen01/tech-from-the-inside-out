@@ -1,14 +1,66 @@
 import { expect, test } from 'vitest'
 import { configuredExamples } from '../server/course-generation/configured-examples.ts'
+import authoredLesson from '../content/author/lesson-13.json'
+import { selectLesson } from '../server/course-generation/catalog.ts'
+import {
+  assembleOutput,
+  draftSchema,
+} from '../server/course-generation/protocol.ts'
+import { teachingSchemaVersion } from '../shared/teaching/schema.ts'
 import {
   configuredGraph,
   configuredLab,
   displayValue,
   labFrames,
+  maxLabCommands,
 } from '../shared/teaching/configured-lab.ts'
 
 const calls = configuredExamples.functionCall.config
 const inventory = configuredExamples.inventory.config
+
+test('assembles the author lesson without a model receipt and replays independent calls', () => {
+  const content = assembleOutput(
+    authoredLesson,
+    selectLesson('javascript', '13'),
+    1,
+  )
+  const draft = draftSchema.parse({
+    ...content,
+    schemaVersion: teachingSchemaVersion,
+    revision: 1,
+    status: 'draft',
+    review: 'pending',
+    course: 'javascript',
+    createdAt: '2026-12-03T00:00:00Z',
+    authoredBy: 'Codex',
+  })
+  expect(draft.generation).toBeUndefined()
+  const block = draft.lesson.blocks.find(
+    ({ type }) => type === 'configured-lab',
+  )
+  if (block?.type !== 'configured-lab') throw new Error('Missing counter lab')
+  const scenario = block.config.scenarios[0]
+  const frames = labFrames(block.config, scenario, {}, ['b', 'b', 'a'])
+  expect(
+    frames
+      .slice(2)
+      .map(({ values }) => [values.get('count-a'), values.get('count-b')]),
+  ).toEqual([
+    [0, 10],
+    [0, 11],
+    [0, 12],
+    [1, 12],
+  ])
+  expect(frames.at(-1)?.output).toEqual(['11', '12', '1'])
+  expect(frames.at(-1)?.focus).toEqual(['function-a', 'env-a', 'count-a'])
+  expect(
+    labFrames(block.config, scenario, {}, Array(30).fill('a')).at(-1)?.output,
+  ).toHaveLength(maxLabCommands)
+
+  const broken = structuredClone(block.config)
+  broken.scenarios[0].steps.pop()
+  expect(configuredLab.safeParse(broken).success).toBe(false)
+})
 
 test('shows setup and exceptions separately from normal output', () => {
   const lab = configuredLab.parse({

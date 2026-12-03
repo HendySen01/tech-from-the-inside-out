@@ -162,7 +162,7 @@ export const attempt = z.strictObject({
     .optional(),
 })
 export type Attempt = z.infer<typeof attempt>
-export const draftSchema = z.strictObject({
+const draftHeader = {
   schemaVersion: z.literal(teachingSchemaVersion),
   status: z.literal('draft'),
   review: z.enum(['pending', 'approved']),
@@ -179,19 +179,34 @@ export const draftSchema = z.strictObject({
   grading: z.record(teachingId, teachingId),
   objectiveCoverage: z.record(teachingId, objectiveIndices).optional(),
   capabilityGaps: gaps,
-  generation: z.strictObject({
-    provider: z.enum(['mock', 'deepseek']),
-    model: line,
-    promptVersion: line,
-    contextHash: digest,
-    targetBlock: z.nullable(teachingId),
-    jobId: z.uuid(),
-    attempts: z.array(attempt).min(1).max(3),
-    references: z.array(referenceSchema).max(16).optional(),
-    prefixHash: digest.optional(),
-  }),
+}
+const generationMetadata = z.strictObject({
+  provider: z.enum(['mock', 'deepseek']),
+  model: line,
+  promptVersion: line,
+  contextHash: digest,
+  targetBlock: z.nullable(teachingId),
+  jobId: z.uuid(),
+  attempts: z.array(attempt).min(1).max(3),
+  references: z.array(referenceSchema).max(16).optional(),
+  prefixHash: digest.optional(),
 })
+export const draftSchema = z.union([
+  z.strictObject({
+    ...draftHeader,
+    generation: generationMetadata,
+    authoredBy: z.never().optional(),
+  }),
+  z.strictObject({
+    ...draftHeader,
+    authoredBy: line,
+    generation: z.never().optional(),
+    objectiveCoverage: z.record(teachingId, objectiveIndices),
+  }),
+])
 export type Draft = z.infer<typeof draftSchema>
+export type ModelDraft = Extract<Draft, { generation: unknown }>
+
 export type Generated = Pick<
   Draft,
   'lesson' | 'stages' | 'grading' | 'capabilityGaps' | 'objectiveCoverage'

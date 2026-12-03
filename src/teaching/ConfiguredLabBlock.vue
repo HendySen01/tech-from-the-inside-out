@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { labFrames } from '../../shared/teaching/configured-lab'
+import { labFrames, maxLabCommands } from '../../shared/teaching/configured-lab'
 import type { BlockOf, LessonAddress } from '../../shared/teaching/schema'
 import ConfiguredGraph from './ConfiguredGraph.vue'
 
@@ -15,6 +15,7 @@ const config = computed(() => props.block.config)
 const selected = ref(props.block.config.scenarios[0].id)
 const choices = ref<Record<string, string | number | null>>({})
 const step = ref(0)
+const commandIds = ref<string[]>([])
 const inputError = ref('')
 const scenario = computed(
   () =>
@@ -22,9 +23,10 @@ const scenario = computed(
     config.value.scenarios[0],
 )
 const frames = computed(() =>
-  labFrames(config.value, scenario.value, choices.value),
+  labFrames(config.value, scenario.value, choices.value, commandIds.value),
 )
 const frame = computed(() => frames.value[step.value])
+const ready = computed(() => step.value >= scenario.value.steps.length)
 watch(config, () => {
   selected.value = config.value.scenarios[0].id
   reset()
@@ -33,6 +35,12 @@ watch(config, () => {
 function rewind() {
   inputError.value = ''
   step.value = 0
+  commandIds.value = []
+}
+
+function invoke(id: string) {
+  commandIds.value = [...commandIds.value, id]
+  step.value += 1
 }
 
 function reset() {
@@ -133,7 +141,7 @@ function changeInteger(
       <button
         class="button secondary"
         type="button"
-        :disabled="step === frames.length - 1"
+        :disabled="ready"
         @click="step += 1"
       >
         执行下一步
@@ -141,19 +149,41 @@ function changeInteger(
       <button
         class="button secondary"
         type="button"
-        @click="step = step === frames.length - 1 ? 0 : frames.length - 1"
+        @click="ready ? rewind() : (step = scenario.steps.length)"
       >
-        {{ step === frames.length - 1 ? '回到起点' : '运行至结束' }}
+        {{ ready ? '回到起点' : scenario.commands ? '完成准备' : '运行至结束' }}
       </button>
       <button class="button secondary" type="button" @click="reset">
         重置实验
       </button>
     </div>
-    <p role="status" class="lab-status">
-      {{ step }} / {{ frames.length - 1 }} 步<span v-if="frame.line">
-        · 第 {{ frame.line }} 行</span
+    <div
+      v-if="scenario.commands"
+      class="lab-actions"
+      role="group"
+      aria-label="准备完成后可调用"
+    >
+      <button
+        v-for="command in scenario.commands"
+        :key="command.id"
+        class="button secondary"
+        type="button"
+        :disabled="!ready || commandIds.length === maxLabCommands"
+        @click="invoke(command.id)"
       >
-      · {{ frame.label }}
+        {{ command.button }}
+      </button>
+    </div>
+    <p role="status" class="lab-status">
+      <template v-if="commandIds.length"
+        >已调用 {{ commandIds.length }} 次<span
+          v-if="commandIds.length === maxLabCommands"
+          >，可重置后继续</span
+        ></template
+      >
+      <template v-else>{{ step }} / {{ scenario.steps.length }} 步</template
+      ><span v-if="frame.line"> · 第 {{ frame.line }} 行</span> ·
+      {{ frame.label }}
       <span v-if="frame.exception" class="lab-exception">
         抛出 <code>{{ frame.exception.name }}</code> ·
         {{ frame.exception.caught ? '由示例捕获' : '未捕获，执行中断' }}

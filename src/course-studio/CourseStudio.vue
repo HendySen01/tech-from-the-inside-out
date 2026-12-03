@@ -1489,6 +1489,9 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
               </select>
             </label>
             <span v-if="draft" class="studio-chip">
+              <template v-if="draft.authoredBy"
+                >作者制作（{{ draft.authoredBy }}） ·
+              </template>
               {{
                 draft.origin === 'edited'
                   ? '离线校订 · '
@@ -1817,7 +1820,7 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
           :key="lessonId"
           :library="library"
           :settings="knowledge"
-          :references="draft?.generation.references"
+          :references="draft?.generation?.references"
           :revision="draft?.revision"
           :disabled="busy || running"
           @action="execute($event, '资料库已更新')"
@@ -2401,7 +2404,11 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
               </template>
             </ul>
           </details>
-          <label v-if="matchingRuns.length > 1"
+          <label
+            v-if="
+              matchingRuns.length > 1 ||
+              (matchingRuns.length && (!run || runId))
+            "
             >任务<select v-model="runId">
               <option value="">当前任务</option>
               <option
@@ -2496,8 +2503,10 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
           <template v-if="draft && !partial">
             <details
               v-if="
-                draft.generation.promptVersion ===
-                  'javascript-modular-v2-stream' || qualityReviews.length
+                draft.authoredBy ||
+                draft.generation?.promptVersion ===
+                  'javascript-modular-v2-stream' ||
+                qualityReviews.length
               "
               class="studio-details"
             >

@@ -11,6 +11,7 @@ import {
   requireUnprotected,
   type Attempt,
   type Draft,
+  type ModelDraft,
 } from './protocol.ts'
 import {
   ModelError,
@@ -85,7 +86,7 @@ export function generateDraft({
       onProgress,
       validate: (raw) => applyOutput(raw, target, latest, blockId),
       async save(output, generation) {
-        const draft: Draft = {
+        const draft: ModelDraft = {
           ...output,
           schemaVersion: teachingSchemaVersion,
           status: 'draft',
@@ -98,7 +99,7 @@ export function generateDraft({
           generation: {
             ...generation,
             ...(blockId &&
-              latest?.generation.references && {
+              latest?.generation?.references && {
                 references: latest.generation.references,
               }),
           },
@@ -138,7 +139,7 @@ type UnitRequest<T, R> = Pick<
   validate: (raw: string) => T
   save: (
     output: T,
-    generation: Draft['generation'],
+    generation: ModelDraft['generation'],
   ) =>
     | { value: R; draftRevision?: number }
     | Promise<{ value: R; draftRevision?: number }>

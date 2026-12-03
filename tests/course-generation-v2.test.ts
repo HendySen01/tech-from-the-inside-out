@@ -733,7 +733,7 @@ test('streams hybrid fixtures, archives a failed stage, resumes only missing sta
     'assessment',
   ])
   const draft = draftStore(root, target).latest()
-  expect(draft?.generation.references?.[0].fingerprint).toBe(
+  expect(draft?.generation?.references?.[0].fingerprint).toBe(
     evidence[0].fingerprint,
   )
   expect(draft?.stages).toEqual([

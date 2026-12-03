@@ -9,6 +9,7 @@ const draft = shallowRef<{
   lesson: TeachingLesson
   revision: number
   origin?: 'edited' | 'author-edit'
+  authoredBy?: string
   review: 'pending' | 'approved'
   exampleLabel?: string
   capabilityGaps: string[]
@@ -60,6 +61,9 @@ onMounted(async () => {
           本地草稿 · 版本 {{ draft.revision }} ·
           <template v-if="draft.origin === 'edited'">离线校订 · </template>
           <template v-if="draft.origin === 'author-edit'">作者修订 · </template>
+          <template v-if="draft.authoredBy"
+            >作者制作（{{ draft.authoredBy }}） ·
+          </template>
           {{
             draft.review === 'approved' ? '已通过本地教学审核' : '待教学审核'
           }}

@@ -13,6 +13,8 @@ const node = z.strictObject({
     'parameter',
     'variable',
     'object',
+    'function',
+    'environment',
     'result',
   ]),
   initial: z.optional(literal),
@@ -100,6 +102,12 @@ const action = z.discriminatedUnion('op', [
   }),
   z.strictObject({ op: z.literal('log'), value: source }),
 ])
+const step = z.strictObject({
+  line: z.nullable(z.int().check(z.gte(1), z.lte(32))),
+  label: z.string().check(z.trim(), z.minLength(1), z.maxLength(240)),
+  focus: z.optional(z.array(key).check(z.maxLength(8))),
+  actions: z.array(action).check(z.maxLength(4)),
+})
 const scenario = z.strictObject({
   id: key,
   label,
@@ -108,20 +116,21 @@ const scenario = z.strictObject({
     .check(z.minLength(1), z.maxLength(32)),
   steps: z
     .array(
-      z.strictObject({
-        line: z.nullable(z.int().check(z.gte(1), z.lte(32))),
-        label: z.string().check(z.trim(), z.minLength(1), z.maxLength(240)),
+      z.extend(step, {
         exception: z.optional(
           z.strictObject({
             name: label,
             caught: z.boolean(),
           }),
         ),
-        focus: z.optional(z.array(key).check(z.maxLength(8))),
-        actions: z.array(action).check(z.maxLength(4)),
       }),
     )
     .check(z.minLength(1), z.maxLength(24)),
+  commands: z.optional(
+    z
+      .array(z.strictObject({ id: key, button: label, step }))
+      .check(z.minLength(1), z.maxLength(4)),
+  ),
 })
 
 const labShape = z.strictObject({
@@ -146,21 +155,22 @@ export const configuredLab = labShape.check(
     })
     const ids = new Set(lab.graph.nodes.map(({ id }) => id))
     const inputs = new Set(lab.inputs.map(({ id }) => id))
-    lab.scenarios.forEach(({ code, steps }, index) => {
+    lab.scenarios.forEach(({ code, steps, commands }, index) => {
       const initialized = new Set(
         lab.graph.nodes
           .filter(({ initial }) => initial !== undefined)
           .map(({ id }) => id),
       )
-      steps.forEach((step, stepIndex) => {
-        const path = ['scenarios', index, 'steps', stepIndex]
+      const validateStep = (
+        step: z.infer<typeof scenario>['steps'][number],
+        initialized: Set<string>,
+        path: (string | number)[],
+      ) => {
         if (
           (step.line !== null && step.line > code.length) ||
           step.focus?.some((id) => !ids.has(id))
         )
           issue(path, '步骤引用了不存在的源码行或节点。')
-        if (step.exception?.caught === false && stepIndex !== steps.length - 1)
-          issue(path, '未捕获异常须结束当前轨迹。')
         for (const action of step.actions) {
           const sources =
             action.op === 'log'
@@ -181,13 +191,34 @@ export const configuredLab = labShape.check(
             else issue(path, '操作写入了未知节点。')
           }
         }
+      }
+      steps.forEach((step, stepIndex) => {
+        const path = ['scenarios', index, 'steps', stepIndex]
+        if (
+          step.exception?.caught === false &&
+          (stepIndex !== steps.length - 1 || commands)
+        )
+          issue(path, '未捕获异常须结束当前轨迹。')
+        validateStep(step, initialized, path)
       })
+      if (commands && !uniqueIds(commands))
+        issue(['scenarios', index, 'commands'], '操作 ID 重复。')
+      commands?.forEach(({ step }, commandIndex) =>
+        validateStep(step, new Set(initialized), [
+          'scenarios',
+          index,
+          'commands',
+          commandIndex,
+          'step',
+        ]),
+      )
     })
   }),
 )
 
 export type ConfiguredGraph = z.infer<typeof configuredGraph>
 export type ConfiguredLab = z.infer<typeof configuredLab>
+export const maxLabCommands = 24
 type Value = Exclude<z.infer<typeof literal>, null> | undefined
 const missingInput = Symbol('missing-input')
 type NodeValue = Value | typeof missingInput
@@ -220,6 +251,7 @@ export function labFrames(
   lab: ConfiguredLab,
   scenario: ConfiguredLab['scenarios'][number],
   choices: InputValues,
+  commandIds: readonly string[] = [],
 ): LabFrame[] {
   const inputs = new Map(
     lab.inputs.map((entry): [string, NodeValue] => {
@@ -263,13 +295,15 @@ export function labFrames(
       focus: [],
     },
   ]
-  for (const {
-    line,
-    label,
-    actions,
-    focus = [],
-    exception,
-  } of scenario.steps) {
+  const commandSteps = commandIds.slice(0, maxLabCommands).flatMap((id) => {
+    const command = scenario.commands?.find((entry) => entry.id === id)
+    return command ? [command.step] : []
+  })
+  const steps: ConfiguredLab['scenarios'][number]['steps'] = [
+    ...scenario.steps,
+    ...commandSteps,
+  ]
+  for (const { line, label, actions, focus = [], exception } of steps) {
     const active = new Set(focus)
     for (const action of actions) {
       if (action.op === 'log') {

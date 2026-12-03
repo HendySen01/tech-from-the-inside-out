@@ -91,6 +91,7 @@ export async function startPreview(
     lesson: draft.lesson,
     revision: draft.revision,
     origin: draft.origin,
+    authoredBy: draft.authoredBy,
     review: draft.review,
     exampleLabel,
     capabilityGaps: draft.capabilityGaps,

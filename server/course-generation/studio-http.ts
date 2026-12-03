@@ -828,8 +828,9 @@ export function createStudioEndpoint(
               if (action.kind === 'approve') {
                 const row = await store.read(action.revision)
                 if (
-                  row?.content.generation.promptVersion ===
-                  streamingModularVersion
+                  row?.content.authoredBy ||
+                  row?.content.generation?.promptVersion ===
+                    streamingModularVersion
                 ) {
                   const results = await quality(action.revision)
                   if (

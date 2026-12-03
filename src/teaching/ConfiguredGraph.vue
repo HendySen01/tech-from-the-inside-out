@@ -14,6 +14,8 @@ const kinds = {
   parameter: '形参',
   variable: '变量',
   object: '对象',
+  function: '函数对象',
+  environment: '词法环境',
   result: '结果',
 }
 const values = computed(
@@ -54,6 +56,7 @@ const tree = computed(() => {
       v-for="{ node, depth, relation } in tree"
       :key="node.id"
       :data-node="node.id"
+      :class="{ 'tree-active': frame?.focus.includes(node.id) }"
       :style="{ '--depth': Math.min(depth, 5) }"
       :aria-label="`${node.label}，第 ${depth + 1} 层`"
     >
@@ -94,12 +97,26 @@ const tree = computed(() => {
       </li>
     </ul>
     <ul v-if="graph.edges.length" class="state-edges" aria-label="节点连线">
-      <li v-for="edge in graph.edges" :key="`${edge.from}-${edge.to}`">
+      <li
+        v-for="edge in graph.edges"
+        :key="`${edge.from}-${edge.to}`"
+        :class="{
+          'edge-active':
+            frame?.focus.includes(edge.from) && frame.focus.includes(edge.to),
+        }"
+      >
         <span>{{ labels.get(edge.from) }}</span>
         <span class="edge-arrow" aria-hidden="true">→</span>
         <span class="sr-only">指向</span>
         <span>{{ labels.get(edge.to) }}</span>
         <small v-if="edge.label" class="muted">{{ edge.label }}</small>
+        <span
+          v-if="
+            frame?.focus.includes(edge.from) && frame.focus.includes(edge.to)
+          "
+          class="active-label"
+          >当前路径</span
+        >
       </li>
     </ul>
   </div>
@@ -145,6 +162,10 @@ const tree = computed(() => {
 }
 .state-edges {
   margin-block-start: 0.6rem;
+}
+.configured-tree .tree-active,
+.state-edges .edge-active {
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
 }
 .edge-arrow,
 .active-label,
