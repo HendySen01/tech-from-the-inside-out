@@ -9,5 +9,8 @@
     { "source": "/preview/:page", "destination": "/index.html" },
     { "source": "/workspace", "destination": "/index.html" },
     { "source": "/workspace/:page", "destination": "/index.html" }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": false
+  }
 }
