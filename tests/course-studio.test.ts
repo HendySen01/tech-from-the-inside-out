@@ -510,6 +510,7 @@ test('gates every author endpoint before reading any content and checks mutation
       'catalog',
       'state',
       'feedback',
+      'checkpoint',
       'raw',
       'sources',
       'action',
@@ -551,9 +552,13 @@ test('gates every author endpoint before reading any content and checks mutation
   ).toBe(403)
   expect(database).not.toHaveBeenCalled()
   database.mockResolvedValueOnce({
-    selectDistinctOn: () => ({
+    select: () => ({ from: () => ({ orderBy: async () => [] }) }),
+    transaction: async (run: (tx: unknown) => Promise<unknown>) =>
+      run({ execute: async () => ({ rows: [{ locked: true }] }) }),
+    selectDistinctOn: (_keys: unknown, fields: Record<string, unknown>) => ({
       from: () => ({
-        orderBy: async () => [{ lesson: 'lesson-09', phase: 'reviewed' }],
+        orderBy: async () =>
+          'phase' in fields ? [{ lesson: 'lesson-09', phase: 'reviewed' }] : [],
       }),
     }),
   })

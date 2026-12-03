@@ -35,12 +35,13 @@ export type Checkpoint = {
   baseRevision: number
   assembledRevision?: number
   parts: Parts
+  bodyEdit?: Parts['body']
   receipts: Partial<Record<Unit, Draft['generation']>>
   assemblyError?: string
   planRevision?: { original: Plan; editedAt: string; changes: string[] }
   unitCorrections?: Partial<
     Record<
-      Exclude<Unit, 'plan'>,
+      Unit,
       {
         sourceJob: string
         editedAt: string
@@ -73,6 +74,8 @@ export function generateModular({
   hybrid = false,
   evidence,
   onProgress,
+  assembleOnly = false,
+  assembleWhenComplete = true,
 }: {
   root: string
   target: GenerationLesson
@@ -88,6 +91,8 @@ export function generateModular({
   hybrid?: boolean
   evidence?: Evidence[]
   onProgress?: (unit: string | undefined, progress: StreamProgress) => void
+  assembleOnly?: boolean
+  assembleWhenComplete?: boolean
 }) {
   const execute = async () => {
     const store = persistence ?? draftStore(root, target)
@@ -123,6 +128,8 @@ export function generateModular({
       throw new Error('草稿已有新版本，请为最新版本开启新的模块任务。')
     if (only && !checkpoint.parts.plan && only !== 'plan')
       throw new Error('请先生成教学规划。')
+    if (only === 'body' && checkpoint.bodyEdit)
+      throw new Error('此正文已有作者修订。请编辑现有正文，或开启新任务。')
 
     if (!persistence) mkdirSync(join(root, 'modular'), { recursive: true })
     const save = () =>
@@ -134,11 +141,13 @@ export function generateModular({
       return { checkpoint, draft: latest }
     }
 
-    const pipeline: readonly ModelUnit[] = only
-      ? [only]
-      : checkpoint.compact && !checkpoint.parts.body && !checkpoint.parts.lab
-        ? ['plan', 'body-and-lab', 'assessment']
-        : units
+    const pipeline: readonly ModelUnit[] = assembleOnly
+      ? []
+      : only
+        ? [only]
+        : checkpoint.compact && !checkpoint.parts.body && !checkpoint.parts.lab
+          ? ['plan', 'body-and-lab', 'assessment']
+          : units
     // Continue from disk after a failed attempt. An explicit rerun retains the
     // previous successful checkpoint until the replacement itself validates.
     await save()
@@ -213,6 +222,7 @@ export function generateModular({
             checkpoint.receipts = {}
             checkpoint.planRevision = undefined
             checkpoint.unitCorrections = undefined
+            checkpoint.bodyEdit = undefined
           }
           checkpoint.assembledRevision = undefined
           checkpoint.assemblyError = undefined
@@ -228,8 +238,13 @@ export function generateModular({
         },
       })
     }
-    const { plan, body, lab, assessment } = checkpoint.parts
-    if (!plan || !body || !lab || !assessment) return { checkpoint }
+    const { plan, lab, assessment } = checkpoint.parts
+    const body = checkpoint.bodyEdit ?? checkpoint.parts.body
+    if (!plan || !body || !lab || !assessment) {
+      if (assembleOnly) throw new Error('请先完成全部生成阶段。')
+      return { checkpoint }
+    }
+    if (!assembleWhenComplete) return { checkpoint }
     const generation = checkpoint.receipts.assessment
     if (!generation) throw new Error('缺少测评生成回执。')
     const references = [
@@ -258,12 +273,14 @@ export function generateModular({
         revision: revision + 1,
         modularRun: checkpoint.id,
         generation: { ...generation, ...(references.length && { references }) },
-        ...(corrections.length && {
-          origin: corrections.every(
-            ({ method }) => method === 'deterministic-revalidation',
-          )
-            ? 'deterministic-revalidation'
-            : 'author-edit',
+        ...((corrections.length || checkpoint.bodyEdit) && {
+          origin:
+            !checkpoint.bodyEdit &&
+            corrections.every(
+              ({ method }) => method === 'deterministic-revalidation',
+            )
+              ? 'deterministic-revalidation'
+              : 'author-edit',
         }),
       }
       await store.save(draft)

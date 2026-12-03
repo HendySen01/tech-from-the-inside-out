@@ -23,6 +23,7 @@ export const traceLab = z
                     label,
                     z.number().int().min(-1000).max(1000),
                     z.boolean(),
+                    z.strictObject({ kind: z.literal('undefined') }),
                   ])
                   .nullable(),
               }),
@@ -32,7 +33,7 @@ export const traceLab = z
         }),
       )
       .min(2)
-      .max(3),
+      .max(4),
   })
   .refine(
     ({ scenarios }) =>
@@ -71,7 +72,10 @@ export function materializeTraceLab({
             : [
                 {
                   op: 'log' as const,
-                  value: { kind: 'value' as const, value: output },
+                  value: {
+                    kind: 'value' as const,
+                    value: typeof output === 'object' ? null : output,
+                  },
                 },
               ]),
         ],

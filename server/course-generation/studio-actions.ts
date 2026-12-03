@@ -155,6 +155,7 @@ export function performStudioAction(
       signal: options.signal,
       runId: action.runId,
       compact: action.compact,
+      assembleWhenComplete: settings.provider !== 'deepseek' || !action.only,
       only: action.only,
       hybrid:
         !action.compact &&

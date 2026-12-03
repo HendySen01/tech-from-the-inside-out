@@ -9,7 +9,9 @@ import type { studioAction } from '../../server/course-generation/studio-actions
 import type {
   Job,
   studioRuns,
+  productionStatus,
 } from '../../server/course-generation/studio-history'
+import type { checkpointPreview } from '../../server/course-generation/checkpoint-preview'
 import type { z } from 'zod'
 import { provideDraftLearningScope } from '../preview/learning-scope'
 import { javascriptContent } from '../teaching/content/javascript'
@@ -34,7 +36,11 @@ import './studio.css'
 type Lesson = Pick<
   GenerationLesson,
   'id' | 'number' | 'title' | 'module' | 'status'
-> & { phase?: Phase }
+> & { phase?: Phase; production?: ReturnType<typeof productionStatus> }
+type PartialPreview = Omit<
+  NonNullable<ReturnType<typeof checkpointPreview>>,
+  'grading'
+>
 type Run = ReturnType<typeof studioRuns>[number]
 type Action =
   | z.infer<typeof studioAction>
@@ -42,13 +48,15 @@ type Action =
   | KnowledgeAction
   | ({ kind: 'quality-review'; revision: number } & QualityInput)
   | ({ kind: 'unit-correction'; runId: string } & Correction)
+  | { kind: 'checkpoint-edit'; runId: string; blockId: string; text: string }
+  | { kind: 'checkpoint-assemble'; runId: string }
 type QualityInput = {
   category: 'technical' | 'teaching'
   outcome: 'passed' | 'changes-needed'
   note: string
 }
 type Correction = {
-  unit: Exclude<Unit, 'plan'>
+  unit: Unit
   jobId: string
   attempt: number
   text: string
@@ -66,6 +74,7 @@ type State = {
   qualityReviews: (QualityInput & { createdAt: string })[]
   active: boolean
   publication?: Awaited<ReturnType<typeof publicationStatus>>
+  production?: Lesson['production']
 }
 type ReleaseAction = 'publish' | 'rollback' | 'archive'
 const releaseLabels: Record<ReleaseAction, string> = {
@@ -118,13 +127,20 @@ const pending = new AbortController()
 provideDraftLearningScope(
   undefined,
   (query) =>
-    route('feedback', '&' + query + '&revision=' + draft.value?.revision),
+    route(
+      'feedback',
+      '&' +
+        query +
+        (partial.value
+          ? '&run=' + partial.value.runId
+          : '&revision=' + draft.value?.revision),
+    ),
   (key) =>
     [
       'inside-out.studio',
       encodeURIComponent(props.authorId),
       lessonId.value,
-      draft.value?.revision,
+      partial.value?.runId ?? draft.value?.revision,
       key,
     ].join('.'),
 )
@@ -133,6 +149,8 @@ const allowPaid = ref(false)
 const sessionError = ref('')
 const lessonId = ref('lesson-09')
 const draft = ref<Draft>()
+const checkpoint = ref<PartialPreview>()
+const taskResult = ref('')
 const revisions = ref<number[]>([])
 const versionPhases = ref<Record<number, Phase>>({})
 const jobs = ref<Job[]>([])
@@ -288,6 +306,7 @@ watch(
   },
 )
 function lessonStatus(entry: Lesson) {
+  if (entry.production) return entry.production
   if (entry.phase && entry.phase !== 'archived') return phaseNames[entry.phase]
   return !entry.phase &&
     entry.status.includes('已开放') &&
@@ -300,14 +319,25 @@ const nextUnit = computed(() =>
     ({ id }) => id !== 'assembly' && !run.value?.completed.includes(id),
   ),
 )
-const blockIndex = computed(
-  () =>
-    draft.value?.lesson.blocks.findIndex(({ id }) => id === blockId.value) ??
-    -1,
+const partial = computed(() =>
+  !revision.value &&
+  !run.value?.assembledRevision &&
+  checkpoint.value?.runId === run.value?.id
+    ? checkpoint.value
+    : undefined,
 )
-const selectedBlock = computed(
-  () => draft.value?.lesson.blocks[blockIndex.value],
+const blocks = computed(() =>
+  partial.value
+    ? (partial.value.lesson?.blocks ?? [])
+    : (draft.value?.lesson.blocks ?? []),
 )
+const blockIndex = computed(() =>
+  blocks.value.findIndex(({ id }) => id === blockId.value),
+)
+const blockStage = (index: number) =>
+  partial.value?.items.find(({ id }) => id === blocks.value[index]?.id)
+    ?.stage ?? draft.value?.stages[index]
+const selectedBlock = computed(() => blocks.value[blockIndex.value])
 const atLatest = computed(() => draft.value?.revision === revisions.value[0])
 const protectedDraft = computed(
   () =>
@@ -395,7 +425,7 @@ const modularReason = computed(
 )
 const wholeReason = computed(() =>
   isDeepSeek.value
-    ? 'DeepSeek 按模块生成，完成测评后自动组装。'
+    ? 'DeepSeek 按模块生成，全部完成后可离线组装。'
     : generationReason.value || draftLockReason.value,
 )
 const regenerateReason = computed(() =>
@@ -416,7 +446,7 @@ const canResume = computed(
 )
 const reference = computed(() => {
   const id = hash.value.split('--')[0]
-  if (!id || id === draft.value?.lesson.id || tab.value !== 'preview') return
+  if (!id || id === lessonId.value || tab.value !== 'preview') return
   return javascriptContent.modules
     .flatMap(({ lessons }) => lessons)
     .find((item) => item.id === id)
@@ -424,7 +454,27 @@ const reference = computed(() => {
 const preview = computed(() =>
   reference.value
     ? { ...reference.value, actions: undefined }
-    : draft.value?.lesson,
+    : partial.value
+      ? partial.value.lesson
+      : draft.value?.lesson,
+)
+const canEditCheckpoint = computed(
+  () =>
+    !busy.value &&
+    !running.value &&
+    !protectedDraft.value &&
+    !revision.value &&
+    run.value &&
+    !run.value.assembledRevision &&
+    run.value.baseRevision === (revisions.value[0] ?? 0),
+)
+const editorReadonly = computed(() =>
+  partial.value
+    ? !canEditCheckpoint.value ||
+      !partial.value.items.some(
+        ({ id, editable }) => id === blockId.value && editable,
+      )
+    : !atLatest.value || Boolean(protectedBlock.value),
 )
 const totals = computed(() => ({
   calls: 0,
@@ -534,9 +584,12 @@ async function refresh() {
   publication.value = state.publication
   if (!selected)
     lessons.value = lessons.value.map((entry) =>
-      entry.id === target ? { ...entry, phase: state.phase } : entry,
+      entry.id === target
+        ? { ...entry, phase: state.phase, production: state.production }
+        : entry,
     )
   qualityReviews.value = state.qualityReviews
+  running.value = state.active
   if (selected) return
   revisions.value = state.revisions
   versionPhases.value = Object.fromEntries(
@@ -546,7 +599,33 @@ async function refresh() {
   modelTotals.value = state.modelTotals
   trialRunId.value = state.trialRunId
   runs.value = state.runs
-  running.value = state.active
+  await refreshCheckpoint()
+}
+let checkpointRequest = 0
+async function refreshCheckpoint() {
+  const target = lessonId.value
+  const current = run.value
+  const request = ++checkpointRequest
+  if (
+    !current ||
+    revision.value ||
+    current.assembledRevision ||
+    !current.completed.includes('plan')
+  ) {
+    checkpoint.value = undefined
+    return
+  }
+  const result = await api<PartialPreview>(
+    route('checkpoint', '&run=' + current.id),
+  )
+  if (
+    request === checkpointRequest &&
+    target === lessonId.value &&
+    !revision.value &&
+    current.id === run.value?.id &&
+    JSON.stringify(result) !== JSON.stringify(checkpoint.value)
+  )
+    checkpoint.value = result
 }
 async function refreshLibrary() {
   const lesson = lessonId.value
@@ -640,6 +719,8 @@ function chooseLesson(id: string) {
   compareRevision.value = undefined
   compareDraft.value = undefined
   draft.value = undefined
+  checkpoint.value = undefined
+  taskResult.value = ''
   phase.value = undefined
   publication.value = undefined
   confirmation.value = undefined
@@ -656,6 +737,7 @@ function chooseLesson(id: string) {
   runs.value = []
   runId.value = ''
   correction.value = undefined
+  revalidation.value = ''
   raw.value = undefined
   error.value = ''
   notice.value = ''
@@ -667,30 +749,39 @@ function chooseLesson(id: string) {
     error.value = cause.message
   })
 }
-watch(draft, (value) => {
-  if (!value?.lesson.blocks.some(({ id }) => id === blockId.value))
-    blockId.value = value?.lesson.blocks[0]?.id ?? ''
+watch(runId, () => {
+  correction.value = undefined
+  revalidation.value = ''
+  void refreshCheckpoint().catch((cause: Error) => {
+    error.value = cause.message
+  })
 })
-watch([draft, blockId], () => {
+watch(blocks, (value) => {
+  if (!value.some(({ id }) => id === blockId.value))
+    blockId.value = value[0]?.id ?? ''
+})
+watch([draft, checkpoint, blockId], () => {
   advanced.value = false
   const current = draft.value,
     block = selectedBlock.value
-  if (!current || !block) {
+  if (!block) {
     editor.value = ''
     return
   }
   editor.value = JSON.stringify(
     {
-      schemaVersion: current.schemaVersion,
+      schemaVersion: current?.schemaVersion ?? 1,
       capabilityGaps: [],
       item: {
-        stage: current.stages[blockIndex.value],
+        stage: blockStage(blockIndex.value),
         block,
         ...('questionId' in block && {
-          correctOption: current.grading[block.questionId],
+          correctOption: !partial.value
+            ? current?.grading[block.questionId]
+            : undefined,
         }),
         ...((block.type === 'practice' || 'questionId' in block) && {
-          objectiveIndices: current.objectiveCoverage?.[block.id] ?? [0],
+          objectiveIndices: current?.objectiveCoverage?.[block.id] ?? [0],
         }),
       },
     },
@@ -777,6 +868,7 @@ async function watchTask(options: RequestInit) {
   live.value = undefined
   retrieval.value = undefined
   receivedText.value = ''
+  taskResult.value = ''
   let saved = false
   try {
     const response = await fetch(route('action', '&task=' + task.value), {
@@ -801,7 +893,10 @@ async function watchTask(options: RequestInit) {
         buffer = lines.pop() ?? ''
         for (const line of lines) {
           const update = JSON.parse(line) as StudioUpdate
-          if (update.type === 'error') throw new Error(update.error)
+          if (update.type === 'error') {
+            taskResult.value = cancelling.value ? '已取消' : '生成失败'
+            throw new Error(update.error)
+          }
           if (update.type === 'saved') saved = true
           if (update.type === 'retrieval') retrieval.value = update
           if (update.type === 'progress') {
@@ -820,6 +915,10 @@ async function watchTask(options: RequestInit) {
       reader.releaseLock()
     }
     if (!saved) throw new Error('连接中断，任务回执待确认。请查看生成记录。')
+    taskResult.value = '结果已保存'
+  } catch (error) {
+    if (!taskResult.value) taskResult.value = '任务连接结束'
+    throw error
   } finally {
     task.value = ''
     taskAttached.value = false
@@ -863,15 +962,47 @@ function generateNextStage() {
   if (!isDeepSeek.value) return modular()
   const unit = nextUnit.value?.id
   if (unit && unit !== 'assembly') modular(run.value?.id, unit)
-  else if (run.value && !run.value.assembledRevision) modular(run.value.id)
+  else if (run.value && canEditCheckpoint.value)
+    void execute(
+      { kind: 'checkpoint-assemble', runId: run.value.id },
+      '已组装完整课件草稿，可提交审核',
+    )
+}
+function saveContentBlock() {
+  if (partial.value) {
+    if (!editorReadonly.value)
+      void execute(
+        {
+          kind: 'checkpoint-edit',
+          runId: partial.value.runId,
+          blockId: blockId.value,
+          text: editor.value,
+        },
+        '检查点正文修订已保存，原生成记录已保留',
+      )
+  } else if (draft.value) {
+    void execute(
+      {
+        kind: 'edit',
+        revision: draft.value.revision,
+        blockId: blockId.value,
+        text: editor.value,
+      },
+      '已保存修订，课件预览已更新',
+    )
+  }
+}
+function stageJob(unit: Unit | 'assembly') {
+  if (unit === 'assembly' || !run.value) return
+  return jobs.value.find(
+    (job) =>
+      job.runId === run.value?.id &&
+      (job.unit === unit ||
+        (job.unit === 'body-and-lab' && (unit === 'lab' || unit === 'body'))),
+  )
 }
 function failedModule(unit: Unit | 'assembly') {
-  if (
-    unit === 'plan' ||
-    unit === 'assembly' ||
-    !run.value ||
-    run.value.completed.includes(unit)
-  )
+  if (unit === 'assembly' || !run.value || run.value.completed.includes(unit))
     return
   return jobs.value.find(
     (job) =>
@@ -881,20 +1012,120 @@ function failedModule(unit: Unit | 'assembly') {
       job.attempts.some((attempt) => attempt.response?.rawFile),
   )
 }
-async function openCorrection(unit: Exclude<Unit, 'plan'>) {
-  const job = failedModule(unit)
-  if (!job) return
-  const attempt = job.attempts
+const currentFailure = computed(() => {
+  const unit = nextUnit.value?.id
+  if (!unit || unit === 'assembly') return
+  const job = stageJob(unit)
+  if (job?.status !== 'failed') return
+  const attempt = job.attempts.at(-1)
+  return { unit, job, attempt }
+})
+const validationLabel: Record<string, string> = {
+  'schema-error': '结构校验失败',
+  'json-error': 'JSON 格式错误',
+  'rules-error': '模块规则校验失败',
+}
+function diagnosticText(diagnostic?: string) {
+  if (diagnostic === 'scenarios: too_big')
+    return 'scenarios · 方案数超出当时的 Schema 上限。当前通用轨迹支持 2 至 4 个方案，可离线重验。'
+  return diagnostic
+    ?.replace(/^(.*): too_big$/gm, '$1 · 超出当时的上限 (too_big)')
+    .replace(/^(.*): invalid_type$/gm, '$1 · 字段缺失或类型不符 (invalid_type)')
+}
+const revalidation = ref('')
+function lastRawAttempt(job: Job) {
+  return job.attempts
     .map(({ response }) => Boolean(response?.rawFile))
     .lastIndexOf(true)
+}
+function showFailureRaw(job: Job) {
+  tab.value = 'jobs'
+  void showRaw(job, lastRawAttempt(job))
+}
+function recoverableUnit(job: Job) {
+  const unit = units.find(({ id }) => id === job.unit)?.id
+  if (
+    unit &&
+    unit !== 'assembly' &&
+    job.status === 'failed' &&
+    job.provider === 'deepseek' &&
+    job.runId === run.value?.id &&
+    !run.value?.completed.includes(unit)
+  )
+    return unit
+}
+async function revalidate(
+  unit: Unit,
+  text?: string,
+  job = failedModule(unit),
+  suppliedAttempt?: number,
+) {
+  if (!job || !run.value) return
+  const attempt = suppliedAttempt ?? lastRawAttempt(job)
+  const id = run.value.id
+  busy.value = true
+  error.value = ''
+  revalidation.value = ''
   try {
+    const { result } = await api<{
+      result: { passed: boolean; validation?: string; diagnostic?: string }
+    }>(route('action'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'unit-revalidate',
+        runId: id,
+        unit,
+        jobId: job.jobId,
+        attempt,
+        text,
+      }),
+    })
+    if (run.value?.id === id)
+      revalidation.value = result.passed
+        ? '通过当前结构和模块规则。请核对教学内容与执行轨迹，结果尚未附加到检查点。'
+        : [validationLabel[result.validation ?? ''], result.diagnostic]
+            .filter(Boolean)
+            .join(' · ')
+  } catch (cause) {
+    error.value = (cause as Error).message
+  } finally {
+    busy.value = false
+  }
+}
+async function openCorrection(
+  unit: Unit,
+  job = failedModule(unit),
+  suppliedAttempt?: number,
+) {
+  if (!job) return
+  const attempt = suppliedAttempt ?? lastRawAttempt(job)
+  const target = lessonId.value
+  const selected = run.value?.id
+  try {
+    revalidation.value = ''
     const { raw } = await api<{ raw: string }>(
       route('raw', '&job=' + job.jobId + '&attempt=' + attempt),
     )
+    if (lessonId.value !== target || run.value?.id !== selected) return
     correction.value = { unit, jobId: job.jobId, attempt, text: raw, note: '' }
+    await nextTick()
+    document
+      .getElementById('studio-correction')
+      ?.scrollIntoView({ block: 'nearest' })
   } catch (cause) {
     error.value = (cause as Error).message
   }
+}
+function recoverJob(job: Job, attempt: number) {
+  const unit = recoverableUnit(job)
+  if (unit) void openCorrection(unit, job, attempt)
+}
+function revalidateCorrection() {
+  const current = correction.value
+  const job = jobs.value.find(({ jobId }) => jobId === current?.jobId)
+  if (current && job)
+    void revalidate(current.unit, current.text, job, current.attempt)
 }
 async function saveCorrection() {
   if (!correction.value || !run.value) return
@@ -913,16 +1144,11 @@ function stageStatus(id: Unit | 'assembly') {
       : current.assemblyError
         ? '失败'
         : '待运行'
-  if (id !== 'plan' && current.unitCorrections?.[id])
+  if (current.unitCorrections?.[id])
     return current.unitCorrections[id]?.method === 'deterministic-revalidation'
       ? '已重验'
       : '已校订'
-  const job = jobs.value.find(
-    (item) =>
-      item.runId === current.id &&
-      (item.unit === id ||
-        (item.unit === 'body-and-lab' && (id === 'lab' || id === 'body'))),
-  )
+  const job = stageJob(id)
   if (job?.status === 'failed')
     return current.completed.includes(id) ? '重试失败，已保留旧结果' : '失败'
   if (job?.status === 'running') return running.value ? '运行中' : '已中断'
@@ -1145,10 +1371,37 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
         </nav>
 
         <section v-if="tab === 'preview'" class="studio-work">
-          <div v-if="preview && draft" class="studio-renderer">
-            <a v-if="reference" :href="'#' + draft.lesson.id">返回草稿</a>
+          <section
+            v-if="partial && !reference"
+            class="studio-panel"
+            aria-label="未完成课件"
+          >
+            <h2>未完成课件 · 阶段预览</h2>
+            <p>
+              已保存 {{ run?.completed.length }} / 4
+              个模块。完整课件组装后才可提交审核。
+            </p>
+            <details :open="!preview">
+              <summary>教学规划</summary>
+              <p>预计 {{ partial.plan.durationMinutes }} 分钟</p>
+              <p>{{ partial.plan.scenario }}</p>
+              <ul>
+                <li v-for="objective in partial.objectives" :key="objective">
+                  {{ objective }}
+                </li>
+              </ul>
+              <p v-if="partial.plan.priorKnowledge.length">
+                先备知识 {{ partial.plan.priorKnowledge.join('、') }}
+              </p>
+            </details>
+            <button v-if="blocks.length" type="button" @click="tab = 'editor'">
+              编辑已保存正文
+            </button>
+          </section>
+          <div v-if="preview" class="studio-renderer">
+            <a v-if="reference" :href="'#' + lessonId">返回当前课节</a>
             <LessonRenderer
-              :key="preview.id + '-' + draft.revision"
+              :key="preview.id + '-' + (partial?.runId ?? draft?.revision)"
               :lesson="preview"
               :course="course"
               :module-title="reference ? '参考课节' : (lesson?.module ?? '')"
@@ -1159,26 +1412,29 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
               :labelled-by="reference ? undefined : 'studio-lesson-title'"
             />
           </div>
-          <p v-else class="studio-empty">
+          <p v-else-if="!partial" class="studio-empty">
             此课节暂无草稿。使用生成面板创建第一个版本。
           </p>
         </section>
 
         <section v-else-if="tab === 'editor'" class="studio-work">
-          <template v-if="draft && selectedBlock">
+          <template v-if="selectedBlock">
             <div class="studio-section-head">
               <h2>内容块</h2>
-              <span>{{ draft.lesson.blocks.length }} 个块</span>
+              <span
+                >{{ partial ? '检查点' : '草稿' }} ·
+                {{ blocks.length }} 个块</span
+              >
             </div>
             <label
               >定位内容块
               <select v-model="blockId">
                 <option
-                  v-for="(block, index) in draft.lesson.blocks"
+                  v-for="(block, index) in blocks"
                   :key="block.id"
                   :value="block.id"
                 >
-                  {{ stageNames[draft.stages[index]] }} ·
+                  {{ stageNames[blockStage(index) ?? ''] }} ·
                   {{ blockTitle(block) }}
                 </option>
               </select>
@@ -1190,7 +1446,7 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
               >结构化内容（JSON）
               <textarea
                 v-model="editor"
-                :readonly="!atLatest || protectedBlock"
+                :readonly="editorReadonly"
                 rows="17"
                 spellcheck="false"
               ></textarea>
@@ -1199,28 +1455,19 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
               v-else
               v-model="editor"
               :block="selectedBlock"
-              :readonly="!atLatest || Boolean(protectedBlock)"
+              :readonly="editorReadonly"
             />
             <div class="studio-buttons">
               <button
                 type="button"
                 class="studio-primary"
-                :disabled="busy || running || !atLatest || protectedBlock"
-                @click="
-                  execute(
-                    {
-                      kind: 'edit',
-                      revision: draft.revision,
-                      blockId,
-                      text: editor,
-                    },
-                    '已保存修订，课件预览已更新',
-                  )
-                "
+                :disabled="busy || running || editorReadonly"
+                @click="saveContentBlock"
               >
                 保存修订
               </button>
               <button
+                v-if="draft && !partial"
                 type="button"
                 :disabled="Boolean(regenerateReason)"
                 :aria-describedby="
@@ -1241,13 +1488,14 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
                 仅重新生成此块
               </button>
               <p
-                v-if="regenerateReason"
+                v-if="!partial && regenerateReason"
                 id="studio-regenerate-reason"
                 class="studio-hint"
               >
                 {{ regenerateReason }}
               </p>
               <button
+                v-if="draft && !partial"
                 type="button"
                 :disabled="busy || running || !atLatest || protectedBlock"
                 @click="
@@ -1260,9 +1508,14 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
                 审核通过此块
               </button>
             </div>
-            <p v-if="protectedBlock" class="studio-hint">此块当前已锁定。</p>
+            <p v-if="partial" class="studio-hint">
+              检查点可修订正文与代码。实验和测评在组装后可用完整课件编辑器修改。
+            </p>
+            <p v-else-if="protectedBlock" class="studio-hint">
+              此块当前已锁定。
+            </p>
           </template>
-          <p v-else class="studio-empty">生成草稿后即可编辑内容块。</p>
+          <p v-else class="studio-empty">正文完成后即可编辑内容块。</p>
         </section>
 
         <StudioSources
@@ -1331,7 +1584,12 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
             <pre>{{ raw.text }}</pre>
           </div>
           <p v-if="!jobs.length" class="studio-empty">此课节暂无生成记录。</p>
-          <details v-for="job in jobs" :key="job.jobId" class="studio-job">
+          <details
+            v-for="job in jobs"
+            :key="job.jobId"
+            :id="'job-' + job.jobId"
+            class="studio-job"
+          >
             <summary>
               <span
                 ><strong>{{ job.model }}</strong
@@ -1448,7 +1706,9 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
               >
                 {{ attempt.response.requestId || attempt.response.responseId }}
               </p>
-              <pre v-if="attempt.diagnostic">{{ attempt.diagnostic }}</pre>
+              <pre v-if="attempt.diagnostic">{{
+                diagnosticText(attempt.diagnostic)
+              }}</pre>
               <div class="studio-buttons">
                 <button
                   v-if="attempt.response?.rawFile"
@@ -1456,6 +1716,14 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
                   @click="showRaw(job, index)"
                 >
                   查看原始响应
+                </button>
+                <button
+                  v-if="attempt.response?.rawFile && recoverableUnit(job)"
+                  type="button"
+                  :disabled="!canEditCheckpoint"
+                  @click="recoverJob(job, index)"
+                >
+                  校订此原始响应
                 </button>
                 <button
                   v-if="attempt.response?.errorFile"
@@ -1502,7 +1770,13 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
         <section class="studio-panel">
           <div class="studio-section-head">
             <h2>生成任务</h2>
-            <span v-if="busy || running" role="status" class="studio-live"
+            <span
+              v-if="
+                busy ||
+                (running && jobs.some(({ status }) => status === 'running'))
+              "
+              role="status"
+              class="studio-live"
               >处理中</span
             >
           </div>
@@ -1511,7 +1785,7 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
               type="button"
               class="studio-primary"
               :disabled="
-                !canModular || Boolean(isDeepSeek && run?.assembledRevision)
+                isDeepSeek && !nextUnit ? !canEditCheckpoint : !canModular
               "
               :aria-describedby="
                 modularReason || (isDeepSeek && run?.assembledRevision)
@@ -1523,10 +1797,10 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
               {{
                 isDeepSeek
                   ? nextUnit
-                    ? '生成' + nextUnit.label
+                    ? (currentFailure ? '重新生成' : '生成') + nextUnit.label
                     : run?.assembledRevision
                       ? '整课已组装'
-                      : '重试整课组装'
+                      : '离线组装完整课件'
                   : '模块化生成'
               }}
             </button>
@@ -1559,7 +1833,7 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
                     ? live
                       ? liveLabels[live.progress.phase]
                       : '等待任务'
-                    : '最近任务'
+                    : taskResult || '最近任务'
               }}</strong>
               <small>{{ live?.progress.outputLength ?? 0 }} 字符</small>
             </div>
@@ -1590,6 +1864,50 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
               取消生成
             </button>
           </div>
+          <section
+            v-if="currentFailure"
+            class="studio-details"
+            aria-label="失败诊断"
+          >
+            <h3>{{ nextUnit?.label }} · 失败</h3>
+            <p>
+              {{
+                validationLabel[currentFailure.attempt?.validation ?? ''] ??
+                currentFailure.attempt?.status ??
+                '任务中断'
+              }}
+            </p>
+            <pre
+              v-if="currentFailure.attempt?.diagnostic"
+              class="studio-diagnostic"
+              >{{ diagnosticText(currentFailure.attempt.diagnostic) }}</pre>
+            <p class="studio-hint">
+              可以先离线重验原文，校订有问题的字段和教学轨迹，或仅重新生成这一模块。已有模块继续保留。
+            </p>
+            <div
+              v-if="failedModule(currentFailure.unit)"
+              class="studio-buttons"
+            >
+              <button type="button" @click="showFailureRaw(currentFailure.job)">
+                查看原始响应
+              </button>
+              <button
+                type="button"
+                :disabled="!canEditCheckpoint"
+                @click="revalidate(currentFailure.unit)"
+              >
+                离线重验原文
+              </button>
+              <button
+                type="button"
+                :disabled="!canEditCheckpoint"
+                @click="openCorrection(currentFailure.unit)"
+              >
+                作者校订
+              </button>
+            </div>
+          </section>
+          <p v-if="revalidation" role="status">{{ revalidation }}</p>
           <p v-if="retrieval" class="studio-hint">
             资料缓存命中 {{ retrieval.hits }} · 未命中 {{ retrieval.misses }}
             <span v-for="warning in retrieval.warnings" :key="warning">
@@ -1823,13 +2141,10 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
               </button>
               <button
                 v-if="
-                  isDeepSeek &&
-                  unit.id !== 'plan' &&
-                  unit.id !== 'assembly' &&
-                  failedModule(unit.id)
+                  isDeepSeek && unit.id !== 'assembly' && failedModule(unit.id)
                 "
                 type="button"
-                :disabled="!canResume"
+                :disabled="!canEditCheckpoint"
                 :aria-label="'校订' + unit.label"
                 @click="openCorrection(unit.id)"
               >
@@ -1839,9 +2154,13 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
           </ol>
           <form
             v-if="correction"
+            id="studio-correction"
             class="studio-fields"
             @submit.prevent="saveCorrection"
           >
+            <p class="studio-hint studio-break">
+              来源任务 {{ correction.jobId }}
+            </p>
             <label
               >模块校订内容<textarea
                 v-model="correction.text"
@@ -1859,7 +2178,17 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
               />
             </label>
             <div class="studio-buttons">
-              <button type="submit" :disabled="!canResume || !correction.note">
+              <button
+                type="button"
+                :disabled="!canEditCheckpoint || !correction.text"
+                @click="revalidateCorrection"
+              >
+                离线校验当前文本
+              </button>
+              <button
+                type="submit"
+                :disabled="!canEditCheckpoint || !correction.note"
+              >
                 保存模块校订
               </button>
               <button type="button" @click="correction = undefined">
@@ -1890,14 +2219,14 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
         <section class="studio-panel">
           <div class="studio-section-head">
             <h2>教学审核</h2>
-            <span v-if="phase">{{ phaseNames[phase] }}</span>
+            <span v-if="phase && !partial">{{ phaseNames[phase] }}</span>
           </div>
           <a
             v-if="lessonId === testLesson && phase === 'published'"
             href="/workspace/classroom?course=studio-test"
             >打开已发布的测试课</a
           >
-          <p v-if="draft" class="studio-hint">
+          <p v-if="draft && !partial" class="studio-hint">
             {{
               protectedBlock && phase !== 'draft'
                 ? draft.lesson.blocks.length
@@ -1905,7 +2234,7 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
             }}
             / {{ draft.lesson.blocks.length }} 个内容块已锁定
           </p>
-          <template v-if="draft">
+          <template v-if="draft && !partial">
             <details
               v-if="
                 draft.generation.promptVersion ===

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, sql } from 'drizzle-orm'
 import { authProvider } from '../auth/runtime.ts'
 import { canAuthor } from '../auth/roles.ts'
 import {
@@ -15,7 +15,10 @@ import { performStudioAction, studioAction } from './studio-actions.ts'
 import { changeLifecycle, publicationStatus } from './publication.ts'
 import {
   hybridModularVersion,
+  editCheckpointBody,
   streamingModularVersion,
+  units,
+  unitSchema,
   validateUnit,
 } from './modular-protocol.ts'
 import { deepSeekProvider } from './provider.ts'
@@ -23,8 +26,17 @@ import { deepSeekKnowledge } from './knowledge-provider.ts'
 import { knowledgeAction, knowledgeLibrary } from './knowledge-library.ts'
 import { mockKnowledge } from './knowledge-mock.ts'
 import { studioStream, type StudioUpdate } from './studio-stream.ts'
-import { studioDrafts, studioQualityReviews } from '../db/studio-schema.ts'
+import {
+  studioCheckpoints,
+  studioDrafts,
+  studioJobsTable,
+  studioQualityReviews,
+} from '../db/studio-schema.ts'
 import { requireUnprotected } from './protocol.ts'
+import { checkpointPreview } from './checkpoint-preview.ts'
+import { generateModular } from './modular.ts'
+import { validationFailure } from './validation-diagnostic.ts'
+import { productionStatus } from './studio-history.ts'
 import {
   studioBusy,
   StudioConflict,
@@ -53,13 +65,17 @@ const qualityReview = z.strictObject({
   outcome: z.enum(['passed', 'changes-needed']),
   note: z.string().trim().min(1).max(2000),
 })
+const failureSource = {
+  runId: z.uuid(),
+  unit: unitSchema,
+  jobId: z.uuid(),
+  attempt: z.number().int().min(0).max(10),
+}
+const correctionText = z.string().min(1).max(40_000)
 const unitCorrection = z.strictObject({
   kind: z.literal('unit-correction'),
-  runId: z.uuid(),
-  unit: z.enum(['body', 'lab', 'assessment']),
-  jobId: z.uuid(),
-  attempt: z.number().int().min(0).max(2),
-  text: z.string().trim().min(1).max(40_000),
+  ...failureSource,
+  text: correctionText,
   note: z.string().trim().min(1).max(600),
 })
 const actionSchema = z.union([
@@ -68,12 +84,36 @@ const actionSchema = z.union([
   knowledgeAction,
   qualityReview,
   unitCorrection,
+  z.strictObject({
+    kind: z.literal('unit-revalidate'),
+    ...failureSource,
+    text: correctionText.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('checkpoint-edit'),
+    runId: z.uuid(),
+    blockId: z.string().regex(/^part-body-[1-7]$/),
+    text: correctionText,
+  }),
+  z.strictObject({ kind: z.literal('checkpoint-assemble'), runId: z.uuid() }),
 ])
 const priorTrial = 'phase-04b2r'
 const trial = 'phase-04b2r-hybrid'
 const trialLesson = 'lesson-09'
 const trialLimit = 4
 const remainingUnits = ['body', 'lab', 'assessment'] as const
+
+function currentProductionJob<
+  T extends { runId?: string | null; unit?: string | null },
+>(jobs: T[], run?: { id: string; completed: string[] }) {
+  return jobs.find(({ runId, unit }) => {
+    if ((runId ?? undefined) !== run?.id) return false
+    if (!unit || !run) return true
+    if (unit === 'body-and-lab')
+      return !['body', 'lab'].every((part) => run.completed.includes(part))
+    return !run.completed.includes(unit)
+  })
+}
 
 async function trialState(store: ReturnType<typeof studioStore>) {
   const [prior, trialJobs] = await Promise.all([
@@ -187,26 +227,93 @@ export function createStudioEndpoint(
     if (route === 'catalog') {
       try {
         const db = await database()
-        const versions = await db
-          .selectDistinctOn([studioDrafts.lesson], {
-            lesson: studioDrafts.lesson,
-            phase: studioDrafts.phase,
-          })
-          .from(studioDrafts)
-          .orderBy(studioDrafts.lesson, desc(studioDrafts.revision))
-        const phases = new Map(
-          versions.map(({ lesson, phase }) => [lesson, phase]),
+        const [versions, runs, jobs, active] = await Promise.all([
+          db
+            .selectDistinctOn([studioDrafts.lesson], {
+              lesson: studioDrafts.lesson,
+              phase: studioDrafts.phase,
+              revision: studioDrafts.revision,
+            })
+            .from(studioDrafts)
+            .orderBy(studioDrafts.lesson, desc(studioDrafts.revision)),
+          db
+            .select({
+              lesson: studioCheckpoints.lesson,
+              id: studioCheckpoints.id,
+              baseRevision: sql<number>`(${studioCheckpoints.checkpoint}->>'baseRevision')::int`,
+              completed: sql<
+                string[]
+              >`array(select jsonb_object_keys(${studioCheckpoints.checkpoint}->'parts'))`,
+              assembled: sql<boolean>`${studioCheckpoints.checkpoint}->>'assembledRevision' is not null`,
+              assemblyFailed: sql<boolean>`${studioCheckpoints.checkpoint}->>'assemblyError' is not null`,
+            })
+            .from(studioCheckpoints)
+            .orderBy(desc(sql`${studioCheckpoints.checkpoint}->>'createdAt'`)),
+          db
+            .selectDistinctOn(
+              [
+                studioJobsTable.lesson,
+                sql`${studioJobsTable.receipt}->>'runId'`,
+                sql`${studioJobsTable.receipt}->>'unit'`,
+              ],
+              {
+                lesson: studioJobsTable.lesson,
+                runId: sql<string | null>`${studioJobsTable.receipt}->>'runId'`,
+                unit: sql<string | null>`${studioJobsTable.receipt}->>'unit'`,
+                updatedAt: studioJobsTable.updatedAt,
+                status: sql<
+                  'running' | 'succeeded' | 'failed' | 'cancelled'
+                >`${studioJobsTable.receipt}->>'status'`,
+              },
+            )
+            .from(studioJobsTable)
+            .orderBy(
+              studioJobsTable.lesson,
+              sql`${studioJobsTable.receipt}->>'runId'`,
+              sql`${studioJobsTable.receipt}->>'unit'`,
+              desc(studioJobsTable.updatedAt),
+            ),
+          studioBusy(db),
+        ])
+        jobs.sort(
+          (left, right) => right.updatedAt.getTime() - left.updatedAt.getTime(),
         )
         return json({
           lessons: [...generationCatalog, studioTestLesson].map(
-            ({ id, number, title, module, status }) => ({
-              id,
-              number,
-              title,
-              module,
-              status,
-              phase: phases.get(id),
-            }),
+            ({ id, number, title, module, status }) => {
+              const latest = versions.find(({ lesson }) => lesson === id)
+              const run = runs.find(
+                (item) =>
+                  item.lesson === id &&
+                  !item.assembled &&
+                  item.baseRevision === (latest?.revision ?? 0),
+              )
+              const job = currentProductionJob(
+                jobs.filter(({ lesson }) => lesson === id),
+                run,
+              )
+              return {
+                id,
+                number,
+                title,
+                module,
+                status,
+                phase: latest?.phase,
+                production: productionStatus(
+                  latest?.phase,
+                  run && {
+                    complete: units.every((unit) =>
+                      run.completed.includes(unit),
+                    ),
+                    hasParts: run.completed.length > 0,
+                    assemblyFailed: run.assemblyFailed,
+                  },
+                  job?.status,
+                  active,
+                  status.includes('已开放') && !status.includes('预习'),
+                ),
+              }
+            },
           ),
           allowPaid,
           testLesson: studioTestLesson.id,
@@ -254,6 +361,30 @@ export function createStudioEndpoint(
           .orderBy(desc(studioQualityReviews.createdAt))
           .limit(100)
       if (route === 'sources') return json(await library.view())
+      if (
+        route === 'checkpoint' ||
+        (route === 'feedback' && query.has('run'))
+      ) {
+        const id = z.uuid().safeParse(query.get('run'))
+        const checkpoint = id.success
+          ? await store.loadCheckpoint(id.data)
+          : undefined
+        const preview = checkpoint && checkpointPreview(checkpoint, target)
+        if (!preview) return jsonError('checkpoint_not_found', 404)
+        const { grading, ...publicPreview } = preview
+        if (route === 'checkpoint') return json(publicPreview)
+        const question = query.get('question')
+        const choice = query.get('choice')
+        const block = preview.lesson?.blocks.find(
+          (block) =>
+            (block.type === 'prediction' || block.type === 'quiz') &&
+            block.questionId === question &&
+            block.options.some(({ id }) => id === choice),
+        )
+        return block && question
+          ? json({ correct: grading[question] === choice })
+          : jsonError('question_not_found', 404)
+      }
       if (route === 'state' || route === 'feedback') {
         const specified = query.has('revision')
         const version = revisionSchema.safeParse(query.get('revision'))
@@ -287,6 +418,7 @@ export function createStudioEndpoint(
             phase: row?.phase,
             qualityReviews,
             publication,
+            active: await studioBusy(db),
           })
         const [versions, jobs, runs, active, paidState, modelTotals] =
           await Promise.all([
@@ -299,6 +431,10 @@ export function createStudioEndpoint(
               : { trialJobs: [], trialCalls: 0 },
             store.usageTotals(),
           ])
+        const currentRun = runs.find(
+          (run) =>
+            !run.assembledRevision && run.baseRevision === (row?.revision ?? 0),
+        )
         return json({
           draft: row?.content,
           qualityReviews,
@@ -311,6 +447,19 @@ export function createStudioEndpoint(
           active,
           modelTotals,
           ...paidState,
+          production: productionStatus(
+            row?.phase,
+            currentRun && {
+              complete: units.every((unit) =>
+                currentRun.completed.includes(unit),
+              ),
+              hasParts: currentRun.completed.length > 0,
+              assemblyFailed: !!currentRun.assemblyError,
+            },
+            currentProductionJob(jobs, currentRun)?.status,
+            active,
+            target.status.includes('已开放') && !target.status.includes('预习'),
+          ),
         })
       }
       if (route === 'raw') {
@@ -408,14 +557,71 @@ export function createStudioEndpoint(
                   : mockKnowledge(target),
                 signal,
               )
-            if (action.kind === 'unit-correction') {
+            if (
+              action.kind === 'checkpoint-edit' ||
+              action.kind === 'checkpoint-assemble'
+            ) {
               const current = await store.read()
               requireUnprotected(current?.content)
-              const { runId, unit, jobId, attempt, text, note } = action
-              const checkpoint = await store.loadCheckpoint(runId)
+              const checkpoint = await store.loadCheckpoint(action.runId)
               if (
                 (current && current.phase !== 'draft') ||
                 !checkpoint?.parts.plan ||
+                checkpoint.assembledRevision ||
+                checkpoint.baseRevision !== (current?.revision ?? 0)
+              )
+                throw new Error('请选择当前可编辑、尚未组装的检查点。')
+              if (action.kind === 'checkpoint-edit') {
+                const body = checkpoint.bodyEdit ?? checkpoint.parts.body
+                if (!body) throw new Error('请先完成正文。')
+                try {
+                  checkpoint.bodyEdit = editCheckpointBody(
+                    body,
+                    action.blockId,
+                    action.text,
+                    target,
+                    checkpoint.parts.plan,
+                  )
+                } catch (error) {
+                  throw new Error(validationFailure(error).diagnostic, {
+                    cause: error,
+                  })
+                }
+                checkpoint.assemblyError = undefined
+                await studioStore(
+                  tx,
+                  target,
+                  actor,
+                  action.kind,
+                ).saveCheckpoint(checkpoint)
+                return
+              }
+              await generateModular({
+                root: '',
+                target,
+                runId: action.runId,
+                signal,
+                persistence: studioStore(db, target, actor, action.kind),
+                limits: { timeout: 1000, maxTokens: 2000, retries: 0 },
+                assembleOnly: true,
+                provider: () => {
+                  throw new Error('离线组装不接受供应商请求。')
+                },
+              })
+              return
+            }
+            if (
+              action.kind === 'unit-correction' ||
+              action.kind === 'unit-revalidate'
+            ) {
+              const current = await store.read()
+              requireUnprotected(current?.content)
+              const { runId, unit, jobId, attempt, text } = action
+              const checkpoint = await store.loadCheckpoint(runId)
+              if (
+                (current && current.phase !== 'draft') ||
+                !checkpoint ||
+                (unit !== 'plan' && !checkpoint.parts.plan) ||
                 checkpoint.parts[unit] ||
                 checkpoint.baseRevision !== (current?.revision ?? 0)
               )
@@ -423,6 +629,7 @@ export function createStudioEndpoint(
               const original = await store.raw(jobId, attempt, 'raw')
               const receipt = original?.receipt
               if (
+                !original ||
                 !receipt ||
                 receipt.status !== 'failed' ||
                 receipt.runId !== runId ||
@@ -432,26 +639,27 @@ export function createStudioEndpoint(
                 receipt.promptVersion !== streamingModularVersion
               )
                 throw new Error('找不到符合条件的 DeepSeek 原始失败记录。')
+              let result
               try {
-                Object.assign(
-                  checkpoint.parts,
-                  validateUnit(
-                    text,
-                    unit,
-                    target,
-                    checkpoint.parts.plan,
-                    true,
-                    true,
-                    checkpoint.provider === 'deepseek',
-                  ),
+                result = validateUnit(
+                  text ?? original.raw,
+                  unit,
+                  target,
+                  checkpoint.parts.plan,
+                  true,
+                  true,
+                  checkpoint.provider === 'deepseek',
                 )
               } catch (error) {
-                throw new Error(
-                  '校订未通过模块校验。' +
-                    (error instanceof Error ? error.message.slice(0, 280) : ''),
-                  { cause: error },
-                )
+                const failure = validationFailure(error)
+                if (action.kind === 'unit-revalidate')
+                  return { passed: false, ...failure }
+                throw new Error('校订未通过模块校验。' + failure.diagnostic, {
+                  cause: error,
+                })
               }
+              if (action.kind === 'unit-revalidate') return { passed: true }
+              Object.assign(checkpoint.parts, result)
               const {
                 model,
                 promptVersion,
@@ -476,7 +684,10 @@ export function createStudioEndpoint(
               checkpoint.unitCorrections[unit] = {
                 sourceJob: jobId,
                 editedAt: new Date().toISOString(),
-                changes: [note],
+                changes: [action.note],
+                ...(text === original.raw && {
+                  method: 'deterministic-revalidation' as const,
+                }),
               }
               checkpoint.assemblyError = undefined
               await studioStore(tx, target, actor, action.kind).saveCheckpoint(

@@ -1,0 +1,175 @@
+{
+  "title": "提升与暂时性死区",
+  "prompt": "代码中有四个声明：var 变量、let 变量、const 常量和函数声明。在它们被声明语句执行之前，我们分别尝试读取它们的值，并用 console.log 输出结果（或捕获错误）。观察哪些声明可以提前访问、哪些会抛错，以及 typeof 的行为是否与预期一致。",
+  "stateLabel": "当前词法环境中各声明的初始化状态",
+  "scenarios": [
+    {
+      "label": "var 提前读取",
+      "code": [
+        "console.log('before');",
+        "console.log(typeof a);",
+        "console.log(a);",
+        "var a = 1;",
+        "console.log(a);"
+      ],
+      "steps": [
+        {
+          "line": 1,
+          "label": "执行到 console.log('before')",
+          "state": "词法环境已创建。绑定 a 已创建但尚未执行初始化语句，var 声明在环境创建时被初始化为 undefined。",
+          "output": "before"
+        },
+        {
+          "line": 2,
+          "label": "对 a 执行 typeof",
+          "state": "a 的绑定已存在且值为 undefined。typeof 对已声明但未赋值的变量返回 'undefined'，不抛错。",
+          "output": "undefined"
+        },
+        {
+          "line": 3,
+          "label": "直接读取 a",
+          "state": "a 当前值为 undefined。读取已初始化的绑定返回 undefined，不抛错。",
+          "output": "undefined"
+        },
+        {
+          "line": 4,
+          "label": "执行 var a = 1",
+          "state": "声明语句将 a 的值从 undefined 更新为 1。绑定早已存在，此处只是赋值。",
+          "output": null
+        },
+        {
+          "line": 5,
+          "label": "再次读取 a",
+          "state": "a 的值现在为 1。执行完赋值语句后读取得到新值。",
+          "output": 1
+        }
+      ]
+    },
+    {
+      "label": "let 在暂时性死区读取",
+      "code": [
+        "console.log('before');",
+        "console.log(typeof b);",
+        "console.log(b);",
+        "let b = 2;",
+        "console.log(b);"
+      ],
+      "steps": [
+        {
+          "line": 1,
+          "label": "执行到 console.log('before')",
+          "state": "词法环境已创建。绑定 b 已创建，但因为 let 声明尚未执行，b 处于未初始化状态（暂时性死区）。",
+          "output": "before"
+        },
+        {
+          "line": 2,
+          "label": "对 b 执行 typeof",
+          "state": "b 在暂时性死区中。访问未初始化的 let 绑定会抛出 ReferenceError，typeof 也会抛错。",
+          "output": null
+        },
+        {
+          "line": 3,
+          "label": "直接读取 b",
+          "state": "代码不会执行到这里，因为上一行 typeof b 已抛出 ReferenceError，整个执行被中断。",
+          "output": null
+        },
+        {
+          "line": 4,
+          "label": "执行 let b = 2",
+          "state": "此步不会执行。如果修改代码注释掉第 2 行，执行到这里才会初始化 b 为 2，暂时性死区结束。",
+          "output": null
+        },
+        {
+          "line": 5,
+          "label": "再次读取 b",
+          "state": "此步不会执行。若前面初始化成功，这里会输出 2。",
+          "output": null
+        }
+      ]
+    },
+    {
+      "label": "const 属性读取",
+      "code": [
+        "console.log('before');",
+        "console.log(typeof c);",
+        "console.log(c);",
+        "const c = {};",
+        "console.log(c.x);"
+      ],
+      "steps": [
+        {
+          "line": 1,
+          "label": "执行到 console.log('before')",
+          "state": "词法环境已创建。绑定 c 已创建，但因 const 声明尚未执行，c 处于暂时性死区。",
+          "output": "before"
+        },
+        {
+          "line": 2,
+          "label": "对 c 执行 typeof",
+          "state": "c 的绑定已创建但未初始化。const 在暂时性死区中对 typeof 同样抛 ReferenceError。",
+          "output": null
+        },
+        {
+          "line": 3,
+          "label": "直接读取 c",
+          "state": "上一行已抛错，此行不会执行。",
+          "output": null
+        },
+        {
+          "line": 4,
+          "label": "执行 const c = {}",
+          "state": "此步不会执行。若前面未抛错，此处会初始化 c 为对象，暂时性死区结束。",
+          "output": null
+        },
+        {
+          "line": 5,
+          "label": "读取 c.x",
+          "state": "此步不会执行。若初始化成功，对象没有 x 属性，读取结果为 undefined。",
+          "output": null
+        }
+      ]
+    },
+    {
+      "label": "函数声明提前读取",
+      "code": [
+        "console.log('before');",
+        "console.log(typeof fn);",
+        "console.log(fn());",
+        "function fn() { return 3; }",
+        "console.log(fn());"
+      ],
+      "steps": [
+        {
+          "line": 1,
+          "label": "执行到 console.log('before')",
+          "state": "词法环境已创建。函数声明的绑定在环境创建时即被初始化，值为函数对象。",
+          "output": "before"
+        },
+        {
+          "line": 2,
+          "label": "对 fn 执行 typeof",
+          "state": "fn 绑定已初始化且值为函数对象。typeof 返回 'function'。",
+          "output": "function"
+        },
+        {
+          "line": 3,
+          "label": "调用 fn 并打印返回值",
+          "state": "fn 已指向函数对象，可正常调用。调用 fn() 执行函数体，return 3 将 3 返回给调用者。console.log 打印返回值 3，但控制台输出本身不代表函数返回值，只是宿主打印行为。",
+          "output": 3
+        },
+        {
+          "line": 4,
+          "label": "执行 function fn() { return 3; }",
+          "state": "函数声明在环境创建时已完成绑定和初始化。执行到声明语句时没有额外操作，fn 的值不变。",
+          "output": null
+        },
+        {
+          "line": 5,
+          "label": "再次调用并打印 fn()",
+          "state": "fn 的值自始至终是同一个函数对象。再次调用返回 3，console.log 打印 3。",
+          "output": 3
+        }
+      ]
+    }
+  ]
+}

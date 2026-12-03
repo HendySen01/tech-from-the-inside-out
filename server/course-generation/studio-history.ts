@@ -5,6 +5,7 @@ import type { Attempt } from './protocol.ts'
 import { loadCheckpoint } from './modular.ts'
 import type { ResponseKind } from './persistence.ts'
 import type { Reference } from '../../shared/studio-references.ts'
+import type { Phase } from './studio-store.ts'
 
 const receiptName = /^[0-9a-f-]{36}\.jsonl$/
 export type Job = {
@@ -30,6 +31,26 @@ export type Job = {
   contextHash?: string
   prefixHash?: string
   promptBytes?: number
+}
+
+export function productionStatus(
+  phase: Phase | undefined,
+  run:
+    | { complete: boolean; hasParts: boolean; assemblyFailed: boolean }
+    | undefined,
+  job: Job['status'] | undefined,
+  active: boolean,
+  builtIn: boolean,
+) {
+  if (phase === 'published' || (!phase && builtIn && !run)) return '已发布'
+  if (phase === 'reviewed' || phase === 'archived') return '已审核'
+  if (phase === 'pending_review') return '待审核'
+  if (job === 'running' && active) return '制作中'
+  if (run?.assemblyFailed) return '生成失败'
+  if (run?.complete) return '待组装'
+  if (job === 'failed' || job === 'running') return '生成失败'
+  if (run?.hasParts) return '制作中'
+  return phase === 'draft' ? '待审核' : '尚未制作'
 }
 
 const files = (directory: string) =>
@@ -69,10 +90,12 @@ export function studioRuns(root: string, lesson: string) {
 export function summarizeRun({
   parts,
   receipts,
+  bodyEdit,
   ...metadata
 }: ReturnType<typeof loadCheckpoint>) {
   return {
     ...metadata,
+    hasBodyEdit: Boolean(bodyEdit),
     provider: metadata.provider ?? receipts.plan?.provider,
     completed: Object.keys(parts),
     jobs: Object.fromEntries(

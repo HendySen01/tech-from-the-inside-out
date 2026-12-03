@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { ZodError } from 'zod'
+import { validationFailure } from './validation-diagnostic.ts'
 import type { GenerationLesson } from './catalog.ts'
 import {
   applyOutput,
@@ -320,21 +320,9 @@ export async function runGeneration<T, R>({
           output = validate(prepared?.text ?? response.text)
           validation = 'passed'
         } catch (error) {
-          validation =
-            error instanceof SyntaxError
-              ? 'json-error'
-              : error instanceof ZodError
-                ? 'schema-error'
-                : 'rules-error'
-          diagnostic =
-            error instanceof ZodError
-              ? error.issues
-                  .slice(0, 8)
-                  .map(({ path, code }) => path.join('.') + ': ' + code)
-                  .join('\n')
-              : error instanceof Error
-                ? error.message.slice(0, 360)
-                : undefined
+          const failure = validationFailure(error)
+          validation = failure.validation
+          diagnostic = failure.diagnostic
           throw new ModelError('invalid-output', usage)
         }
       } catch (error) {
@@ -380,7 +368,10 @@ export async function runGeneration<T, R>({
             : error instanceof ModelError
               ? error.status
               : (localError ?? 'local-error')) +
-        '）。',
+        '）。' +
+        (attempts.at(-1)?.diagnostic
+          ? ` ${unit ?? 'whole'} · ${attempts.at(-1)!.diagnostic}`
+          : ''),
       { cause: error },
     )
   }

@@ -43,7 +43,7 @@ const plan = z.strictObject({
 })
 export type Plan = z.infer<typeof plan>
 
-type PartItem = {
+export type PartItem = {
   stage: (typeof stages)[number]
   block: Record<string, unknown> & { type: string }
   correctOptionIndex?: number
@@ -337,10 +337,10 @@ type ModelParts = {
 }
 export type Parts = Partial<ModelParts>
 
-export function materialize(entries: PartItem[]) {
+export function materialize(entries: PartItem[], prefix = 'part') {
   return entries.map(
     ({ block, correctOptionIndex, objectiveIndices, stage }, index) => {
-      const id = 'part-' + (index + 1)
+      const id = prefix + '-' + (index + 1)
       const question = block.type === 'quiz' || block.type === 'prediction'
       const options = question
         ? (block.options as { label: string }[]).map((option, i) => ({
@@ -521,6 +521,43 @@ export function assembledParts(parts: ModelParts, target: GenerationLesson) {
   }
 }
 
+export function editCheckpointBody(
+  value: ModelParts['body'],
+  id: string,
+  text: string,
+  target: GenerationLesson,
+  planning: Plan,
+) {
+  const input: unknown = JSON.parse(text)
+  requireSafeText(input)
+  const { block } = z
+    .object({ item: z.object({ block: teachingBlock }) })
+    .parse(input).item
+  const { id: supplied, ...content } = block
+  const index = materialize(
+    [...value.opening, ...value.explanation, ...value.summary],
+    'part-body',
+  ).findIndex(({ block }) => block.id === id)
+  if (index < 0 || supplied !== id) throw new Error('找不到所选正文内容块。')
+  const result = structuredClone(value)
+  const entry = [...result.opening, ...result.explanation, ...result.summary][
+    index
+  ]
+  if (entry.block.type !== content.type) throw new Error('请保留原内容块类型。')
+  entry.block = content
+  const checked = body.parse(result)
+  requireItems(
+    materialize([
+      ...checked.opening,
+      ...checked.explanation,
+      ...checked.summary,
+    ]),
+    target,
+    objectiveList(target, planning).length,
+  )
+  return checked
+}
+
 const instructions = {
   plan: '给出贯穿全课的最小场景、可观察动作与可练习的附加目标。首要目标由程序填入，无需复述。',
   body: '从场景引出预测，代码和注释保留悬念。以同一案例逐步解释可观察机制，最后总结。代码只作展示。',
@@ -601,7 +638,7 @@ export function modularPrompt(
         : lexicalLab
           ? '只返回含四个必填字符串的 JSON 对象：lookupTitle（查找标题）、lookupPrompt（查找引导）、comparisonTitle（对照标题）、comparisonPrompt（对照引导）。第一项使用课前已有 rate 和 total 逐层查找图解，第二项让学生比较同一块内调用下 read 定义在块外或块内。程序已提供全部源码、状态和打印结果。引导先预测，再单步观察命中和未命中。提交前逐项核对四个字段。'
           : projectedLab
-            ? '设计两到三个可单步对比的模拟方案。stateLabel 指明关注的状态，每个步骤给出源码行号、观察指引、真实状态和本步打印的整数、布尔值或字符串 output；本步未打印时 output 为 null。对象等复杂状态写在 state 或步骤说明中。每行代码单独填入数组，省略空行；核对源码行、状态和输出。程序生成组件、状态节点和操作。'
+            ? 'scenarios 必须包含 2 至 4 个可单步对比的方案。stateLabel 指明关注的状态；每步只指向实际执行或观察的源码行，写出状态和实际打印的整数、布尔值或字符串 output。实际打印 undefined 值使用 {"kind":"undefined"}，字符串 "undefined" 直接填字符串，未打印填 null。未捕获异常应结束轨迹，异常名称和原因写在 state；要继续观察后续状态，可用 try/catch，显式打印捕获的错误名称。不将运行阶段解释为移动源码。每行代码单独填入数组，省略空行。程序生成组件、状态节点和操作。'
             : compactEvaluation
               ? '只返回裸 JSON 对象，从 { 开始，到 } 结束，禁止 Markdown 围栏及前后文字。恰好包含 prediction、practice、understanding、transfer 四个具名对象。严格复用示例字段。prediction.code 和 practice.starterCode 只放 JavaScript 代码。每个 answer 是本题 options 的零基下标，解析与选项必须一致。合理变化正确选项的位置。objectives 是实际覆盖的零基目标索引，所有目标须覆盖。练习包含独立预测、修改与验证，参考做法只写在 reference。'
               : instructions[unit],

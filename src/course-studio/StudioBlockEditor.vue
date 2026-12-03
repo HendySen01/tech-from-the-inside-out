@@ -123,7 +123,7 @@ function setAnswer(next: string) {
         @change="update(field.path, ($event.target as HTMLInputElement).value)"
       />
     </label>
-    <label v-if="'options' in block">
+    <label v-if="'options' in block && item().correctOption">
       正确选项
       <select
         :value="item().correctOption"
