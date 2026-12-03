@@ -184,7 +184,19 @@ const compareRevision = ref<number>()
 const compareDraft = ref<Draft>()
 const runId = ref('')
 const blockId = ref('')
-const editor = ref('')
+const initialEditor = ref('')
+const blockEdits = ref<Record<string, string>>({})
+const editor = computed({
+  get: () => blockEdits.value[blockId.value] ?? initialEditor.value,
+  set: (text: string) => {
+    if (text === initialEditor.value) delete blockEdits.value[blockId.value]
+    else blockEdits.value[blockId.value] = text
+  },
+})
+const editCount = computed(() => Object.keys(blockEdits.value).length)
+const compareOptions = computed(() =>
+  revisions.value.filter((item) => item !== draft.value?.revision),
+)
 const correction = ref<Correction>()
 const correctionFeedback = ref<CorrectionFeedback>()
 const correctionHeading = ref<HTMLElement>()
@@ -767,15 +779,25 @@ watch(blocks, (value) => {
   if (!value.some(({ id }) => id === blockId.value))
     blockId.value = value[0]?.id ?? ''
 })
+watch(
+  [lessonId, () => draft.value?.revision, () => partial.value?.runId],
+  () => {
+    blockEdits.value = {}
+  },
+)
+watch(compareOptions, (options) => {
+  if (compareRevision.value && !options.includes(compareRevision.value))
+    compareRevision.value = undefined
+})
 watch([draft, checkpoint, blockId], () => {
   advanced.value = false
   const current = draft.value,
     block = selectedBlock.value
   if (!block) {
-    editor.value = ''
+    initialEditor.value = ''
     return
   }
-  editor.value = JSON.stringify(
+  initialEditor.value = JSON.stringify(
     {
       schemaVersion: current?.schemaVersion ?? 1,
       capabilityGaps: [],
@@ -840,6 +862,8 @@ async function execute(action: Action, label: string) {
         retrieval.value = { ...result, type: 'retrieval' }
     }
     if (!action.kind.startsWith('source-')) revision.value = undefined
+    if (action.kind === 'checkpoint-edit')
+      delete blockEdits.value[action.blockId]
     if (action.kind === 'modular' && !action.runId) runId.value = ''
     await Promise.all([refresh(), refreshLibrary()])
     if (pending.signal.aborted) return
@@ -977,7 +1001,7 @@ function generateNextStage() {
 }
 function saveContentBlock() {
   if (partial.value) {
-    if (!editorReadonly.value)
+    if (!editorReadonly.value && blockEdits.value[blockId.value] !== undefined)
       void execute(
         {
           kind: 'checkpoint-edit',
@@ -987,13 +1011,15 @@ function saveContentBlock() {
         },
         '检查点正文修订已保存，原生成记录已保留',
       )
-  } else if (draft.value) {
+  } else if (draft.value && editCount.value) {
     void execute(
       {
-        kind: 'edit',
+        kind: 'edit-blocks',
         revision: draft.value.revision,
-        blockId: blockId.value,
-        text: editor.value,
+        edits: Object.entries(blockEdits.value).map(([blockId, text]) => ({
+          blockId,
+          text,
+        })),
       },
       '已保存修订，课件预览已更新',
     )
@@ -1699,30 +1725,39 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
               >结构化内容（JSON）
               <textarea
                 v-model="editor"
-                :readonly="editorReadonly"
+                :readonly="editorReadonly || busy || running"
                 rows="17"
                 spellcheck="false"
               ></textarea>
             </label>
             <StudioBlockEditor
               v-else
+              :key="blockId"
               v-model="editor"
               :block="selectedBlock"
-              :readonly="editorReadonly"
+              :readonly="editorReadonly || busy || running"
             />
             <div class="studio-buttons">
               <button
                 type="button"
                 class="studio-primary"
-                :disabled="busy || running || editorReadonly"
+                :disabled="
+                  busy ||
+                  running ||
+                  (partial
+                    ? editorReadonly || blockEdits[blockId] === undefined
+                    : !atLatest || phase !== 'draft' || !editCount)
+                "
                 @click="saveContentBlock"
               >
-                保存修订
+                保存修订<span v-if="!partial && editCount">
+                  · {{ editCount }} 个块</span
+                >
               </button>
               <button
                 v-if="draft && !partial"
                 type="button"
-                :disabled="Boolean(regenerateReason)"
+                :disabled="Boolean(regenerateReason) || Boolean(editCount)"
                 :aria-describedby="
                   regenerateReason ? 'studio-regenerate-reason' : undefined
                 "
@@ -1750,7 +1785,13 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
               <button
                 v-if="draft && !partial"
                 type="button"
-                :disabled="busy || running || !atLatest || protectedBlock"
+                :disabled="
+                  busy ||
+                  running ||
+                  !atLatest ||
+                  protectedBlock ||
+                  Boolean(editCount)
+                "
                 @click="
                   execute(
                     { kind: 'review', revision: draft.revision, blockId },
@@ -1787,14 +1828,19 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
             <h2>比较草稿</h2>
             <span v-if="draft">当前 v{{ draft.revision }}</span>
           </div>
-          <label
+          <p v-if="!compareOptions.length" class="studio-empty">
+            {{
+              draft
+                ? '目前只有一个版本。保存新的修订后即可比较。'
+                : '保存至少两个课件版本后即可比较。'
+            }}
+          </p>
+          <label v-else
             >基准版本
             <select v-model="compareRevision">
               <option :value="undefined">选择版本</option>
               <option
-                v-for="version in revisions.filter(
-                  (item) => item !== draft?.revision,
-                )"
+                v-for="version in compareOptions"
                 :key="version"
                 :value="version"
               >

@@ -386,6 +386,77 @@ test('keeps historically malformed output distinct from author revisions and pre
   ).toHaveLength(1)
 })
 
+test('saves several author edits in one revision and preserves prior grading', async () => {
+  const directory = root()
+  await performStudioAction(
+    directory,
+    target,
+    { kind: 'whole', settings },
+    options,
+  )
+  const store = draftStore(directory, target)
+  const original = store.load(1)
+  const opening = original.lesson.blocks[0]
+  if (opening.type !== 'explanation') throw new Error('Fixture opening missing')
+  const question = original.lesson.blocks.find(
+    (block) => block.type === 'prediction',
+  )
+  if (!question || question.type !== 'prediction')
+    throw new Error('Fixture prediction missing')
+  const edit = (
+    block: (typeof original.lesson.blocks)[number],
+    correctOption?: string,
+  ) => ({
+    blockId: block.id,
+    text: JSON.stringify({
+      schemaVersion: 1,
+      capabilityGaps: [],
+      item: {
+        block,
+        stage:
+          original.stages[
+            original.lesson.blocks.findIndex(({ id }) => id === block.id)
+          ],
+        ...(correctOption && {
+          correctOption,
+          objectiveIndices: original.objectiveCoverage?.[block.id] ?? [0],
+        }),
+      },
+    }),
+  })
+  const nextAnswer = question.options.find(
+    ({ id }) => id !== original.grading[question.questionId],
+  )!.id
+  const revisedOpening = edit({ ...opening, title: '改写开场' })
+  const deliver = (edits: { blockId: string; text: string }[]) =>
+    performStudioAction(
+      directory,
+      target,
+      { kind: 'edit-blocks', revision: 1, edits },
+      options,
+    )
+  await expect(
+    deliver([revisedOpening, edit(question, 'missing')]),
+  ).rejects.toThrow()
+  expect(store.latest()).toEqual(original)
+  const edits = [revisedOpening, edit(question, nextAnswer)]
+  await deliver(edits)
+  await expect(deliver(edits)).rejects.toThrow('新版本')
+  const revised = store.load(2)
+  const nextQuestion = revised.lesson.blocks.find(
+    ({ id }) => id === question.id,
+  )
+  if (nextQuestion?.type !== 'prediction')
+    throw new Error('Revised prediction missing')
+  expect(revised.lesson.blocks.map(({ id }) => id)).toEqual(
+    original.lesson.blocks.map(({ id }) => id),
+  )
+  expect(revised.lesson.blocks[0]).toMatchObject({ title: '改写开场' })
+  expect(nextQuestion.questionId).not.toBe(question.questionId)
+  expect(revised.grading[nextQuestion.questionId]).toBe(nextAnswer)
+  expect(store.load(1)).toEqual(original)
+})
+
 test.each(['chat-json', 'responses-json-schema'] as const)(
   'captures DeepSeek configuration and preserves malformed extracted text in %s',
   async (output) => {

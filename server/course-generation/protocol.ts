@@ -434,49 +434,69 @@ export function applyOutput(
   prior?: Draft,
   blockId?: string,
 ): Generated {
-  const json: unknown = JSON.parse(raw)
-  const revision = (prior?.revision ?? 0) + 1
-  if (prior && blockId) {
-    const index = prior.lesson.blocks.findIndex(({ id }) => id === blockId)
-    const output = blockOutput.parse(json)
-    const original = prior.lesson.blocks[index]
-    if (
-      !original ||
-      output.item.stage !== prior.stages[index] ||
-      output.item.block.type !== original.type
-    )
-      throw new Error('单块再生成须保留原环节、类型及位置。')
-    requireItems([output.item], target, prior.lesson.objectives.length)
-    const grading = { ...prior.grading }
-    const question = questionBlock(original)
-    if (question) delete grading[question.questionId]
-    const lesson = {
-      ...prior.lesson,
-      blocks: prior.lesson.blocks.map((block, i) =>
-        i === index
-          ? assignIdentity(output.item, blockId, revision, grading)
-          : block,
-      ),
-    }
-    const generated = {
-      lesson,
-      grading,
-      stages: prior.stages,
-      capabilityGaps: [
-        ...new Set([...prior.capabilityGaps, ...output.capabilityGaps]),
-      ],
-      objectiveCoverage:
-        prior.objectiveCoverage && 'objectiveIndices' in output.item
-          ? {
-              ...prior.objectiveCoverage,
-              [blockId]: output.item.objectiveIndices,
-            }
-          : prior.objectiveCoverage,
-    }
-    validateGenerated(generated, target, revision)
-    return generated
+  if (prior && blockId)
+    return applyBlockEdits([{ blockId, text: raw }], target, prior)
+  return assembleOutput(JSON.parse(raw), target, (prior?.revision ?? 0) + 1)
+}
+
+export function applyBlockEdits(
+  edits: { blockId: string; text: string }[],
+  target: GenerationLesson,
+  prior: Draft,
+): Generated {
+  const revision = prior.revision + 1
+  const generated = edits.reduce<Generated>(
+    (content, { blockId, text }) =>
+      replaceBlock(text, target, content, blockId, revision),
+    prior,
+  )
+  validateGenerated(generated, target, revision)
+  return generated
+}
+
+function replaceBlock(
+  raw: string,
+  target: GenerationLesson,
+  prior: Generated,
+  blockId: string,
+  revision: number,
+): Generated {
+  const index = prior.lesson.blocks.findIndex(({ id }) => id === blockId)
+  const output = blockOutput.parse(JSON.parse(raw))
+  const original = prior.lesson.blocks[index]
+  if (
+    !original ||
+    output.item.stage !== prior.stages[index] ||
+    output.item.block.type !== original.type
+  )
+    throw new Error('单块再生成须保留原环节、类型及位置。')
+  requireItems([output.item], target, prior.lesson.objectives.length)
+  const grading = { ...prior.grading }
+  const question = questionBlock(original)
+  if (question) delete grading[question.questionId]
+  const lesson = {
+    ...prior.lesson,
+    blocks: prior.lesson.blocks.map((block, i) =>
+      i === index
+        ? assignIdentity(output.item, blockId, revision, grading)
+        : block,
+    ),
   }
-  return assembleOutput(json, target, revision)
+  return {
+    lesson,
+    grading,
+    stages: prior.stages,
+    capabilityGaps: [
+      ...new Set([...prior.capabilityGaps, ...output.capabilityGaps]),
+    ],
+    objectiveCoverage:
+      prior.objectiveCoverage && 'objectiveIndices' in output.item
+        ? {
+            ...prior.objectiveCoverage,
+            [blockId]: output.item.objectiveIndices,
+          }
+        : prior.objectiveCoverage,
+  }
 }
 
 export function assembleOutput(

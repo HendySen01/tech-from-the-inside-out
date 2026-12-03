@@ -154,6 +154,10 @@ function changeInteger(
         · 第 {{ frame.line }} 行</span
       >
       · {{ frame.label }}
+      <span v-if="frame.exception" class="lab-exception">
+        抛出 <code>{{ frame.exception.name }}</code> ·
+        {{ frame.exception.caught ? '由示例捕获' : '未捕获，执行中断' }}
+      </span>
     </p>
     <div class="lab-workspace">
       <div class="lab-code" tabindex="0" aria-label="源码与当前行">
@@ -220,6 +224,11 @@ function changeInteger(
 .lab-status {
   border-inline-start: 2px solid var(--color-accent);
   padding-inline-start: 0.7rem;
+}
+.lab-exception {
+  display: block;
+  margin-block-start: 0.3rem;
+  font-weight: 600;
 }
 .lab-workspace {
   display: grid;

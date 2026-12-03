@@ -710,6 +710,7 @@ export function createStudioEndpoint(
             if (
               'settings' in action ||
               action.kind === 'edit' ||
+              action.kind === 'edit-blocks' ||
               action.kind === 'review'
             ) {
               const persistence = studioStore(

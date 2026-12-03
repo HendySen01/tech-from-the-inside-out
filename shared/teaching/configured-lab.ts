@@ -109,8 +109,14 @@ const scenario = z.strictObject({
   steps: z
     .array(
       z.strictObject({
-        line: z.int().check(z.gte(1), z.lte(32)),
+        line: z.nullable(z.int().check(z.gte(1), z.lte(32))),
         label: z.string().check(z.trim(), z.minLength(1), z.maxLength(240)),
+        exception: z.optional(
+          z.strictObject({
+            name: label,
+            caught: z.boolean(),
+          }),
+        ),
         focus: z.optional(z.array(key).check(z.maxLength(8))),
         actions: z.array(action).check(z.maxLength(4)),
       }),
@@ -148,8 +154,13 @@ export const configuredLab = labShape.check(
       )
       steps.forEach((step, stepIndex) => {
         const path = ['scenarios', index, 'steps', stepIndex]
-        if (step.line > code.length || step.focus?.some((id) => !ids.has(id)))
+        if (
+          (step.line !== null && step.line > code.length) ||
+          step.focus?.some((id) => !ids.has(id))
+        )
           issue(path, '步骤引用了不存在的源码行或节点。')
+        if (step.exception?.caught === false && stepIndex !== steps.length - 1)
+          issue(path, '未捕获异常须结束当前轨迹。')
         for (const action of step.actions) {
           const sources =
             action.op === 'log'
@@ -187,6 +198,7 @@ export type LabFrame = {
   values: ReadonlyMap<string, NodeValue>
   output: readonly string[]
   focus: readonly string[]
+  exception?: ConfiguredLab['scenarios'][number]['steps'][number]['exception']
 }
 
 export const initialNodeValues = (graph: ConfiguredGraph) =>
@@ -251,7 +263,13 @@ export function labFrames(
       focus: [],
     },
   ]
-  for (const { line, label, actions, focus = [] } of scenario.steps) {
+  for (const {
+    line,
+    label,
+    actions,
+    focus = [],
+    exception,
+  } of scenario.steps) {
     const active = new Set(focus)
     for (const action of actions) {
       if (action.op === 'log') {
@@ -280,6 +298,7 @@ export function labFrames(
       values: new Map(values),
       output: [...output],
       focus: [...active],
+      ...(exception && { exception }),
     })
   }
   return frames

@@ -28,6 +28,24 @@ const visible = computed(() =>
       .includes(filter.value.trim().toLowerCase()),
   ),
 )
+function groupByUrl<T extends { url: string; title: string }>(sources: T[]) {
+  const groups = new Map<
+    string,
+    { url: string; title: string; versions: T[] }
+  >()
+  for (const source of sources) {
+    if (!groups.has(source.url))
+      groups.set(source.url, {
+        url: source.url,
+        title: source.title,
+        versions: [],
+      })
+    groups.get(source.url)?.versions.push(source)
+  }
+  return [...groups.values()]
+}
+const visibleGroups = computed(() => groupByUrl(visible.value))
+const citedGroups = computed(() => groupByUrl(props.references ?? []))
 const time = (value: Date | string) => new Date(value).toLocaleString('zh-CN')
 </script>
 
@@ -37,7 +55,11 @@ const time = (value: Date | string) => new Date(value).toLocaleString('zh-CN')
       <h2>技术资料库</h2>
       <span
         >{{
-          library?.sources.filter(({ linked }) => linked).length ?? 0
+          new Set(
+            library?.sources
+              .filter(({ linked }) => linked)
+              .map(({ url }) => url),
+          ).size
         }}
         条已关联</span
       >
@@ -77,108 +99,126 @@ const time = (value: Date | string) => new Date(value).toLocaleString('zh-CN')
         这个版本暂无资料库引用回执。
       </p>
       <ul v-else>
-        <li v-for="source in references" :key="source.id">
-          <a :href="source.url" target="_blank" rel="noopener noreferrer">{{
-            source.title
+        <li v-for="group in citedGroups" :key="group.url">
+          <a :href="group.url" target="_blank" rel="noopener noreferrer">{{
+            group.title
           }}</a>
-          <small>
-            {{ time(source.fetchedAt) }} ·
-            {{ source.fingerprint.slice(0, 12) }}</small
-          >
+          <ul>
+            <li v-for="source in group.versions" :key="source.id">
+              <small
+                >{{ time(source.fetchedAt) }} · {{ source.provider }} ·
+                {{ source.fingerprint.slice(0, 12) }}</small
+              >
+            </li>
+          </ul>
         </li>
       </ul>
     </div>
     <p v-if="!visible.length" class="studio-hint">当前没有匹配资料。</p>
-    <article v-for="source in visible" :key="source.id" class="studio-source">
+    <article
+      v-for="group in visibleGroups"
+      :key="group.url"
+      class="studio-source"
+    >
       <div class="studio-section-head">
         <h3>
-          <a :href="source.url" target="_blank" rel="noopener noreferrer">{{
-            source.title
+          <a :href="group.url" target="_blank" rel="noopener noreferrer">{{
+            group.title
           }}</a>
         </h3>
-        <span>{{ source.reviewedAt ? '已审核' : '待审核' }}</span>
+        <span>{{ group.versions.length }} 个版本</span>
       </div>
-      <small>{{ source.url }}</small>
-      <p v-if="source.excerpt">{{ source.excerpt }}</p>
+      <small>{{ group.url }}</small>
       <details
-        v-if="source.excerpt && !source.reviewedAt"
-        class="studio-details"
+        v-for="source in group.versions"
+        :key="source.id"
+        :open="group.versions.length === 1"
+        class="studio-source-version"
       >
-        <summary>校订审核摘录</summary>
-        <label>
-          用于生成的知识摘要
-          <textarea
-            :value="reviewExcerpts[source.id] ?? source.excerpt"
-            rows="4"
-            maxlength="720"
-            :disabled="disabled"
-            @input="
-              reviewExcerpts[source.id] = (
-                $event.target as HTMLTextAreaElement
-              ).value
-            "
-          ></textarea>
-        </label>
-        <p class="studio-hint">审核后保存摘要，抓取原文指纹保持原值。</p>
-      </details>
-      <p class="studio-hint">
-        {{ source.provider === 'mock' ? '离线夹具 · ' : '' }}
-        {{
-          source.fetchedAt
-            ? time(source.fetchedAt) + (source.stale ? ' · 已过期' : '')
-            : '待抓取'
-        }}
-        <span v-if="source.fetchedAt">
-          · {{ source.fingerprint.slice(0, 12) }}</span
-        >
-      </p>
-      <div class="studio-buttons">
-        <button
-          type="button"
-          :disabled="disabled"
-          @click="
-            emit('action', {
-              kind: 'source-select',
-              id: source.id,
-              selected: !source.selected,
-            })
-          "
-        >
-          {{
-            source.selected
-              ? '排除生成'
-              : source.linked
-                ? '参与生成'
-                : '关联至本课'
-          }}
-        </button>
-        <button
-          v-if="source.linked"
-          type="button"
-          :disabled="disabled"
-          @click="emit('action', { kind: 'source-refresh', id: source.id })"
-        >
-          刷新资料
-        </button>
-        <button
+        <summary>
+          {{ source.fetchedAt ? time(source.fetchedAt) : '待抓取' }} ·
+          {{ source.provider === 'mock' ? '离线夹具' : source.provider }} ·
+          {{ source.reviewedAt ? '已审核' : '待审核' }}
+          <span v-if="source.linked"> · 已关联</span>
+          <span v-if="source.selected"> · 参与生成</span>
+        </summary>
+        <p v-if="source.title !== group.title">{{ source.title }}</p>
+        <p v-if="source.excerpt">{{ source.excerpt }}</p>
+        <details
           v-if="source.excerpt && !source.reviewedAt"
-          type="button"
-          :disabled="
-            disabled ||
-            (reviewExcerpts[source.id] !== undefined &&
-              reviewExcerpts[source.id].trim().length < 16)
-          "
-          @click="
-            emit('action', {
-              kind: 'source-review',
-              id: source.id,
-              excerpt: reviewExcerpts[source.id],
-            })
-          "
+          class="studio-details"
         >
-          通过资料审核
-        </button>
-      </div>
+          <summary>校订审核摘录</summary>
+          <label>
+            用于生成的知识摘要
+            <textarea
+              :value="reviewExcerpts[source.id] ?? source.excerpt"
+              rows="4"
+              maxlength="720"
+              :disabled="disabled"
+              @input="
+                reviewExcerpts[source.id] = (
+                  $event.target as HTMLTextAreaElement
+                ).value
+              "
+            ></textarea>
+          </label>
+          <p class="studio-hint">审核后保存摘要，抓取原文指纹保持原值。</p>
+        </details>
+        <p class="studio-hint">
+          <span v-if="source.fetchedAt">
+            {{ source.fingerprint.slice(0, 12)
+            }}{{ source.stale ? ' · 已过期' : '' }}</span
+          >
+        </p>
+        <div class="studio-buttons">
+          <button
+            type="button"
+            :disabled="disabled"
+            @click="
+              emit('action', {
+                kind: 'source-select',
+                id: source.id,
+                selected: !source.selected,
+              })
+            "
+          >
+            {{
+              source.selected
+                ? '排除生成'
+                : source.linked
+                  ? '参与生成'
+                  : '关联至本课'
+            }}
+          </button>
+          <button
+            v-if="source.linked"
+            type="button"
+            :disabled="disabled"
+            @click="emit('action', { kind: 'source-refresh', id: source.id })"
+          >
+            刷新资料
+          </button>
+          <button
+            v-if="source.excerpt && !source.reviewedAt"
+            type="button"
+            :disabled="
+              disabled ||
+              (reviewExcerpts[source.id] !== undefined &&
+                reviewExcerpts[source.id].trim().length < 16)
+            "
+            @click="
+              emit('action', {
+                kind: 'source-review',
+                id: source.id,
+                excerpt: reviewExcerpts[source.id],
+              })
+            "
+          >
+            通过资料审核
+          </button>
+        </div>
+      </details>
     </article>
     <details v-if="library?.retrievals.length" class="studio-details">
       <summary>检索记录</summary>

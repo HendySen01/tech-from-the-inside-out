@@ -1,52 +1,65 @@
 <script setup lang="ts">
 import type { Draft } from '../../server/course-generation/protocol'
+import { teachingBlock, type InlineContent } from '../../shared/teaching/schema'
+import StudioParagraph from './StudioParagraph.vue'
 
 type Block = Draft['lesson']['blocks'][number]
-type Span = { kind: string; text: string }
+
 type Field = {
   label: string
   path: (number | string)[]
-  value: string
-  multiline?: boolean
+  value: string | InlineContent[]
+  code?: boolean
 }
 
 const props = defineProps<{ block: Block; readonly: boolean }>()
 const value = defineModel<string>({ required: true })
+const fieldShape = teachingBlock.safeParse(item()?.block).data ?? props.block
 
 function fields(): Field[] {
-  const block = props.block
+  const block = fieldShape
   const result: Field[] = []
   const text = (
     label: string,
     path: Field['path'],
     value?: string,
-    multiline = false,
+    code = false,
   ) => {
-    if (value !== undefined) result.push({ label, path, value, multiline })
+    if (value !== undefined) result.push({ label, path, value, code })
   }
-  const rich = (label: string, path: Field['path'], spans: Span[]) => {
-    spans.forEach((span, index) => {
-      text(
-        spans.length === 1
-          ? label
-          : `${label} · ${span.kind === 'code' ? '行内代码' : '片段'} ${index + 1}`,
-        [...path, index, 'text'],
-        span.text,
-        span.kind === 'text',
-      )
-    })
-  }
+  const rich = (label: string, path: Field['path'], value: InlineContent[]) =>
+    result.push({ label, path, value })
+  const paragraphs = (
+    label: string,
+    path: Field['path'],
+    content?: InlineContent[][],
+  ) =>
+    content?.forEach((parts, index) =>
+      rich(label + (index + 1), [...path, index], parts),
+    )
+  const sample = (
+    label: string,
+    path: Field['path'],
+    source?: { source: string },
+  ) => text(label, [...path, 'source'], source?.source, true)
   if ('title' in block) text('标题', ['title'], block.title ?? '')
   if ('paragraphs' in block)
-    block.paragraphs?.forEach((spans, index) =>
-      rich('正文 ' + (index + 1), ['paragraphs', index], spans),
+    paragraphs('正文 ', ['paragraphs'], block.paragraphs)
+  if (block.type === 'concept') paragraphs('步骤 ', ['steps'], block.steps)
+  if (block.type === 'summary') paragraphs('要点 ', ['points'], block.points)
+  if (block.type === 'comparison')
+    block.cases.forEach((entry, index) =>
+      rich(
+        '对照 ' + (index + 1),
+        ['cases', index, 'description'],
+        entry.description,
+      ),
     )
-  if (block.type === 'summary')
-    block.points.forEach((spans, index) =>
-      rich('要点 ' + (index + 1), ['points', index], spans),
+  if (block.type === 'comparison-table')
+    block.rows.forEach((row, index) =>
+      paragraphs('第 ' + (index + 1) + ' 行 · 列 ', ['rows', index], row),
     )
-  if ('sample' in block && block.sample)
-    text('代码', ['sample', 'source'], block.sample.source, true)
+  if ('sample' in block) sample('代码', ['sample'], block.sample)
   if ('question' in block) {
     text('问题', ['question'], block.question)
     block.options.forEach(({ label }, index) =>
@@ -59,10 +72,12 @@ function fields(): Field[] {
   if ('analysis' in block && block.analysis) {
     text('解析标题', ['analysis', 'label'], block.analysis.label)
     rich('解析', ['analysis', 'body'], block.analysis.body)
+    sample('解析代码', ['analysis', 'sample'], block.analysis.sample)
   }
   if (block.type === 'analysis') {
     text('解析标题', ['disclosure', 'label'], block.disclosure.label)
     rich('解析', ['disclosure', 'body'], block.disclosure.body)
+    sample('解析代码', ['disclosure', 'sample'], block.disclosure.sample)
   }
   return result
 }
@@ -82,7 +97,7 @@ function fieldValue(field: Field) {
   )
 }
 
-function update(path: Field['path'], next: string) {
+function update(path: Field['path'], next: string | InlineContent[]) {
   const draft = JSON.parse(value.value)
   const key = path.at(-1)
   if (key === undefined) return
@@ -90,7 +105,8 @@ function update(path: Field['path'], next: string) {
     .slice(0, -1)
     .reduce((parent, key) => parent?.[key], draft.item.block)
   if (!parent) return
-  if (key === 'title' && !next.trim()) delete parent[key]
+  if (key === 'title' && typeof next === 'string' && !next.trim())
+    delete parent[key]
   else parent[key] = next
   value.value = JSON.stringify(draft, null, 2)
 }
@@ -104,25 +120,48 @@ function setAnswer(next: string) {
 
 <template>
   <div v-if="item()?.block" class="studio-fields">
-    <label v-for="field in fields()" :key="field.path.join('.')">
-      {{ field.label }}
-      <textarea
-        v-if="field.multiline"
-        :class="{ 'studio-field-code': field.path[0] === 'sample' }"
-        :value="fieldValue(field)"
-        rows="3"
+    <p
+      v-if="fields().some(({ value }) => Array.isArray(value))"
+      class="studio-hint"
+    >
+      用反引号标记行内代码，例如 <code>&#96;typeof x&#96;</code>。
+    </p>
+    <template v-for="field in fields()" :key="field.path.join('.')">
+      <StudioParagraph
+        v-if="Array.isArray(field.value)"
+        :label="field.label"
+        :parts="fieldValue(field)"
         :readonly="readonly"
-        @change="
-          update(field.path, ($event.target as HTMLTextAreaElement).value)
-        "
+        @change="update(field.path, $event)"
       />
-      <input
-        v-else
-        :value="fieldValue(field)"
-        :readonly="readonly"
-        @change="update(field.path, ($event.target as HTMLInputElement).value)"
-      />
-    </label>
+      <div v-else-if="field.code">
+        <label>
+          {{ field.label }}
+          <textarea
+            class="studio-field-code"
+            :value="fieldValue(field)"
+            rows="5"
+            spellcheck="false"
+            :readonly="readonly"
+            @input="
+              update(field.path, ($event.target as HTMLTextAreaElement).value)
+            "
+          />
+        </label>
+        <pre
+          class="studio-inline-preview"
+          :aria-label="field.label + '预览'"
+        ><code>{{ fieldValue(field) }}</code></pre>
+      </div>
+      <label v-else>
+        {{ field.label }}
+        <input
+          :value="fieldValue(field)"
+          :readonly="readonly"
+          @input="update(field.path, ($event.target as HTMLInputElement).value)"
+        />
+      </label>
+    </template>
     <label v-if="'options' in block && item().correctOption">
       正确选项
       <select

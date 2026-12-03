@@ -10,6 +10,38 @@ import {
 const calls = configuredExamples.functionCall.config
 const inventory = configuredExamples.inventory.config
 
+test('shows setup and exceptions separately from normal output', () => {
+  const lab = configuredLab.parse({
+    ...calls,
+    scenarios: [
+      {
+        id: 'exceptions',
+        label: '异常',
+        code: ['throw new ReferenceError()', 'console.log(1)'],
+        steps: [
+          { line: null, label: '进入作用域', actions: [] },
+          {
+            line: 1,
+            label: '读取失败',
+            actions: [],
+            exception: { name: 'ReferenceError', caught: false },
+          },
+        ],
+      },
+    ],
+  })
+  const [scenario] = lab.scenarios
+  const frames = labFrames(lab, scenario, {})
+  expect(frames[1].line).toBeNull()
+  expect(frames.at(-1)).toMatchObject({
+    line: 1,
+    output: [],
+    exception: { name: 'ReferenceError', caught: false },
+  })
+  scenario.steps.push({ line: 2, label: '输出', actions: [] })
+  expect(configuredLab.safeParse(lab).success).toBe(false)
+})
+
 test('tracks call, binding, numeric conversion, output and the return value in independent frames', () => {
   const frames = labFrames(calls, calls.scenarios[0], {
     'unit-price': 7,

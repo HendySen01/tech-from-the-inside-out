@@ -5,7 +5,7 @@ import { generateModular } from './modular.ts'
 import { mockProvider, mockStreamingProvider } from './mock.ts'
 import { generateDraft } from './generate.ts'
 import { deepSeekProvider, type ModelProvider } from './provider.ts'
-import { applyOutput, requireUnprotected } from './protocol.ts'
+import { applyBlockEdits, requireUnprotected } from './protocol.ts'
 import { draftStore, withGenerationLock } from './store.ts'
 import type { GenerationPersistence } from './persistence.ts'
 import { knowledgeSettings } from './knowledge-library.ts'
@@ -35,6 +35,10 @@ const settingsSchema = z.strictObject({
 })
 export type Settings = z.infer<typeof settingsSchema>
 const generation = { settings: settingsSchema }
+const blockEdit = z.strictObject({
+  blockId: block,
+  text: z.string().max(80_000),
+})
 export const studioAction = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('whole'), ...generation }),
   z.strictObject({
@@ -58,6 +62,19 @@ export const studioAction = z.discriminatedUnion('kind', [
     text: z.string().max(80_000),
   }),
   z.strictObject({
+    kind: z.literal('edit-blocks'),
+    revision,
+    edits: z
+      .array(blockEdit)
+      .min(1)
+      .max(24)
+      .refine(
+        (edits) =>
+          new Set(edits.map(({ blockId }) => blockId)).size === edits.length,
+        '每个内容块只能提交一次。',
+      ),
+  }),
+  z.strictObject({
     kind: z.literal('review'),
     blockId: block.optional(),
     revision,
@@ -79,16 +96,16 @@ export function performStudioAction(
   },
 ) {
   const { persistence } = options
-  if (action.kind === 'review' || action.kind === 'edit') {
+  if (
+    action.kind === 'review' ||
+    action.kind === 'edit' ||
+    action.kind === 'edit-blocks'
+  ) {
     const execute = async () => {
       const store = persistence ?? draftStore(root, target)
       const latest = await store.latest()
       if (!latest || latest.revision !== action.revision)
         throw new Error('草稿已有新版本，请查看最新版本。')
-      const blockIndex = latest.lesson.blocks.findIndex(
-        ({ id }) => id === action.blockId,
-      )
-      if (action.blockId && blockIndex < 0) throw new Error('找不到内容块。')
       const next = {
         ...latest,
         revision: latest.revision + 1,
@@ -96,6 +113,8 @@ export function performStudioAction(
       }
       if (action.kind === 'review') {
         if (action.blockId) {
+          if (!latest.lesson.blocks.some(({ id }) => id === action.blockId))
+            throw new Error('找不到内容块。')
           if (
             latest.review === 'approved' ||
             latest.approvedBlocks?.includes(action.blockId)
@@ -110,12 +129,11 @@ export function performStudioAction(
           next.review = 'approved'
         }
       } else {
-        requireUnprotected(latest, action.blockId)
-        Object.assign(
-          next,
-          applyOutput(action.text, target, latest, action.blockId),
-          { origin: 'author-edit' },
-        )
+        const edits = action.kind === 'edit' ? [action] : action.edits
+        edits.forEach(({ blockId }) => requireUnprotected(latest, blockId))
+        Object.assign(next, applyBlockEdits(edits, target, latest), {
+          origin: 'author-edit',
+        })
       }
       await store.save(next)
     }
