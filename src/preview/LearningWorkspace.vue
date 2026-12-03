@@ -20,6 +20,7 @@ import OverviewPage from './OverviewPage.vue'
 import PathsPage from './PathsPage.vue'
 import PlaygroundPage from './PlaygroundPage.vue'
 import PublishedClassroom from './PublishedClassroom.vue'
+import AuthorClassroom from './AuthorClassroom.vue'
 import {
   availableLessons,
   readProgress,
@@ -56,6 +57,17 @@ const page = computed(
 const publishedClassroom = computed(
   () => new URLSearchParams(props.search).get('course') === 'studio-test',
 )
+const authorDraft = computed(() => {
+  const query = new URLSearchParams(props.search)
+  const lesson = query.get('draft')
+  const revision = query.get('revision')
+  return lesson &&
+    /^[a-z0-9-]+$/.test(lesson) &&
+    revision &&
+    /^[1-9]\d{0,4}$/.test(revision)
+    ? { lesson, revision }
+    : undefined
+})
 const progressKey = storageKey('lessons.v1')
 const guestCompleted = ref(sync ? [] : readProgress(progressKey))
 const completed = computed(() =>
@@ -266,6 +278,17 @@ onMounted(async () => {
           :completed="completed"
           :lessons="lessons"
         />
+        <AuthorClassroom
+          v-else-if="page.id === 'classroom' && authorDraft && user?.canAuthor"
+          :key="authorDraft.lesson + ':' + authorDraft.revision"
+          :lesson-id="authorDraft.lesson"
+          :revision="authorDraft.revision"
+          :author-id="user.id"
+        />
+        <template v-else-if="page.id === 'classroom' && authorDraft">
+          <h1 id="project-title">作者课堂预览</h1>
+          <p role="status">此课件预览需要作者权限。</p>
+        </template>
         <ClassroomPage
           v-else-if="page.id === 'classroom' && !publishedClassroom"
           :completed="completed"

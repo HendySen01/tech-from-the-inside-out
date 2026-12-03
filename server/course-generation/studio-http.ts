@@ -342,6 +342,18 @@ export function createStudioEndpoint(
       }
       const db = await database()
       const store = studioStore(db, target, actor, 'read')
+      if (route === 'classroom') {
+        const version = revisionSchema.safeParse(query.get('revision'))
+        if (!version.success) return jsonError('invalid_revision', 400)
+        const row = await store.read(version.data)
+        if (!row) return jsonError('revision_not_found', 404)
+        return json({
+          lesson: row.content.lesson,
+          revision: row.revision,
+          moduleTitle: target.module,
+          lessonNumber: Number(target.number),
+        })
+      }
       const library = knowledgeLibrary(db, target, actor)
       const quality = async (revision: number) =>
         db

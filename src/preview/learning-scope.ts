@@ -57,12 +57,36 @@ export function provideDraftLearningScope(
   feedbackHeaders?: () => HeadersInit,
   feedbackUrl?: (query: URLSearchParams) => string,
   storageKey?: (key: string) => string,
+  lessonUrl?: (id: string) => string,
 ) {
   provide(scopeKey, {
     ...learningScope(),
     transient: !storageKey,
     ...(storageKey && { storageKey }),
+    ...(lessonUrl && { lessonUrl }),
     feedbackHeaders,
     feedbackUrl,
   })
+}
+
+export function draftStorageKey(
+  authorId: string,
+  lessonId: string,
+  revision: string | number | undefined,
+  key: string,
+) {
+  return [
+    'inside-out.studio',
+    encodeURIComponent(authorId),
+    lessonId,
+    revision,
+    key,
+  ].join('.')
+}
+
+export function draftClassroomUrl(lessonId: string, revision: number) {
+  return (
+    '/workspace/classroom?' +
+    new URLSearchParams({ draft: lessonId, revision: String(revision) })
+  )
 }

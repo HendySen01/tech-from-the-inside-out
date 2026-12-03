@@ -131,7 +131,9 @@ async function run() {
         const latest = await store.read()
         if (
           (latest?.revision ?? 0) !== Number(base) ||
-          (latest && latest.phase !== 'draft')
+          (latest &&
+            latest.phase !== 'draft' &&
+            latest.phase !== 'pending_review')
         )
           throw new Error('请选择当前可编辑的草稿版本。')
         requireUnprotected(latest?.content)
@@ -140,6 +142,7 @@ async function run() {
           target,
           revision,
           latest?.content,
+          true,
         )
         if (!content.objectiveCoverage)
           throw new Error('学习目标需有测评覆盖。')

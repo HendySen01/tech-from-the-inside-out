@@ -519,6 +519,7 @@ export function assembleOutput(
   target: GenerationLesson,
   revision: number,
   prior?: Draft,
+  authorRevision = false,
 ): Generated {
   const output = fullOutput.parse(json)
   requireItems(output.items, target, output.objectives.length)
@@ -545,6 +546,14 @@ export function assembleOutput(
           previous.id !== block.id
         )
           return block
+        if (
+          authorRevision &&
+          block.type === 'configured-lab' &&
+          previous.type === 'configured-lab' &&
+          entry.block.type === 'configured-lab' &&
+          entry.block.experimentId === previous.experimentId
+        )
+          return { ...block, experimentId: previous.experimentId }
         const activityKey = questionBlock(block)
           ? 'questionId'
           : block.type === 'practice'

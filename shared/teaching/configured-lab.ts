@@ -106,11 +106,30 @@ const step = z.strictObject({
   line: z.nullable(z.int().check(z.gte(1), z.lte(32))),
   label: z.string().check(z.trim(), z.minLength(1), z.maxLength(240)),
   focus: z.optional(z.array(key).check(z.maxLength(8))),
+  path: z.optional(z.array(key).check(z.minLength(2), z.maxLength(8))),
+  reveal: z.optional(z.array(key).check(z.minLength(1), z.maxLength(8))),
   actions: z.array(action).check(z.maxLength(4)),
+})
+const scene = z.strictObject({
+  columns: z
+    .array(z.array(key).check(z.minLength(1), z.maxLength(4)))
+    .check(z.minLength(2), z.maxLength(3)),
+  groups: z
+    .array(
+      z.strictObject({
+        container: key,
+        members: z.array(key).check(z.minLength(1), z.maxLength(2)),
+      }),
+    )
+    .check(z.maxLength(4)),
+  visibleInputs: z.array(key).check(z.maxLength(6)),
+  initialNodes: z.optional(z.array(key).check(z.maxLength(16))),
 })
 const scenario = z.strictObject({
   id: key,
   label,
+  graph: z.optional(configuredGraph),
+  scene: z.optional(scene),
   code: z
     .array(z.string().check(z.maxLength(240), z.regex(/^[^\r\n]*\S[^\r\n]*$/)))
     .check(z.minLength(1), z.maxLength(32)),
@@ -128,7 +147,16 @@ const scenario = z.strictObject({
     .check(z.minLength(1), z.maxLength(24)),
   commands: z.optional(
     z
-      .array(z.strictObject({ id: key, button: label, step }))
+      .array(
+        z.strictObject({
+          id: key,
+          button: label,
+          step,
+          before: z.optional(
+            z.array(step).check(z.minLength(1), z.maxLength(4)),
+          ),
+        }),
+      )
       .check(z.minLength(1), z.maxLength(4)),
   ),
 })
@@ -145,6 +173,12 @@ export const configuredLab = labShape.check(
       ctx.addIssue({ code: 'custom', path, message })
     if (!uniqueIds(lab.inputs) || !uniqueIds(lab.scenarios))
       issue([], '输入或实验方案 ID 重复。')
+    if (
+      lab.scenarios.some(
+        (item) => Boolean(item.scene) !== Boolean(lab.scenarios[0].scene),
+      )
+    )
+      issue(['scenarios'], '同一实验须使用同一种展示模式。')
     lab.inputs.forEach((entry, index) => {
       const valid =
         entry.type === 'integer'
@@ -153,72 +187,126 @@ export const configuredLab = labShape.check(
             entry.options.some(({ id }) => id === entry.initial)
       if (!valid) issue(['inputs', index], '输入范围、选项或默认值无效。')
     })
-    const ids = new Set(lab.graph.nodes.map(({ id }) => id))
     const inputs = new Set(lab.inputs.map(({ id }) => id))
-    lab.scenarios.forEach(({ code, steps, commands }, index) => {
-      const initialized = new Set(
-        lab.graph.nodes
-          .filter(({ initial }) => initial !== undefined)
-          .map(({ id }) => id),
-      )
-      const validateStep = (
-        step: z.infer<typeof scenario>['steps'][number],
-        initialized: Set<string>,
-        path: (string | number)[],
-      ) => {
-        if (
-          (step.line !== null && step.line > code.length) ||
-          step.focus?.some((id) => !ids.has(id))
+    const editableIntegers = new Set(
+      lab.inputs.flatMap((input) =>
+        input.type === 'integer' && !input.allowMissing ? [input.id] : [],
+      ),
+    )
+    lab.scenarios.forEach(
+      ({ code, steps, commands, graph = lab.graph, scene }, index) => {
+        const ids = new Set(graph.nodes.map(({ id }) => id))
+        const edges = new Set(
+          graph.edges.map(({ from, to }) => from + '>' + to),
         )
-          issue(path, '步骤引用了不存在的源码行或节点。')
-        for (const action of step.actions) {
-          const sources =
-            action.op === 'log'
-              ? [action.value]
-              : action.op === 'assign'
-                ? [action.from]
-                : [action.left, action.right]
+        if (scene) {
+          const roots = scene.columns.flat()
+          const placed = [
+            ...roots,
+            ...scene.groups.flatMap(({ members }) => members),
+          ]
           if (
-            sources.some((source) =>
-              source.kind === 'node'
-                ? !initialized.has(source.id)
-                : source.kind === 'input' && !inputs.has(source.id),
-            )
+            !commands ||
+            graph.layout !== 'relations' ||
+            placed.length !== ids.size ||
+            new Set(placed).size !== ids.size ||
+            placed.some((id) => !ids.has(id)) ||
+            new Set(scene.groups.map(({ container }) => container)).size !==
+              scene.groups.length ||
+            scene.groups.some(
+              ({ container, members }) =>
+                !roots.includes(container) ||
+                members.some((id) => !edges.has(container + '>' + id)),
+            ) ||
+            scene.visibleInputs.some((id) => !editableIntegers.has(id)) ||
+            scene.initialNodes?.some((id) => !ids.has(id)) ||
+            new Set(scene.visibleInputs).size !== scene.visibleInputs.length
           )
-            issue(path, '操作读取了未知输入或尚未初始化的节点。')
-          if (action.op !== 'log') {
-            if (ids.has(action.to)) initialized.add(action.to)
-            else issue(path, '操作写入了未知节点。')
+            issue(
+              ['scenarios', index, 'scene'],
+              '图形位置、容器、绑定或输入引用无效。',
+            )
+          for (const [lineIndex, line] of code.entries()) {
+            for (const [, id] of line.matchAll(codeInputPattern))
+              if (!scene.visibleInputs.includes(id))
+                issue(
+                  ['scenarios', index, 'code', lineIndex],
+                  '代码只能引用此方案可见且必填的整数输入。',
+                )
           }
         }
-      }
-      steps.forEach((step, stepIndex) => {
-        const path = ['scenarios', index, 'steps', stepIndex]
-        if (
-          step.exception?.caught === false &&
-          (stepIndex !== steps.length - 1 || commands)
+        const initialized = new Set(
+          graph.nodes
+            .filter(({ initial }) => initial !== undefined)
+            .map(({ id }) => id),
         )
-          issue(path, '未捕获异常须结束当前轨迹。')
-        validateStep(step, initialized, path)
-      })
-      if (commands && !uniqueIds(commands))
-        issue(['scenarios', index, 'commands'], '操作 ID 重复。')
-      commands?.forEach(({ step }, commandIndex) =>
-        validateStep(step, new Set(initialized), [
-          'scenarios',
-          index,
-          'commands',
-          commandIndex,
-          'step',
-        ]),
-      )
-    })
+        const validateStep = (
+          step: z.infer<typeof scenario>['steps'][number],
+          initialized: Set<string>,
+          path: (string | number)[],
+        ) => {
+          if (
+            (step.line !== null && step.line > code.length) ||
+            step.focus?.some((id) => !ids.has(id)) ||
+            step.reveal?.some((id) => !scene?.initialNodes || !ids.has(id)) ||
+            step.path?.some(
+              (id, index, path) =>
+                !ids.has(id) ||
+                (index > 0 && !edges.has(path[index - 1] + '>' + id)),
+            )
+          )
+            issue(path, '步骤引用了不存在的源码行或节点。')
+          for (const action of step.actions) {
+            const sources =
+              action.op === 'log'
+                ? [action.value]
+                : action.op === 'assign'
+                  ? [action.from]
+                  : [action.left, action.right]
+            if (
+              sources.some((source) =>
+                source.kind === 'node'
+                  ? !initialized.has(source.id)
+                  : source.kind === 'input' && !inputs.has(source.id),
+              )
+            )
+              issue(path, '操作读取了未知输入或尚未初始化的节点。')
+            if (action.op !== 'log') {
+              if (ids.has(action.to)) initialized.add(action.to)
+              else issue(path, '操作写入了未知节点。')
+            }
+          }
+        }
+        steps.forEach((step, stepIndex) => {
+          const path = ['scenarios', index, 'steps', stepIndex]
+          if (
+            step.exception?.caught === false &&
+            (stepIndex !== steps.length - 1 || commands)
+          )
+            issue(path, '未捕获异常须结束当前轨迹。')
+          validateStep(step, initialized, path)
+        })
+        if (commands && !uniqueIds(commands))
+          issue(['scenarios', index, 'commands'], '操作 ID 重复。')
+        commands?.forEach(({ before, step }, commandIndex) => {
+          const path = ['scenarios', index, 'commands', commandIndex]
+          const available = new Set(initialized)
+          if (before && !scene) issue(path, '逐步调用需要图形方案。')
+          before?.forEach((phase, phaseIndex) =>
+            validateStep(phase, available, [...path, 'before', phaseIndex]),
+          )
+          validateStep(step, available, [...path, 'step'])
+        })
+      },
+    )
   }),
 )
 
 export type ConfiguredGraph = z.infer<typeof configuredGraph>
 export type ConfiguredLab = z.infer<typeof configuredLab>
+export type LabScenario = ConfiguredLab['scenarios'][number]
 export const maxLabCommands = 24
+export const maxInteractiveCommands = 128
 type Value = Exclude<z.infer<typeof literal>, null> | undefined
 const missingInput = Symbol('missing-input')
 type NodeValue = Value | typeof missingInput
@@ -229,6 +317,9 @@ export type LabFrame = {
   values: ReadonlyMap<string, NodeValue>
   output: readonly string[]
   focus: readonly string[]
+  path?: readonly string[]
+  command?: { button: string; number: number; result: readonly string[] }
+  visible?: ReadonlySet<string>
   exception?: ConfiguredLab['scenarios'][number]['steps'][number]['exception']
 }
 
@@ -275,13 +366,14 @@ export function labFrames(
       return [entry.id, value]
     }),
   )
-  const values = new Map<string, NodeValue>(initialNodeValues(lab.graph))
+  const graph = scenario.graph ?? lab.graph
+  const values = new Map<string, NodeValue>(initialNodeValues(graph))
   const argumentNodes = new Set(
-    lab.graph.nodes
-      .filter(({ kind }) => kind === 'argument')
-      .map(({ id }) => id),
+    graph.nodes.filter(({ kind }) => kind === 'argument').map(({ id }) => id),
   )
   const output: string[] = []
+  const visible =
+    scenario.scene?.initialNodes && new Set(scenario.scene.initialNodes)
   const read = (operand: z.infer<typeof source>): NodeValue => {
     if (operand.kind === 'value') return operand.value ?? undefined
     return (operand.kind === 'input' ? inputs : values).get(operand.id)
@@ -293,18 +385,40 @@ export function labFrames(
       values: new Map(values),
       output: [],
       focus: [],
+      ...(visible && { visible: new Set(visible) }),
     },
   ]
-  const commandSteps = commandIds.slice(0, maxLabCommands).flatMap((id) => {
+  const limit = scenario.scene ? maxInteractiveCommands : maxLabCommands
+  const commandSteps = commandIds.slice(0, limit).flatMap((id, index) => {
     const command = scenario.commands?.find((entry) => entry.id === id)
-    return command ? [command.step] : []
+    return command
+      ? [
+          ...(command.before ?? []),
+          {
+            ...command.step,
+            ...(scenario.scene && {
+              completedCommand: { button: command.button, number: index + 1 },
+            }),
+          },
+        ]
+      : []
   })
-  const steps: ConfiguredLab['scenarios'][number]['steps'] = [
-    ...scenario.steps,
-    ...commandSteps,
-  ]
-  for (const { line, label, actions, focus = [], exception } of steps) {
-    const active = new Set(focus)
+  const steps: (LabScenario['steps'][number] & {
+    completedCommand?: { button: string; number: number }
+  })[] = [...scenario.steps, ...commandSteps]
+  for (const {
+    line,
+    label,
+    actions,
+    focus = [],
+    path,
+    reveal,
+    exception,
+    completedCommand,
+  } of steps) {
+    const active = new Set([...focus, ...(path ?? [])])
+    const outputStart = output.length
+    reveal?.forEach((id) => visible?.add(id))
     for (const action of actions) {
       if (action.op === 'log') {
         output.push(displayValue(received(read(action.value))))
@@ -332,8 +446,38 @@ export function labFrames(
       values: new Map(values),
       output: [...output],
       focus: [...active],
+      ...(visible && { visible: new Set(visible) }),
+      ...(path && { path }),
+      ...(completedCommand && {
+        command: { ...completedCommand, result: output.slice(outputStart) },
+      }),
       ...(exception && { exception }),
     })
   }
   return frames
+}
+
+const codeInputPattern = /\{\{([a-z][a-z0-9-]{0,31})\}\}/g
+
+export function labCode(
+  lab: ConfiguredLab,
+  scenario: LabScenario,
+  choices: InputValues,
+) {
+  if (!scenario.scene) return scenario.code
+  return scenario.code.map((line) =>
+    line.replace(codeInputPattern, (_, id: string) => {
+      const entry = lab.inputs.find((input) => input.id === id)
+      if (entry?.type !== 'integer') return ''
+      const value = choices[id]
+      return String(
+        typeof value === 'number' &&
+          Number.isInteger(value) &&
+          value >= entry.min &&
+          value <= entry.max
+          ? value
+          : entry.initial,
+      )
+    }),
+  )
 }

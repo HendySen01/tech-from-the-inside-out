@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { labFrames, maxLabCommands } from '../../shared/teaching/configured-lab'
 import type { BlockOf, LessonAddress } from '../../shared/teaching/schema'
 import ConfiguredGraph from './ConfiguredGraph.vue'
+import InteractiveLab from './InteractiveLab.vue'
 
 const props = defineProps<{
   block: BlockOf<'configured-lab'>
@@ -69,7 +70,12 @@ function changeInteger(
 </script>
 
 <template>
-  <section class="configured-lab" :aria-labelledby="panelId + '-title'">
+  <InteractiveLab
+    v-if="config.scenarios[0].scene"
+    :block="block"
+    :address="address"
+  />
+  <section v-else class="configured-lab" :aria-labelledby="panelId + '-title'">
     <h2 :id="panelId + '-title'">{{ block.title }}</h2>
     <p>{{ block.prompt }}</p>
     <p class="lab-note">受控模拟。代码用于对照步骤。</p>
@@ -201,7 +207,7 @@ function changeInteger(
           <span aria-hidden="true">{{ index + 1 }}</span><code>{{ line }}</code>
         </div>
       </div>
-      <ConfiguredGraph :graph="config.graph" :frame="frame" />
+      <ConfiguredGraph :graph="scenario.graph ?? config.graph" :frame="frame" />
     </div>
     <div class="lab-output" aria-label="控制台输出">
       <h3>控制台输出</h3>

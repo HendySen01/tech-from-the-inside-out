@@ -1,0 +1,2227 @@
+{
+  "schemaVersion": 1,
+  "objectives": [
+    "解释函数返回后为何仍能读取外层变量。",
+    "沿着函数追踪外层绑定，区分调用时读取和提前保存的值。",
+    "根据工厂调用次数和函数身份说明两个计数器是否共享状态。",
+    "预测 var 与 let 循环中的延迟读取结果，并能修正捕获问题。"
+  ],
+  "priorKnowledge": [
+    "函数对象可以作为返回值。",
+    "函数调用会建立执行上下文，return 后离开调用栈。",
+    "名字按词法作用域向外查找，let 具有块级作用域。"
+  ],
+  "durationMinutes": 24,
+  "capabilityGaps": [],
+  "items": [
+    {
+      "stage": "understand",
+      "block": {
+        "id": "b1",
+        "type": "explanation",
+        "title": "工厂已经返回，下一次从几开始数？",
+        "paragraphs": [
+          [
+            {
+              "kind": "text",
+              "text": "想让两个按钮各自计数。A 从 0 开始，B 从 10 开始。按 A、B、A 的顺序点击，第二次点 A 时，它从哪里接着数？"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "先看预测题中的 "
+            },
+            {
+              "kind": "code",
+              "text": "makeCounter"
+            },
+            {
+              "kind": "text",
+              "text": "。它接收起始数字，返回一个可调用的函数。每次调用返回的函数，计数就向前走一步。"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "stage": "understand",
+      "block": {
+        "id": "b2",
+        "type": "concept",
+        "title": "沿着函数找绑定",
+        "paragraphs": [
+          [
+            {
+              "kind": "text",
+              "text": "第 11 课用定义位置追踪名字。这一课继续沿用这个规则。把词法环境看作一组可以按名字找到的绑定。绑定里的值可能随赋值更新。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "内层函数创建时会关联当时的外层环境。函数和它能继续访问的外层绑定构成我们在这里讨论的闭包。读图时，先找到手里的函数，再沿它的箭头追到绑定。"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "stage": "predict",
+      "block": {
+        "id": "b3",
+        "type": "prediction",
+        "questionId": "question-3",
+        "title": "预测 A、B、A 的输出",
+        "question": "三次打印依次得到什么？",
+        "options": [
+          {
+            "id": "choice-0",
+            "label": "1 → 11 → 1"
+          },
+          {
+            "id": "choice-1",
+            "label": "1 → 11 → 2"
+          },
+          {
+            "id": "choice-2",
+            "label": "1 → 2 → 3"
+          },
+          {
+            "id": "choice-3",
+            "label": "调用 a() 时抛出 ReferenceError"
+          }
+        ],
+        "correctFeedback": "对。B 的写入有自己的目标，A 的下一次调用从 1 接着加。",
+        "hint": "把两次 makeCounter 调用分开画。给每个 count 留一个格子，再逐次更新。",
+        "analysis": {
+          "label": "查看推理",
+          "body": [
+            {
+              "kind": "text",
+              "text": "第 8、9 行分别创建一个函数。"
+            },
+            {
+              "kind": "code",
+              "text": "a"
+            },
+            {
+              "kind": "text",
+              "text": "关联的 count 从 0 到 1，再到 2。"
+            },
+            {
+              "kind": "code",
+              "text": "b"
+            },
+            {
+              "kind": "text",
+              "text": "关联的 count 从 10 到 11。两次工厂调用已经返回，返回值仍让调用者拿得到各自的函数。"
+            }
+          ]
+        },
+        "sample": {
+          "language": "javascript",
+          "source": "function makeCounter(start) {\n  let count = start\n  return function next() {\n    count += 1\n    return count\n  }\n}\nconst a = makeCounter(0)\nconst b = makeCounter(10)\nconsole.log(a())\nconsole.log(b())\nconsole.log(a())"
+        },
+        "guidance": "先写下 A 和 B 的起始值。每次调用只改你认为会被找到的那个 count。"
+      },
+      "correctOption": "choice-1",
+      "objectiveIndices": [0, 2]
+    },
+    {
+      "stage": "experiment",
+      "block": {
+        "type": "configured-lab",
+        "id": "b4",
+        "experimentId": "draft-js-13-b4-r1-e",
+        "runner": "state-steps",
+        "title": "实验 A · 两个独立计数器",
+        "prompt": "两个计数器已经创建。先预测 A、B、A，再决定调用顺序。试试把 B 的初始值改成 20，重复调用。打开「逐步调用」可分开观察查找、写回与返回。用「逐步创建」回看外层调用如何返回。",
+        "config": {
+          "graph": {
+            "layout": "relations",
+            "nodes": [
+              {
+                "id": "a",
+                "label": "a",
+                "kind": "variable"
+              },
+              {
+                "id": "b",
+                "label": "b",
+                "kind": "variable"
+              },
+              {
+                "id": "fn-a",
+                "label": "next A",
+                "kind": "function"
+              },
+              {
+                "id": "fn-b",
+                "label": "next B",
+                "kind": "function"
+              },
+              {
+                "id": "env-a",
+                "label": "环境 A",
+                "kind": "environment"
+              },
+              {
+                "id": "count-a",
+                "label": "count",
+                "kind": "variable"
+              },
+              {
+                "id": "env-b",
+                "label": "环境 B",
+                "kind": "environment"
+              },
+              {
+                "id": "count-b",
+                "label": "count",
+                "kind": "variable"
+              }
+            ],
+            "edges": [
+              {
+                "from": "a",
+                "to": "fn-a"
+              },
+              {
+                "from": "fn-a",
+                "to": "env-a"
+              },
+              {
+                "from": "env-a",
+                "to": "count-a"
+              },
+              {
+                "from": "b",
+                "to": "fn-b"
+              },
+              {
+                "from": "fn-b",
+                "to": "env-b"
+              },
+              {
+                "from": "env-b",
+                "to": "count-b"
+              }
+            ]
+          },
+          "inputs": [
+            {
+              "type": "integer",
+              "id": "start-a",
+              "label": "A 的初始值",
+              "min": -99,
+              "max": 99,
+              "initial": 0,
+              "allowMissing": false
+            },
+            {
+              "type": "integer",
+              "id": "start-b",
+              "label": "B 的初始值",
+              "min": -99,
+              "max": 99,
+              "initial": 10,
+              "allowMissing": false
+            }
+          ],
+          "scenarios": [
+            {
+              "id": "independent",
+              "label": "两个独立计数器",
+              "scene": {
+                "columns": [
+                  ["a", "b"],
+                  ["fn-a", "fn-b"],
+                  ["env-a", "env-b"]
+                ],
+                "groups": [
+                  {
+                    "container": "env-a",
+                    "members": ["count-a"]
+                  },
+                  {
+                    "container": "env-b",
+                    "members": ["count-b"]
+                  }
+                ],
+                "visibleInputs": ["start-a", "start-b"],
+                "initialNodes": []
+              },
+              "code": [
+                "function createCounter(start = 0) {",
+                "  let count = start",
+                "  return function next() {",
+                "    return ++count",
+                "  }",
+                "}",
+                "const a = createCounter({{start-a}})",
+                "const b = createCounter({{start-b}})",
+                "// 按按钮决定调用顺序",
+                "console.log(a())",
+                "console.log(b())"
+              ],
+              "steps": [
+                {
+                  "line": 7,
+                  "label": "进入第一次 createCounter 调用。",
+                  "actions": []
+                },
+                {
+                  "line": 2,
+                  "label": "给环境 A 的 count 绑定初始值。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "count-a",
+                      "from": {
+                        "kind": "input",
+                        "id": "start-a"
+                      }
+                    }
+                  ],
+                  "reveal": ["env-a", "count-a"]
+                },
+                {
+                  "line": 7,
+                  "label": "工厂返回，a 保存 next A。以后调用它仍能找到环境 A。",
+                  "actions": [],
+                  "path": ["a", "fn-a", "env-a", "count-a"],
+                  "reveal": ["a", "fn-a"]
+                },
+                {
+                  "line": 8,
+                  "label": "进入第二次 createCounter 调用，建立另一个环境。",
+                  "actions": []
+                },
+                {
+                  "line": 2,
+                  "label": "给环境 B 的 count 绑定初始值。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "count-b",
+                      "from": {
+                        "kind": "input",
+                        "id": "start-b"
+                      }
+                    }
+                  ],
+                  "reveal": ["env-b", "count-b"]
+                },
+                {
+                  "line": 8,
+                  "label": "第二次工厂调用已返回，b 保存 next B。",
+                  "actions": [],
+                  "path": ["b", "fn-b", "env-b", "count-b"],
+                  "reveal": ["b", "fn-b"]
+                },
+                {
+                  "line": null,
+                  "label": "两次工厂调用都已返回。任选 a 或 b，观察哪一个 count 变化。",
+                  "actions": []
+                }
+              ],
+              "commands": [
+                {
+                  "id": "a",
+                  "button": "调用 a()",
+                  "before": [
+                    {
+                      "line": 10,
+                      "label": "从 a 找到实际调用的函数，再沿定义时关联的环境找到 count。",
+                      "actions": [],
+                      "path": ["a", "fn-a", "env-a", "count-a"]
+                    },
+                    {
+                      "line": 4,
+                      "label": "读取这个 count，加一写回，再返回新值。",
+                      "actions": [
+                        {
+                          "op": "arithmetic",
+                          "to": "count-a",
+                          "operator": "add",
+                          "left": {
+                            "kind": "node",
+                            "id": "count-a"
+                          },
+                          "right": {
+                            "kind": "value",
+                            "value": 1
+                          }
+                        }
+                      ],
+                      "path": ["a", "fn-a", "env-a", "count-a"]
+                    }
+                  ],
+                  "step": {
+                    "line": 10,
+                    "label": "a() 已返回。控制台打印这次调用的返回值。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "count-a"
+                        }
+                      }
+                    ],
+                    "path": ["a", "fn-a", "env-a", "count-a"]
+                  }
+                },
+                {
+                  "id": "b",
+                  "button": "调用 b()",
+                  "before": [
+                    {
+                      "line": 11,
+                      "label": "从 b 找到实际调用的函数，再沿定义时关联的环境找到 count。",
+                      "actions": [],
+                      "path": ["b", "fn-b", "env-b", "count-b"]
+                    },
+                    {
+                      "line": 4,
+                      "label": "读取这个 count，加一写回，再返回新值。",
+                      "actions": [
+                        {
+                          "op": "arithmetic",
+                          "to": "count-b",
+                          "operator": "add",
+                          "left": {
+                            "kind": "node",
+                            "id": "count-b"
+                          },
+                          "right": {
+                            "kind": "value",
+                            "value": 1
+                          }
+                        }
+                      ],
+                      "path": ["b", "fn-b", "env-b", "count-b"]
+                    }
+                  ],
+                  "step": {
+                    "line": 11,
+                    "label": "b() 已返回。控制台打印这次调用的返回值。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "count-b"
+                        }
+                      }
+                    ],
+                    "path": ["b", "fn-b", "env-b", "count-b"]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "stage": "experiment",
+      "block": {
+        "type": "configured-lab",
+        "id": "b5",
+        "experimentId": "shared-closure",
+        "runner": "state-steps",
+        "title": "实验 B · 两条箭头在哪里汇合？",
+        "prompt": "先用独立模式调用 A、B、A，再切到「两个变量共享一个函数」，猜 B 会接着从几开始数。试试「两个函数共享一个环境」，顺着高亮路径看两次调用在哪里汇合。",
+        "config": {
+          "graph": {
+            "layout": "relations",
+            "nodes": [
+              {
+                "id": "a",
+                "label": "a",
+                "kind": "variable"
+              },
+              {
+                "id": "b",
+                "label": "b",
+                "kind": "variable"
+              },
+              {
+                "id": "fn-a",
+                "label": "next A",
+                "kind": "function"
+              },
+              {
+                "id": "fn-b",
+                "label": "next B",
+                "kind": "function"
+              },
+              {
+                "id": "env-a",
+                "label": "环境 A",
+                "kind": "environment"
+              },
+              {
+                "id": "count-a",
+                "label": "count",
+                "kind": "variable"
+              },
+              {
+                "id": "env-b",
+                "label": "环境 B",
+                "kind": "environment"
+              },
+              {
+                "id": "count-b",
+                "label": "count",
+                "kind": "variable"
+              }
+            ],
+            "edges": [
+              {
+                "from": "a",
+                "to": "fn-a"
+              },
+              {
+                "from": "fn-a",
+                "to": "env-a"
+              },
+              {
+                "from": "env-a",
+                "to": "count-a"
+              },
+              {
+                "from": "b",
+                "to": "fn-b"
+              },
+              {
+                "from": "fn-b",
+                "to": "env-b"
+              },
+              {
+                "from": "env-b",
+                "to": "count-b"
+              }
+            ]
+          },
+          "inputs": [
+            {
+              "type": "integer",
+              "id": "start-a",
+              "label": "A 的初始值",
+              "min": -99,
+              "max": 99,
+              "initial": 0,
+              "allowMissing": false
+            },
+            {
+              "type": "integer",
+              "id": "start-b",
+              "label": "B 的初始值",
+              "min": -99,
+              "max": 99,
+              "initial": 10,
+              "allowMissing": false
+            }
+          ],
+          "scenarios": [
+            {
+              "id": "independent",
+              "label": "两个独立计数器",
+              "scene": {
+                "columns": [
+                  ["a", "b"],
+                  ["fn-a", "fn-b"],
+                  ["env-a", "env-b"]
+                ],
+                "groups": [
+                  {
+                    "container": "env-a",
+                    "members": ["count-a"]
+                  },
+                  {
+                    "container": "env-b",
+                    "members": ["count-b"]
+                  }
+                ],
+                "visibleInputs": ["start-a", "start-b"],
+                "initialNodes": []
+              },
+              "code": [
+                "function createCounter(start = 0) {",
+                "  let count = start",
+                "  return function next() {",
+                "    return ++count",
+                "  }",
+                "}",
+                "const a = createCounter({{start-a}})",
+                "const b = createCounter({{start-b}})",
+                "// 按按钮决定调用顺序",
+                "console.log(a())",
+                "console.log(b())"
+              ],
+              "steps": [
+                {
+                  "line": 7,
+                  "label": "进入第一次 createCounter 调用。",
+                  "actions": []
+                },
+                {
+                  "line": 2,
+                  "label": "给环境 A 的 count 绑定初始值。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "count-a",
+                      "from": {
+                        "kind": "input",
+                        "id": "start-a"
+                      }
+                    }
+                  ],
+                  "reveal": ["env-a", "count-a"]
+                },
+                {
+                  "line": 7,
+                  "label": "工厂返回，a 保存 next A。以后调用它仍能找到环境 A。",
+                  "actions": [],
+                  "path": ["a", "fn-a", "env-a", "count-a"],
+                  "reveal": ["a", "fn-a"]
+                },
+                {
+                  "line": 8,
+                  "label": "进入第二次 createCounter 调用，建立另一个环境。",
+                  "actions": []
+                },
+                {
+                  "line": 2,
+                  "label": "给环境 B 的 count 绑定初始值。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "count-b",
+                      "from": {
+                        "kind": "input",
+                        "id": "start-b"
+                      }
+                    }
+                  ],
+                  "reveal": ["env-b", "count-b"]
+                },
+                {
+                  "line": 8,
+                  "label": "第二次工厂调用已返回，b 保存 next B。",
+                  "actions": [],
+                  "path": ["b", "fn-b", "env-b", "count-b"],
+                  "reveal": ["b", "fn-b"]
+                },
+                {
+                  "line": null,
+                  "label": "两次工厂调用都已返回。任选 a 或 b，观察哪一个 count 变化。",
+                  "actions": []
+                }
+              ],
+              "commands": [
+                {
+                  "id": "a",
+                  "button": "调用 a()",
+                  "before": [
+                    {
+                      "line": 10,
+                      "label": "从 a 找到实际调用的函数，再沿定义时关联的环境找到 count。",
+                      "actions": [],
+                      "path": ["a", "fn-a", "env-a", "count-a"]
+                    },
+                    {
+                      "line": 4,
+                      "label": "读取这个 count，加一写回，再返回新值。",
+                      "actions": [
+                        {
+                          "op": "arithmetic",
+                          "to": "count-a",
+                          "operator": "add",
+                          "left": {
+                            "kind": "node",
+                            "id": "count-a"
+                          },
+                          "right": {
+                            "kind": "value",
+                            "value": 1
+                          }
+                        }
+                      ],
+                      "path": ["a", "fn-a", "env-a", "count-a"]
+                    }
+                  ],
+                  "step": {
+                    "line": 10,
+                    "label": "a() 已返回。控制台打印这次调用的返回值。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "count-a"
+                        }
+                      }
+                    ],
+                    "path": ["a", "fn-a", "env-a", "count-a"]
+                  }
+                },
+                {
+                  "id": "b",
+                  "button": "调用 b()",
+                  "before": [
+                    {
+                      "line": 11,
+                      "label": "从 b 找到实际调用的函数，再沿定义时关联的环境找到 count。",
+                      "actions": [],
+                      "path": ["b", "fn-b", "env-b", "count-b"]
+                    },
+                    {
+                      "line": 4,
+                      "label": "读取这个 count，加一写回，再返回新值。",
+                      "actions": [
+                        {
+                          "op": "arithmetic",
+                          "to": "count-b",
+                          "operator": "add",
+                          "left": {
+                            "kind": "node",
+                            "id": "count-b"
+                          },
+                          "right": {
+                            "kind": "value",
+                            "value": 1
+                          }
+                        }
+                      ],
+                      "path": ["b", "fn-b", "env-b", "count-b"]
+                    }
+                  ],
+                  "step": {
+                    "line": 11,
+                    "label": "b() 已返回。控制台打印这次调用的返回值。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "count-b"
+                        }
+                      }
+                    ],
+                    "path": ["b", "fn-b", "env-b", "count-b"]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "alias",
+              "label": "两个变量共享一个函数",
+              "graph": {
+                "layout": "relations",
+                "nodes": [
+                  {
+                    "id": "a",
+                    "label": "a",
+                    "kind": "variable"
+                  },
+                  {
+                    "id": "b",
+                    "label": "b",
+                    "kind": "variable"
+                  },
+                  {
+                    "id": "fn-a",
+                    "label": "next A",
+                    "kind": "function"
+                  },
+                  {
+                    "id": "env-a",
+                    "label": "环境 A",
+                    "kind": "environment"
+                  },
+                  {
+                    "id": "count-a",
+                    "label": "count",
+                    "kind": "variable"
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "a",
+                    "to": "fn-a"
+                  },
+                  {
+                    "from": "fn-a",
+                    "to": "env-a"
+                  },
+                  {
+                    "from": "env-a",
+                    "to": "count-a"
+                  },
+                  {
+                    "from": "b",
+                    "to": "fn-a"
+                  }
+                ]
+              },
+              "scene": {
+                "columns": [["a", "b"], ["fn-a"], ["env-a"]],
+                "groups": [
+                  {
+                    "container": "env-a",
+                    "members": ["count-a"]
+                  }
+                ],
+                "visibleInputs": ["start-a"],
+                "initialNodes": []
+              },
+              "code": [
+                "function createCounter(start = 0) {",
+                "  let count = start",
+                "  return function next() {",
+                "    return ++count",
+                "  }",
+                "}",
+                "const a = createCounter({{start-a}})",
+                "const b = a",
+                "// 按按钮决定调用顺序",
+                "console.log(a())",
+                "console.log(b())"
+              ],
+              "steps": [
+                {
+                  "line": 2,
+                  "label": "只有一次工厂调用，初始化环境 A 的 count。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "count-a",
+                      "from": {
+                        "kind": "input",
+                        "id": "start-a"
+                      }
+                    }
+                  ],
+                  "reveal": ["env-a", "count-a"]
+                },
+                {
+                  "line": 7,
+                  "label": "工厂返回后，a 保存 next A。",
+                  "actions": [],
+                  "path": ["a", "fn-a", "env-a", "count-a"],
+                  "reveal": ["a", "fn-a"]
+                },
+                {
+                  "line": 8,
+                  "label": "b 取得 a 当前保存的函数对象。两条变量箭头汇合。",
+                  "actions": [],
+                  "path": ["b", "fn-a", "env-a", "count-a"],
+                  "reveal": ["b"]
+                },
+                {
+                  "line": null,
+                  "label": "先预测 A、B、A，再任选一个调用。",
+                  "actions": []
+                }
+              ],
+              "commands": [
+                {
+                  "id": "a",
+                  "button": "调用 a()",
+                  "before": [
+                    {
+                      "line": 10,
+                      "label": "从 a 找到实际调用的函数，再沿定义时关联的环境找到 count。",
+                      "actions": [],
+                      "path": ["a", "fn-a", "env-a", "count-a"]
+                    },
+                    {
+                      "line": 4,
+                      "label": "读取这个 count，加一写回，再返回新值。",
+                      "actions": [
+                        {
+                          "op": "arithmetic",
+                          "to": "count-a",
+                          "operator": "add",
+                          "left": {
+                            "kind": "node",
+                            "id": "count-a"
+                          },
+                          "right": {
+                            "kind": "value",
+                            "value": 1
+                          }
+                        }
+                      ],
+                      "path": ["a", "fn-a", "env-a", "count-a"]
+                    }
+                  ],
+                  "step": {
+                    "line": 10,
+                    "label": "a() 已返回。控制台打印这次调用的返回值。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "count-a"
+                        }
+                      }
+                    ],
+                    "path": ["a", "fn-a", "env-a", "count-a"]
+                  }
+                },
+                {
+                  "id": "b",
+                  "button": "调用 b()",
+                  "before": [
+                    {
+                      "line": 11,
+                      "label": "从 b 找到实际调用的函数，再沿定义时关联的环境找到 count。",
+                      "actions": [],
+                      "path": ["b", "fn-a", "env-a", "count-a"]
+                    },
+                    {
+                      "line": 4,
+                      "label": "读取这个 count，加一写回，再返回新值。",
+                      "actions": [
+                        {
+                          "op": "arithmetic",
+                          "to": "count-a",
+                          "operator": "add",
+                          "left": {
+                            "kind": "node",
+                            "id": "count-a"
+                          },
+                          "right": {
+                            "kind": "value",
+                            "value": 1
+                          }
+                        }
+                      ],
+                      "path": ["b", "fn-a", "env-a", "count-a"]
+                    }
+                  ],
+                  "step": {
+                    "line": 11,
+                    "label": "b() 已返回。控制台打印这次调用的返回值。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "count-a"
+                        }
+                      }
+                    ],
+                    "path": ["b", "fn-a", "env-a", "count-a"]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "shared-environment",
+              "label": "两个函数共享一个环境",
+              "graph": {
+                "layout": "relations",
+                "nodes": [
+                  {
+                    "id": "a",
+                    "label": "a",
+                    "kind": "variable"
+                  },
+                  {
+                    "id": "b",
+                    "label": "b",
+                    "kind": "variable"
+                  },
+                  {
+                    "id": "fn-a",
+                    "label": "first",
+                    "kind": "function"
+                  },
+                  {
+                    "id": "fn-b",
+                    "label": "second",
+                    "kind": "function"
+                  },
+                  {
+                    "id": "env-a",
+                    "label": "环境 A",
+                    "kind": "environment"
+                  },
+                  {
+                    "id": "count-a",
+                    "label": "count",
+                    "kind": "variable"
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "a",
+                    "to": "fn-a"
+                  },
+                  {
+                    "from": "fn-a",
+                    "to": "env-a"
+                  },
+                  {
+                    "from": "env-a",
+                    "to": "count-a"
+                  },
+                  {
+                    "from": "b",
+                    "to": "fn-b"
+                  },
+                  {
+                    "from": "fn-b",
+                    "to": "env-a"
+                  }
+                ]
+              },
+              "scene": {
+                "columns": [["a", "b"], ["fn-a", "fn-b"], ["env-a"]],
+                "groups": [
+                  {
+                    "container": "env-a",
+                    "members": ["count-a"]
+                  }
+                ],
+                "visibleInputs": ["start-a"],
+                "initialNodes": []
+              },
+              "code": [
+                "function createPair(start) {",
+                "  let count = start",
+                "  const first = () => ++count",
+                "  const second = () => ++count",
+                "  return [first, second]",
+                "}",
+                "const [a, b] = createPair({{start-a}})",
+                "// 按按钮决定调用顺序",
+                "console.log(a())",
+                "console.log(b())"
+              ],
+              "steps": [
+                {
+                  "line": 2,
+                  "label": "一次 createPair 调用建立环境 A 并初始化 count。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "count-a",
+                      "from": {
+                        "kind": "input",
+                        "id": "start-a"
+                      }
+                    }
+                  ],
+                  "reveal": ["env-a", "count-a"]
+                },
+                {
+                  "line": 3,
+                  "label": "第一条箭头函数表达式创建函数 A。",
+                  "actions": [],
+                  "reveal": ["fn-a"]
+                },
+                {
+                  "line": 4,
+                  "label": "第二条表达式创建不同的函数 B，它也关联环境 A。",
+                  "actions": [],
+                  "reveal": ["fn-b"]
+                },
+                {
+                  "line": 7,
+                  "label": "工厂返回两个函数。a 和 b 各持一个函数对象。",
+                  "actions": [],
+                  "reveal": ["a", "b"]
+                },
+                {
+                  "line": null,
+                  "label": "两条函数箭头汇合到了同一个环境。先猜下一次会修改哪个 count。",
+                  "actions": []
+                }
+              ],
+              "commands": [
+                {
+                  "id": "a",
+                  "button": "调用 a()",
+                  "before": [
+                    {
+                      "line": 9,
+                      "label": "从 a 找到实际调用的函数，再沿定义时关联的环境找到 count。",
+                      "actions": [],
+                      "path": ["a", "fn-a", "env-a", "count-a"]
+                    },
+                    {
+                      "line": 3,
+                      "label": "读取这个 count，加一写回，再返回新值。",
+                      "actions": [
+                        {
+                          "op": "arithmetic",
+                          "to": "count-a",
+                          "operator": "add",
+                          "left": {
+                            "kind": "node",
+                            "id": "count-a"
+                          },
+                          "right": {
+                            "kind": "value",
+                            "value": 1
+                          }
+                        }
+                      ],
+                      "path": ["a", "fn-a", "env-a", "count-a"]
+                    }
+                  ],
+                  "step": {
+                    "line": 9,
+                    "label": "a() 已返回。控制台打印这次调用的返回值。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "count-a"
+                        }
+                      }
+                    ],
+                    "path": ["a", "fn-a", "env-a", "count-a"]
+                  }
+                },
+                {
+                  "id": "b",
+                  "button": "调用 b()",
+                  "before": [
+                    {
+                      "line": 10,
+                      "label": "从 b 找到实际调用的函数，再沿定义时关联的环境找到 count。",
+                      "actions": [],
+                      "path": ["b", "fn-b", "env-a", "count-a"]
+                    },
+                    {
+                      "line": 4,
+                      "label": "读取这个 count，加一写回，再返回新值。",
+                      "actions": [
+                        {
+                          "op": "arithmetic",
+                          "to": "count-a",
+                          "operator": "add",
+                          "left": {
+                            "kind": "node",
+                            "id": "count-a"
+                          },
+                          "right": {
+                            "kind": "value",
+                            "value": 1
+                          }
+                        }
+                      ],
+                      "path": ["b", "fn-b", "env-a", "count-a"]
+                    }
+                  ],
+                  "step": {
+                    "line": 10,
+                    "label": "b() 已返回。控制台打印这次调用的返回值。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "count-a"
+                        }
+                      }
+                    ],
+                    "path": ["b", "fn-b", "env-a", "count-a"]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "stage": "experiment",
+      "block": {
+        "type": "configured-lab",
+        "id": "b6",
+        "experimentId": "loop-closure",
+        "runner": "state-steps",
+        "title": "实验 C · 循环结束后，哪个 i 还读得到？",
+        "prompt": "循环已结束。选同一个下标，分别在 var 与 let 方案调用一次。再试任意顺序。打开「逐步创建」可看清每轮函数连到了哪个环境，以及循环结束时留下的 i。",
+        "config": {
+          "graph": {
+            "layout": "relations",
+            "nodes": [
+              {
+                "id": "reader-0",
+                "label": "readers[0]",
+                "kind": "function"
+              },
+              {
+                "id": "reader-1",
+                "label": "readers[1]",
+                "kind": "function"
+              },
+              {
+                "id": "reader-2",
+                "label": "readers[2]",
+                "kind": "function"
+              },
+              {
+                "id": "loop-0",
+                "label": "外层环境",
+                "kind": "environment"
+              },
+              {
+                "id": "index-0",
+                "label": "i",
+                "kind": "variable"
+              }
+            ],
+            "edges": [
+              {
+                "from": "reader-0",
+                "to": "loop-0"
+              },
+              {
+                "from": "loop-0",
+                "to": "index-0"
+              },
+              {
+                "from": "reader-1",
+                "to": "loop-0"
+              },
+              {
+                "from": "reader-2",
+                "to": "loop-0"
+              }
+            ]
+          },
+          "inputs": [],
+          "scenarios": [
+            {
+              "id": "var",
+              "label": "var 循环",
+              "scene": {
+                "columns": [["reader-0", "reader-1", "reader-2"], ["loop-0"]],
+                "groups": [
+                  {
+                    "container": "loop-0",
+                    "members": ["index-0"]
+                  }
+                ],
+                "visibleInputs": [],
+                "initialNodes": []
+              },
+              "code": [
+                "const readers = []",
+                "for (var i = 0; i < 3; i += 1) {",
+                "  readers.push(() => i)",
+                "}",
+                "// 循环结束后，任选一个函数调用",
+                "console.log(readers[0]())",
+                "console.log(readers[1]())",
+                "console.log(readers[2]())"
+              ],
+              "steps": [
+                {
+                  "line": 3,
+                  "label": "第 1 轮创建函数，并关联 同一个外层 i。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "index-0",
+                      "from": {
+                        "kind": "value",
+                        "value": 0
+                      }
+                    }
+                  ],
+                  "path": ["reader-0", "loop-0", "index-0"],
+                  "reveal": ["reader-0", "loop-0", "index-0"]
+                },
+                {
+                  "line": 3,
+                  "label": "第 2 轮创建函数，并关联 同一个外层 i。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "index-0",
+                      "from": {
+                        "kind": "value",
+                        "value": 1
+                      }
+                    }
+                  ],
+                  "path": ["reader-1", "loop-0", "index-0"],
+                  "reveal": ["reader-1"]
+                },
+                {
+                  "line": 3,
+                  "label": "第 3 轮创建函数，并关联 同一个外层 i。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "index-0",
+                      "from": {
+                        "kind": "value",
+                        "value": 2
+                      }
+                    }
+                  ],
+                  "path": ["reader-2", "loop-0", "index-0"],
+                  "reveal": ["reader-2"]
+                },
+                {
+                  "line": 2,
+                  "label": "最后一次更新把共享的 i 写成 3，循环条件检查失败。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "index-0",
+                      "from": {
+                        "kind": "value",
+                        "value": 3
+                      }
+                    }
+                  ]
+                },
+                {
+                  "line": null,
+                  "label": "循环已结束。任选 readers 中的函数，看看它会到哪里读取 i。",
+                  "actions": []
+                }
+              ],
+              "commands": [
+                {
+                  "id": "reader-0",
+                  "button": "调用 [0]()",
+                  "before": [
+                    {
+                      "line": 6,
+                      "label": "从数组取出函数，再进入该函数。",
+                      "actions": [],
+                      "path": ["reader-0", "loop-0", "index-0"]
+                    },
+                    {
+                      "line": 3,
+                      "label": "沿函数关联的词法环境查找 i，读取绑定当前的值。",
+                      "actions": [],
+                      "path": ["reader-0", "loop-0", "index-0"]
+                    }
+                  ],
+                  "step": {
+                    "line": 6,
+                    "label": "调用已返回，控制台打印刚读到的 i。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "index-0"
+                        }
+                      }
+                    ],
+                    "path": ["reader-0", "loop-0", "index-0"]
+                  }
+                },
+                {
+                  "id": "reader-1",
+                  "button": "调用 [1]()",
+                  "before": [
+                    {
+                      "line": 7,
+                      "label": "从数组取出函数，再进入该函数。",
+                      "actions": [],
+                      "path": ["reader-1", "loop-0", "index-0"]
+                    },
+                    {
+                      "line": 3,
+                      "label": "沿函数关联的词法环境查找 i，读取绑定当前的值。",
+                      "actions": [],
+                      "path": ["reader-1", "loop-0", "index-0"]
+                    }
+                  ],
+                  "step": {
+                    "line": 7,
+                    "label": "调用已返回，控制台打印刚读到的 i。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "index-0"
+                        }
+                      }
+                    ],
+                    "path": ["reader-1", "loop-0", "index-0"]
+                  }
+                },
+                {
+                  "id": "reader-2",
+                  "button": "调用 [2]()",
+                  "before": [
+                    {
+                      "line": 8,
+                      "label": "从数组取出函数，再进入该函数。",
+                      "actions": [],
+                      "path": ["reader-2", "loop-0", "index-0"]
+                    },
+                    {
+                      "line": 3,
+                      "label": "沿函数关联的词法环境查找 i，读取绑定当前的值。",
+                      "actions": [],
+                      "path": ["reader-2", "loop-0", "index-0"]
+                    }
+                  ],
+                  "step": {
+                    "line": 8,
+                    "label": "调用已返回，控制台打印刚读到的 i。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "index-0"
+                        }
+                      }
+                    ],
+                    "path": ["reader-2", "loop-0", "index-0"]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "let",
+              "label": "let 循环",
+              "graph": {
+                "layout": "relations",
+                "nodes": [
+                  {
+                    "id": "reader-0",
+                    "label": "readers[0]",
+                    "kind": "function"
+                  },
+                  {
+                    "id": "reader-1",
+                    "label": "readers[1]",
+                    "kind": "function"
+                  },
+                  {
+                    "id": "reader-2",
+                    "label": "readers[2]",
+                    "kind": "function"
+                  },
+                  {
+                    "id": "loop-0",
+                    "label": "第 1 轮",
+                    "kind": "environment"
+                  },
+                  {
+                    "id": "index-0",
+                    "label": "i",
+                    "kind": "variable"
+                  },
+                  {
+                    "id": "loop-1",
+                    "label": "第 2 轮",
+                    "kind": "environment"
+                  },
+                  {
+                    "id": "index-1",
+                    "label": "i",
+                    "kind": "variable"
+                  },
+                  {
+                    "id": "loop-2",
+                    "label": "第 3 轮",
+                    "kind": "environment"
+                  },
+                  {
+                    "id": "index-2",
+                    "label": "i",
+                    "kind": "variable"
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "reader-0",
+                    "to": "loop-0"
+                  },
+                  {
+                    "from": "loop-0",
+                    "to": "index-0"
+                  },
+                  {
+                    "from": "reader-1",
+                    "to": "loop-1"
+                  },
+                  {
+                    "from": "loop-1",
+                    "to": "index-1"
+                  },
+                  {
+                    "from": "reader-2",
+                    "to": "loop-2"
+                  },
+                  {
+                    "from": "loop-2",
+                    "to": "index-2"
+                  }
+                ]
+              },
+              "scene": {
+                "columns": [
+                  ["reader-0", "reader-1", "reader-2"],
+                  ["loop-0", "loop-1", "loop-2"]
+                ],
+                "groups": [
+                  {
+                    "container": "loop-0",
+                    "members": ["index-0"]
+                  },
+                  {
+                    "container": "loop-1",
+                    "members": ["index-1"]
+                  },
+                  {
+                    "container": "loop-2",
+                    "members": ["index-2"]
+                  }
+                ],
+                "visibleInputs": [],
+                "initialNodes": []
+              },
+              "code": [
+                "const readers = []",
+                "for (let i = 0; i < 3; i += 1) {",
+                "  readers.push(() => i)",
+                "}",
+                "// 循环结束后，任选一个函数调用",
+                "console.log(readers[0]())",
+                "console.log(readers[1]())",
+                "console.log(readers[2]())"
+              ],
+              "steps": [
+                {
+                  "line": 3,
+                  "label": "第 1 轮创建函数，并关联 这一轮独立的 i。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "index-0",
+                      "from": {
+                        "kind": "value",
+                        "value": 0
+                      }
+                    }
+                  ],
+                  "path": ["reader-0", "loop-0", "index-0"],
+                  "reveal": ["reader-0", "loop-0", "index-0"]
+                },
+                {
+                  "line": 3,
+                  "label": "第 2 轮创建函数，并关联 这一轮独立的 i。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "index-1",
+                      "from": {
+                        "kind": "value",
+                        "value": 1
+                      }
+                    }
+                  ],
+                  "path": ["reader-1", "loop-1", "index-1"],
+                  "reveal": ["reader-1", "loop-1", "index-1"]
+                },
+                {
+                  "line": 3,
+                  "label": "第 3 轮创建函数，并关联 这一轮独立的 i。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "index-2",
+                      "from": {
+                        "kind": "value",
+                        "value": 2
+                      }
+                    }
+                  ],
+                  "path": ["reader-2", "loop-2", "index-2"],
+                  "reveal": ["reader-2", "loop-2", "index-2"]
+                },
+                {
+                  "line": 2,
+                  "label": "循环条件检查失败。已有函数仍关联创建它们时各轮的 i。",
+                  "actions": []
+                },
+                {
+                  "line": null,
+                  "label": "循环已结束。任选 readers 中的函数，看看它会到哪里读取 i。",
+                  "actions": []
+                }
+              ],
+              "commands": [
+                {
+                  "id": "reader-0",
+                  "button": "调用 [0]()",
+                  "before": [
+                    {
+                      "line": 6,
+                      "label": "从数组取出函数，再进入该函数。",
+                      "actions": [],
+                      "path": ["reader-0", "loop-0", "index-0"]
+                    },
+                    {
+                      "line": 3,
+                      "label": "沿函数关联的词法环境查找 i，读取绑定当前的值。",
+                      "actions": [],
+                      "path": ["reader-0", "loop-0", "index-0"]
+                    }
+                  ],
+                  "step": {
+                    "line": 6,
+                    "label": "调用已返回，控制台打印刚读到的 i。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "index-0"
+                        }
+                      }
+                    ],
+                    "path": ["reader-0", "loop-0", "index-0"]
+                  }
+                },
+                {
+                  "id": "reader-1",
+                  "button": "调用 [1]()",
+                  "before": [
+                    {
+                      "line": 7,
+                      "label": "从数组取出函数，再进入该函数。",
+                      "actions": [],
+                      "path": ["reader-1", "loop-1", "index-1"]
+                    },
+                    {
+                      "line": 3,
+                      "label": "沿函数关联的词法环境查找 i，读取绑定当前的值。",
+                      "actions": [],
+                      "path": ["reader-1", "loop-1", "index-1"]
+                    }
+                  ],
+                  "step": {
+                    "line": 7,
+                    "label": "调用已返回，控制台打印刚读到的 i。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "index-1"
+                        }
+                      }
+                    ],
+                    "path": ["reader-1", "loop-1", "index-1"]
+                  }
+                },
+                {
+                  "id": "reader-2",
+                  "button": "调用 [2]()",
+                  "before": [
+                    {
+                      "line": 8,
+                      "label": "从数组取出函数，再进入该函数。",
+                      "actions": [],
+                      "path": ["reader-2", "loop-2", "index-2"]
+                    },
+                    {
+                      "line": 3,
+                      "label": "沿函数关联的词法环境查找 i，读取绑定当前的值。",
+                      "actions": [],
+                      "path": ["reader-2", "loop-2", "index-2"]
+                    }
+                  ],
+                  "step": {
+                    "line": 8,
+                    "label": "调用已返回，控制台打印刚读到的 i。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "index-2"
+                        }
+                      }
+                    ],
+                    "path": ["reader-2", "loop-2", "index-2"]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "stage": "explain",
+      "block": {
+        "id": "b7",
+        "type": "explanation",
+        "title": "返回以后，谁还能找到 count？",
+        "paragraphs": [
+          [
+            {
+              "kind": "text",
+              "text": "实验 A 的 "
+            },
+            {
+              "kind": "code",
+              "text": "createCounter"
+            },
+            {
+              "kind": "text",
+              "text": " 沿用预测题的工厂结构。"
+            },
+            {
+              "kind": "text",
+              "text": "调用 "
+            },
+            {
+              "kind": "code",
+              "text": "makeCounter(0)"
+            },
+            {
+              "kind": "text",
+              "text": " 时创建环境 A，并在里面初始化 "
+            },
+            {
+              "kind": "code",
+              "text": "count"
+            },
+            {
+              "kind": "text",
+              "text": "。执行函数表达式时得到一个新的 "
+            },
+            {
+              "kind": "code",
+              "text": "next"
+            },
+            {
+              "kind": "text",
+              "text": " 函数对象，它关联当时的外层环境。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "工厂返回后，这次调用的执行上下文已经离开调用栈。"
+            },
+            {
+              "kind": "code",
+              "text": "a"
+            },
+            {
+              "kind": "text",
+              "text": " 仍然持有返回的函数。之后调用 "
+            },
+            {
+              "kind": "code",
+              "text": "a()"
+            },
+            {
+              "kind": "text",
+              "text": "，执行会从内层开始查找名字，沿外层关系在环境 A 找到 "
+            },
+            {
+              "kind": "code",
+              "text": "count"
+            },
+            {
+              "kind": "text",
+              "text": "。"
+            }
+          ],
+          [
+            {
+              "kind": "code",
+              "text": "makeCounter(10)"
+            },
+            {
+              "kind": "text",
+              "text": " 走了同样的过程，创建新的环境和新的函数对象。图中的 A 和 B 标记语义上的身份，帮助区分同名绑定。它们没有给出内存地址或引擎的存储方式。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "实验 B 中，"
+            },
+            {
+              "kind": "code",
+              "text": "b = a"
+            },
+            {
+              "kind": "text",
+              "text": " 让两个变量指向同一个函数。一次 "
+            },
+            {
+              "kind": "code",
+              "text": "createPair"
+            },
+            {
+              "kind": "text",
+              "text": " 也可以创建两个不同函数，让它们关联同一个环境。要分别数函数对象和绑定。"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "stage": "explain",
+      "block": {
+        "id": "b8",
+        "type": "code",
+        "title": "把数字存下来，还是晚些再读？",
+        "sample": {
+          "language": "javascript",
+          "source": "function prepareReading() {\n  let count = 1\n  const snapshot = count\n  const read = () => count\n  count = 3\n  return { read, snapshot }\n}\nconst result = prepareReading()\nconsole.log(result.snapshot, result.read())"
+        }
+      }
+    },
+    {
+      "stage": "explain",
+      "block": {
+        "id": "b9",
+        "type": "explanation",
+        "title": "同一个 count，可以读到后来写入的值",
+        "paragraphs": [
+          [
+            {
+              "kind": "text",
+              "text": "上例输出 "
+            },
+            {
+              "kind": "code",
+              "text": "1 3"
+            },
+            {
+              "kind": "text",
+              "text": "。"
+            },
+            {
+              "kind": "code",
+              "text": "snapshot = count"
+            },
+            {
+              "kind": "text",
+              "text": " 当场读出数字 1。"
+            },
+            {
+              "kind": "code",
+              "text": "() => count"
+            },
+            {
+              "kind": "text",
+              "text": " 创建一个函数，等调用时才去读 "
+            },
+            {
+              "kind": "code",
+              "text": "count"
+            },
+            {
+              "kind": "text",
+              "text": "。那时里面已经是 3。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "回想计数器。第二次 "
+            },
+            {
+              "kind": "code",
+              "text": "a()"
+            },
+            {
+              "kind": "text",
+              "text": " 能从 1 加到 2，靠的就是对同一个绑定的再次读取。若需要保存某一刻的数字，可以像 "
+            },
+            {
+              "kind": "code",
+              "text": "snapshot"
+            },
+            {
+              "kind": "text",
+              "text": " 一样在当时读出它。"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "stage": "explain",
+      "block": {
+        "type": "explanation",
+        "id": "b10",
+        "title": "var 的箭头汇合在同一处",
+        "paragraphs": [
+          [
+            {
+              "kind": "text",
+              "text": "三个函数执行时都沿原来的环境去读同一个 "
+            },
+            {
+              "kind": "code",
+              "text": "i"
+            },
+            {
+              "kind": "text",
+              "text": "。循环最后一次更新把这个绑定写成 3，所以先调用哪个都返回 3。"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "stage": "explain",
+      "block": {
+        "type": "explanation",
+        "id": "b11",
+        "title": "let 为每轮分别建立绑定",
+        "paragraphs": [
+          [
+            {
+              "kind": "text",
+              "text": "每轮创建的函数各自关联那一轮的 "
+            },
+            {
+              "kind": "code",
+              "text": "i"
+            },
+            {
+              "kind": "text",
+              "text": "。循环已结束，三个查找仍落在不同绑定。按 2、0、1 的顺序调用时，可以在操作历史中核对 2、0、1。"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "stage": "explain",
+      "block": {
+        "id": "b12",
+        "type": "comparison-table",
+        "title": "只换声明，查找落点就变了",
+        "headings": ["循环头", "函数创建时关联的绑定", "循环后依次读到"],
+        "rows": [
+          [
+            [
+              {
+                "kind": "code",
+                "text": "var i"
+              }
+            ],
+            [
+              {
+                "kind": "text",
+                "text": "三次循环共用一个 i。最后一次更新把它写成 3，条件检查随即失败。"
+              }
+            ],
+            [
+              {
+                "kind": "code",
+                "text": "[3, 3, 3]"
+              }
+            ]
+          ],
+          [
+            [
+              {
+                "kind": "code",
+                "text": "let i"
+              }
+            ],
+            [
+              {
+                "kind": "text",
+                "text": "这个 for 循环为各轮建立独立绑定，各函数读到的是自己那一轮的 i。"
+              }
+            ],
+            [
+              {
+                "kind": "code",
+                "text": "[0, 1, 2]"
+              }
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "stage": "explain",
+      "block": {
+        "id": "b13",
+        "type": "explanation",
+        "title": "把每个按钮的状态留在自己的实例里",
+        "paragraphs": [
+          [
+            {
+              "kind": "text",
+              "text": "页面有两块可以独立编辑的表单时，可以为每块创建自己的编辑状态，把各自的操作函数交给按钮。用 A、B、A 交错操作做验收，同时检查两边的状态。若第二块也跟着变，先检查两边是否共用了同一个绑定。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "真实页面还需要决定谁能读写状态、何时撤下监听。第 14 课将在同一套环境关系上加上这些约束。"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "stage": "build",
+      "block": {
+        "id": "b14",
+        "type": "practice",
+        "practiceId": "repair-readers",
+        "title": "独立实践：修好三个延迟读取函数",
+        "prompt": [
+          {
+            "kind": "text",
+            "text": "先写出起始代码的输出，并说明三个返回的函数都到哪里找 "
+          },
+          {
+            "kind": "code",
+            "text": "i"
+          },
+          {
+            "kind": "text",
+            "text": "。把代码改到按 2、0、1 的顺序调用时，得到 "
+          },
+          {
+            "kind": "code",
+            "text": "2 0 1"
+          },
+          {
+            "kind": "text",
+            "text": "。再挑战保留 "
+          },
+          {
+            "kind": "code",
+            "text": "var i"
+          },
+          {
+            "kind": "text",
+            "text": "，在循环体内引入一条新绑定。写出两种改法各自的查找路径。"
+          }
+        ],
+        "responseLabel": "记录预测、两种改法及查找路径",
+        "sample": {
+          "language": "javascript",
+          "source": "function makeReaders() {\n  const readers = []\n  for (var i = 0; i < 3; i += 1) {\n    readers.push(() => i)\n  }\n  return readers\n}\nconst readers = makeReaders()\nconsole.log(readers[2](), readers[0](), readers[1]())"
+        },
+        "analysis": {
+          "label": "查看参考改法与验证",
+          "body": [
+            {
+              "kind": "text",
+              "text": "原版得到 3 3 3。工厂虽已返回，三个函数仍能找到它的同一个 i。第一种把循环头改为 "
+            },
+            {
+              "kind": "code",
+              "text": "let i"
+            },
+            {
+              "kind": "text",
+              "text": "。第二种保留 var，让循环体内的块级常量 "
+            },
+            {
+              "kind": "code",
+              "text": "const index = i"
+            },
+            {
+              "kind": "text",
+              "text": " 先读取该轮的值，再让函数查找 "
+            },
+            {
+              "kind": "code",
+              "text": "index"
+            },
+            {
+              "kind": "text",
+              "text": "。两种都可按原来的调用顺序核对 2 0 1。"
+            }
+          ],
+          "sample": {
+            "language": "javascript",
+            "source": "function makeReaders() {\n  const readers = []\n  for (var i = 0; i < 3; i += 1) {\n    const index = i\n    readers.push(() => index)\n  }\n  return readers\n}\nconst readers = makeReaders()\nconsole.log(readers[2](), readers[0](), readers[1]())"
+          }
+        }
+      },
+      "objectiveIndices": [0, 1, 3]
+    },
+    {
+      "stage": "review",
+      "block": {
+        "id": "b15",
+        "type": "quiz",
+        "questionId": "question-15",
+        "title": "保存一个数字，再给函数取个别名",
+        "question": "a 刚从 makeCounter(0) 得到。先执行 const saved = a()，再执行 const alias = a。最后 console.log(alias(), saved) 打印什么？",
+        "options": [
+          {
+            "id": "choice-0",
+            "label": "1 1"
+          },
+          {
+            "id": "choice-1",
+            "label": "2 2"
+          },
+          {
+            "id": "choice-2",
+            "label": "2 1"
+          }
+        ],
+        "correctFeedback": "对。alias() 再次更新同一个 count，saved 仍是第一次返回的数字。",
+        "hint": "分别判断 saved 和 alias 保存了什么。第二次调用从哪个 count 接着加？",
+        "analysis": {
+          "label": "查看推理",
+          "body": [
+            {
+              "kind": "code",
+              "text": "const alias = a"
+            },
+            {
+              "kind": "text",
+              "text": " 让两个名字持有同一个函数。alias() 读取 count 当前的 1 并写回 2。"
+            },
+            {
+              "kind": "code",
+              "text": "const saved = a()"
+            },
+            {
+              "kind": "text",
+              "text": " 保存的是第一次调用返回的数字 1，后续调用不会改写 saved。"
+            }
+          ]
+        }
+      },
+      "correctOption": "choice-2",
+      "objectiveIndices": [1, 2]
+    },
+    {
+      "stage": "review",
+      "block": {
+        "id": "b16",
+        "type": "quiz",
+        "questionId": "question-16",
+        "title": "多一轮后会怎样？",
+        "question": "把两个循环的条件都改成 i < 4，循环结束后只调用 readers[1]()。var 版本和 let 版本分别返回什么？",
+        "options": [
+          {
+            "id": "choice-0",
+            "label": "1 和 1"
+          },
+          {
+            "id": "choice-1",
+            "label": "3 和 1"
+          },
+          {
+            "id": "choice-2",
+            "label": "4 和 1"
+          },
+          {
+            "id": "choice-3",
+            "label": "4 和 4"
+          }
+        ],
+        "correctFeedback": "对。先看调用时共享绑定的最终值，再找第二轮独立绑定。",
+        "hint": "循环结束要检查一次失败的条件。再想想第二轮从几开始。",
+        "analysis": {
+          "label": "查看推理",
+          "body": [
+            {
+              "kind": "text",
+              "text": "var 版本在最后一次更新后共用的 "
+            },
+            {
+              "kind": "code",
+              "text": "i"
+            },
+            {
+              "kind": "text",
+              "text": " 是 4。let 版本的第二个函数沿外层关系找到第二轮的 "
+            },
+            {
+              "kind": "code",
+              "text": "i"
+            },
+            {
+              "kind": "text",
+              "text": "，值仍为 1。"
+            }
+          ]
+        }
+      },
+      "correctOption": "choice-2",
+      "objectiveIndices": [3]
+    },
+    {
+      "stage": "review",
+      "block": {
+        "id": "b17",
+        "type": "summary",
+        "title": "复习与自查",
+        "points": [
+          [
+            {
+              "kind": "text",
+              "text": "画两条线：名字指向哪个函数对象？函数又关联哪个外层环境？用这张图解释工厂返回后怎样访问变量。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "圈出本次读写的绑定，再追踪其中的当前值。两次调用可能走到同一绑定，也可能走到不同实例各自的绑定。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "对延迟调用的循环，先标出函数创建时关联的绑定，再算调用当时的值。"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "stage": "review",
+      "block": {
+        "id": "b18",
+        "type": "knowledge",
+        "title": "回看名字查找与调用",
+        "links": [
+          {
+            "lessonId": "scope",
+            "label": "第 11 课 · 作用域查找从哪里开始"
+          },
+          {
+            "lessonId": "call-stack",
+            "label": "第 10 课 · 调用和返回如何改变栈"
+          }
+        ]
+      }
+    }
+  ]
+}

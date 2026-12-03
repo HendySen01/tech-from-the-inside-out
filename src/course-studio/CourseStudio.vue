@@ -13,7 +13,11 @@ import type {
 } from '../../server/course-generation/studio-history'
 import type { checkpointPreview } from '../../server/course-generation/checkpoint-preview'
 import type { z } from 'zod'
-import { provideDraftLearningScope } from '../preview/learning-scope'
+import {
+  draftClassroomUrl,
+  draftStorageKey,
+  provideDraftLearningScope,
+} from '../preview/learning-scope'
 import { javascriptContent } from '../teaching/content/javascript'
 import LessonRenderer from '../teaching/LessonRenderer.vue'
 import type {
@@ -139,13 +143,12 @@ provideDraftLearningScope(
           : '&revision=' + draft.value?.revision),
     ),
   (key) =>
-    [
-      'inside-out.studio',
-      encodeURIComponent(props.authorId),
+    draftStorageKey(
+      props.authorId,
       lessonId.value,
       partial.value?.runId ?? draft.value?.revision,
       key,
-    ].join('.'),
+    ),
 )
 const lessons = ref<Lesson[]>([])
 const allowPaid = ref(false)
@@ -1682,6 +1685,12 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
           </section>
           <div v-if="preview" class="studio-renderer">
             <a v-if="reference" :href="'#' + lessonId">返回当前课节</a>
+            <a
+              v-else-if="draft && !partial"
+              class="button secondary"
+              :href="draftClassroomUrl(lessonId, draft.revision)"
+              >在学习课堂预览此版本</a
+            >
             <LessonRenderer
               :key="preview.id + '-' + (partial?.runId ?? draft?.revision)"
               :lesson="preview"
