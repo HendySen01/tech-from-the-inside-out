@@ -553,6 +553,10 @@ test('projects only the lesson ten experiment choices and shares the teaching pr
   expect(prompt.system.split('\n').slice(0, 7)).toEqual(stableLines)
   expect(Buffer.byteLength(stableLines.join('\n'))).toBeGreaterThan(812)
   const assessment = modularPrompt(lessonTen, 'assessment', undefined, true, [])
+  expect(planPrompt.prompt.system).toContain('核对总纲目标与先修关系')
+  expect(prompt.system).toContain('按观察目标选择图解')
+  expect(assessment.prompt.system).toContain('以实际作答覆盖目标')
+  expect(assessment.prompt.system).not.toContain('按观察目标选择图解')
   const quizSchema = responsesOutputSchema(false, assessment.outputSchema)
   expect(quizSchema.required).toEqual([
     'prediction',

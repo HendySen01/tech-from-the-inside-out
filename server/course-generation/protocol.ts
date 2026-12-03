@@ -12,16 +12,15 @@ import {
 } from '../../shared/teaching/schema.ts'
 import {
   acceptedLessons,
-  componentDirectory,
   generationCatalog,
-  teachingProtocol,
   technicalReferences,
   type GenerationLesson,
 } from './catalog.ts'
+import { authoringGuidance, authoringStandard } from './authoring-standard.ts'
 import example from '../../shared/teaching/examples/scope-generation.json' with { type: 'json' }
 import { configuredExamples } from './configured-examples.ts'
 
-export const promptVersion = 'javascript-lesson-v3'
+export const promptVersion = 'javascript-lesson-v4'
 export const stages = [
   'understand',
   'predict',
@@ -619,12 +618,26 @@ export function buildPrompt(
   const blockIndex =
     prior?.lesson.blocks.findIndex(({ id }) => id === blockId) ?? -1
   if (blockId && blockIndex < 0) throw new Error('草稿中找不到指定内容块。')
+  const stage = blockId ? prior?.stages[blockIndex] : undefined
+  const block = stage ? prior?.lesson.blocks[blockIndex] : undefined
+  const guidance =
+    stage === 'experiment'
+      ? [authoringGuidance.lab]
+      : stage === 'predict' || stage === 'build'
+        ? [authoringGuidance.assessment]
+        : stage === 'review'
+          ? [authoringGuidance.body, authoringGuidance.assessment]
+          : stage
+            ? [authoringGuidance.body]
+            : Object.values(authoringGuidance)
   const system = [
     '你为 Tech from the Inside Out 编写中文 JavaScript 课件草稿。只输出一个 json 对象，不使用 Markdown 围栏。',
+    authoringStandard,
+    ...guidance,
     '用自然、准确的中文。开场给出最小场景、输入或代码，请学生先写预测。开场标题、正文、代码注释和图解都保留悬念；预测结果在实验逐步呈现，推理放在后续解释或折叠解析里。',
     '按 Understand → Predict → Experiment → Explain → Build → Review 排列，组件严格对应 allowedStageTypes。Review 至少有一块 summary。课节目标第一项逐字采用 target.objective，其余仅写独立、可观察、可练习的目标。',
     '每个 quiz、prediction 和 practice 的外层 item 必须有 objectiveIndices，按 objectives 从 0 编号。每个索引代表该题明确要求的可观察作答，整课覆盖全部目标；一项任务可以覆盖多个目标。题量由覆盖情况决定。quiz 和 prediction 另外必须有 correctOption，精确匹配本题一个 options[].id。practice 不提供此字段。',
-    'Experiment 可用获准的旧预设，或用 configured-lab 配置能力目录中支持的步骤和操作。两者都不适用时，用 concept.steps 给出可逐步验证的手工推演，并在 capabilityGaps 写明缺口。图解和示例代码不会执行脚本。只写纯文本、已注册字段、允许的操作和真实可验证的效果。',
+    'Experiment 可用获准的旧预设，或依 Schema 用 configured-lab 声明图、受限输入及受控步骤。两者都不适用时，用 concept.steps 给出可逐步验证的手工推演，并在 capabilityGaps 写明缺口。图解和示例代码不会执行脚本。只写纯文本、已注册字段、允许的操作和真实可验证的效果。',
     '实际课节链接只从 linkableLessons 选取；outline 用于解读学习顺序。尚未开放的课题可以用纯文本提及。block 和活动的临时 ID 要合理且互不冲突。',
     '单块任务保持 replacement 的环节、类型及相邻语境，目标索引沿用当前课节。参考示例只用于说明结构和教学节奏，输出内容以当前目标和本任务约束为准。',
     ...(requireConfiguredLab
@@ -633,13 +646,6 @@ export function buildPrompt(
         ]
       : []),
   ].join('\n')
-  const moduleOne = acceptedLessons.filter(({ id }) =>
-    generationCatalog.slice(0, 8).some((lesson) => lesson.id === id),
-  )
-  const reference = moduleOne.find(({ id }) => id === 'values')
-  const prerequisiteExamples = moduleOne.filter(
-    ({ id }) => id !== reference?.id && target.prerequisites.includes(id),
-  )
   const schema = blockId ? blockOutput : fullOutput
   const user = JSON.stringify({
     promptVersion,
@@ -653,30 +659,34 @@ export function buildPrompt(
         prerequisites,
       }),
     ),
-    teachingProtocol: teachingProtocol(),
-    capabilities: componentDirectory(),
-    configuredExamples: {
-      diagram: configuredExamples.inventoryTree,
-      experiment: configuredExamples.inventory,
-    },
+    configuredExamples:
+      !stage || stage === 'experiment'
+        ? {
+            diagram: configuredExamples.inventoryTree,
+            experiment: configuredExamples.inventory,
+          }
+        : undefined,
     allowedStageTypes: stageTypes,
-    acceptedModuleOneExample: reference,
-    prerequisiteExamples,
     linkableLessons: linkableLessons(target),
     technicalReferences: technicalReferences(target),
     schema: z.toJSONSchema(schema, { io: 'input', reused: 'ref' }),
-    jsonExample: blockId
-      ? {
-          schemaVersion: teachingSchemaVersion,
-          capabilityGaps: [],
-          item: example.items[1],
-        }
-      : example,
-    exampleNote:
-      '这是审查过的第 11 课结构示例。使用当前课的目标、链接白名单和实验能力。',
+    formatExample: example.items.find(
+      (item) =>
+        item.stage === (stage ?? 'predict') &&
+        (!block || item.block.type === block.type),
+    ),
     replacement:
       blockId && prior
-        ? { blockId, stage: prior.stages[blockIndex], lesson: prior.lesson }
+        ? {
+            blockId,
+            stage,
+            objectives: prior.lesson.objectives,
+            priorKnowledge: prior.lesson.priorKnowledge,
+            block,
+            adjacent: prior.lesson.blocks.filter(
+              (_, index) => Math.abs(index - blockIndex) === 1,
+            ),
+          }
         : undefined,
   })
   return {

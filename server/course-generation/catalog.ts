@@ -93,11 +93,6 @@ export type GenerationLesson = ReturnType<typeof selectLesson>
 export const acceptedLessons = javascriptContent.modules.flatMap(
   ({ lessons }) => lessons,
 )
-export const teachingProtocol = () =>
-  documentation(new URL('../../docs/教学协议.md', import.meta.url))
-export const componentDirectory = () =>
-  documentation(new URL('../../docs/教学组件能力目录.md', import.meta.url))
-
 export function technicalReferences(target: GenerationLesson) {
   const ecma = 'https://tc39.es/ecma262/multipage/'
   const references = [

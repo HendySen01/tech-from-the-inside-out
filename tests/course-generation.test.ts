@@ -55,20 +55,16 @@ test('uses the official 56-lesson plan and versioned prompt with a strict Schema
   const prompt = buildPrompt(target)
   const input = JSON.parse(prompt.user)
   expect(input.outline).toHaveLength(56)
-  expect(input.acceptedModuleOneExample.id).toBe('values')
+  expect(prompt.system).toContain('Course Authoring Standard（CAS）v1.0')
+  expect(input).not.toHaveProperty('acceptedModuleOneExample')
+  expect(input).not.toHaveProperty('teachingProtocol')
+  expect(input).not.toHaveProperty('capabilities')
   expect(input.schema.properties.items).toBeDefined()
   expect(input.schema.additionalProperties).toBe(false)
-  expect(applyOutput(JSON.stringify(input.jsonExample), target).stages).toEqual(
-    [
-      'understand',
-      'predict',
-      'experiment',
-      'explain',
-      'build',
-      'review',
-      'review',
-    ],
-  )
+  expect(input.formatExample).toMatchObject({
+    stage: 'predict',
+    block: { type: 'prediction' },
+  })
   expect(input.linkableLessons).toContainEqual({
     id: 'scope',
     title: '词法作用域',
@@ -83,9 +79,7 @@ test('uses the official 56-lesson plan and versioned prompt with a strict Schema
   expect(
     lesson09.linkableLessons.map(({ id }: { id: string }) => id),
   ).not.toContain('lesson-10')
-  expect(
-    lesson09.prerequisiteExamples.map(({ id }: { id: string }) => id),
-  ).toEqual(['check'])
+  expect(lesson09.target.prerequisites).toEqual(['check'])
 })
 
 test('creates immutable draft revisions, skips duplicates and scopes regeneration to one block', async () => {
@@ -123,9 +117,16 @@ test('creates immutable draft revisions, skips duplicates and scopes regeneratio
   await expect(
     generateDraft({ ...options, blockId, revision: 1 }),
   ).rejects.toThrow('当前草稿版本')
-  expect(buildPrompt(target, second.draft, blockId).user).not.toContain(
-    'grading',
-  )
+  const prompt = buildPrompt(target, second.draft, blockId)
+  expect(prompt.user).not.toContain('grading')
+  expect(prompt.system).toContain('以实际作答覆盖目标')
+  expect(prompt.system).not.toContain('按观察目标选择图解')
+  const input = JSON.parse(prompt.user)
+  expect(input).not.toHaveProperty('configuredExamples')
+  expect(input.replacement).not.toHaveProperty('lesson')
+  expect(
+    input.replacement.adjacent.map(({ id }: { id: string }) => id),
+  ).toEqual(['draft-js-11-b1', 'draft-js-11-b3'])
 })
 
 test('generates a fresh full revision without sending or inheriting the edited draft', async () => {

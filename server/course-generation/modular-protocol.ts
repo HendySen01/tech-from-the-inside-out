@@ -9,6 +9,7 @@ import {
   type GenerationLesson,
 } from './catalog.ts'
 import { configuredExamples } from './configured-examples.ts'
+import { authoringGuidance, authoringStandard } from './authoring-standard.ts'
 import { bodyMarkdownInstructions, parseBodyMarkdown } from './body-markdown.ts'
 import {
   arrowReturnLab,
@@ -626,6 +627,10 @@ export function modularPrompt(
     : z.toJSONSchema(schema, { io: 'input' })
   const system = [
     evidence && studioPrefix,
+    authoringStandard,
+    unit === 'body-and-lab'
+      ? authoringGuidance.body + '\n' + authoringGuidance.lab
+      : authoringGuidance[unit],
     markdown
       ? '为 Tech from the Inside Out 编写中文 JavaScript 课件。' +
         '\n' +
