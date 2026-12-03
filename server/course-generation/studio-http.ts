@@ -651,12 +651,7 @@ export function createStudioEndpoint(
                   checkpoint.provider === 'deepseek',
                 )
               } catch (error) {
-                const failure = validationFailure(error)
-                if (action.kind === 'unit-revalidate')
-                  return { passed: false, ...failure }
-                throw new Error('校订未通过模块校验。' + failure.diagnostic, {
-                  cause: error,
-                })
+                return { passed: false, ...validationFailure(error) }
               }
               if (action.kind === 'unit-revalidate') return { passed: true }
               Object.assign(checkpoint.parts, result)
@@ -693,7 +688,7 @@ export function createStudioEndpoint(
               await studioStore(tx, target, actor, action.kind).saveCheckpoint(
                 checkpoint,
               )
-              return
+              return { passed: true, saved: true }
             }
             if (action.kind === 'quality-review') {
               const draft = await store.read(action.revision)
@@ -874,6 +869,11 @@ export function createStudioEndpoint(
         }
         if (query.has('task')) return jsonError('invalid_task', 422)
         const result = await run(request.signal)
+        if (
+          action.kind === 'unit-revalidate' ||
+          action.kind === 'unit-correction'
+        )
+          return json({ result })
         return json({ saved: true, result })
       }
       return jsonError('not_found', 404)

@@ -9,28 +9,39 @@ export const traceLab = z
     stateLabel: label,
     scenarios: z
       .array(
-        z.strictObject({
-          label,
-          code: z.array(z.string().min(1).max(240)).min(1).max(32),
-          steps: z
-            .array(
-              z.strictObject({
-                line: z.number().int().min(1).max(32),
-                label: z.string().trim().min(1).max(240),
-                state: label,
-                output: z
-                  .union([
-                    label,
-                    z.number().int().min(-1000).max(1000),
-                    z.boolean(),
-                    z.strictObject({ kind: z.literal('undefined') }),
-                  ])
-                  .nullable(),
-              }),
-            )
-            .min(2)
-            .max(12),
-        }),
+        z
+          .strictObject({
+            label,
+            code: z.array(z.string().min(1).max(240)).min(1).max(32),
+            steps: z
+              .array(
+                z.strictObject({
+                  line: z.number().int().min(1).max(32),
+                  label: z.string().trim().min(1).max(240),
+                  state: label,
+                  output: z
+                    .union([
+                      label,
+                      z.number().int().min(-1000).max(1000),
+                      z.boolean(),
+                      z.strictObject({ kind: z.literal('undefined') }),
+                    ])
+                    .nullable(),
+                }),
+              )
+              .min(2)
+              .max(12),
+          })
+          .superRefine(({ code, steps }, ctx) => {
+            steps.forEach(({ line }, index) => {
+              if (line > code.length)
+                ctx.addIssue({
+                  code: 'custom',
+                  path: ['steps', index, 'line'],
+                  message: '步骤引用了不存在的源码行。',
+                })
+            })
+          }),
       )
       .min(2)
       .max(4),
@@ -38,7 +49,7 @@ export const traceLab = z
   .refine(
     ({ scenarios }) =>
       new Set(scenarios.map(({ label }) => label)).size === scenarios.length,
-    '实验方案名称须各不相同。',
+    { path: ['scenarios'], message: '实验方案名称须各不相同。' },
   )
 
 export function materializeTraceLab({

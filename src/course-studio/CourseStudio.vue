@@ -47,7 +47,6 @@ type Action =
   | { kind: LifecycleAction; revision: number; confirmedActive?: number | null }
   | KnowledgeAction
   | ({ kind: 'quality-review'; revision: number } & QualityInput)
-  | ({ kind: 'unit-correction'; runId: string } & Correction)
   | { kind: 'checkpoint-edit'; runId: string; blockId: string; text: string }
   | { kind: 'checkpoint-assemble'; runId: string }
 type QualityInput = {
@@ -56,12 +55,16 @@ type QualityInput = {
   note: string
 }
 type Correction = {
+  runId: string
   unit: Unit
   jobId: string
   attempt: number
+  original: string
   text: string
   note: string
+  saved?: boolean
 }
+type CorrectionFeedback = { title: string; detail?: string; failed?: boolean }
 type State = {
   draft?: Draft
   phase?: Phase
@@ -183,6 +186,10 @@ const runId = ref('')
 const blockId = ref('')
 const editor = ref('')
 const correction = ref<Correction>()
+const correctionFeedback = ref<CorrectionFeedback>()
+const correctionHeading = ref<HTMLElement>()
+const correctionFile = ref<HTMLInputElement>()
+const correctionLimit = 40_000
 const raw = ref<{ text: string; parseError?: string }>()
 const settings = ref<Settings>({
   provider: 'deepseek',
@@ -1054,32 +1061,20 @@ function recoverableUnit(job: Job) {
   )
     return unit
 }
-async function revalidate(
-  unit: Unit,
-  text?: string,
-  job = failedModule(unit),
-  suppliedAttempt?: number,
-) {
+async function revalidate(unit: Unit) {
+  const job = failedModule(unit)
   if (!job || !run.value) return
-  const attempt = suppliedAttempt ?? lastRawAttempt(job)
   const id = run.value.id
   busy.value = true
   error.value = ''
-  revalidation.value = ''
+  revalidation.value = '正在校验原始响应…'
   try {
-    const { result } = await api<{
-      result: { passed: boolean; validation?: string; diagnostic?: string }
-    }>(route('action'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        kind: 'unit-revalidate',
-        runId: id,
-        unit,
-        jobId: job.jobId,
-        attempt,
-        text,
-      }),
+    const { result } = await postModuleCorrection({
+      kind: 'unit-revalidate',
+      runId: id,
+      unit,
+      jobId: job.jobId,
+      attempt: lastRawAttempt(job),
     })
     if (run.value?.id === id)
       revalidation.value = result.passed
@@ -1088,7 +1083,7 @@ async function revalidate(
             .filter(Boolean)
             .join(' · ')
   } catch (cause) {
-    error.value = (cause as Error).message
+    revalidation.value = '校验失败：' + (cause as Error).message
   } finally {
     busy.value = false
   }
@@ -1098,42 +1093,172 @@ async function openCorrection(
   job = failedModule(unit),
   suppliedAttempt?: number,
 ) {
-  if (!job) return
+  if (!job || !run.value || !canEditCheckpoint.value) return
   const attempt = suppliedAttempt ?? lastRawAttempt(job)
   const target = lessonId.value
-  const selected = run.value?.id
+  const selected = run.value.id
+  busy.value = true
+  error.value = ''
   try {
     revalidation.value = ''
     const { raw } = await api<{ raw: string }>(
       route('raw', '&job=' + job.jobId + '&attempt=' + attempt),
     )
     if (lessonId.value !== target || run.value?.id !== selected) return
-    correction.value = { unit, jobId: job.jobId, attempt, text: raw, note: '' }
+    correctionFeedback.value = undefined
+    correction.value = {
+      runId: selected,
+      unit,
+      jobId: job.jobId,
+      attempt,
+      original: raw,
+      text: raw,
+      note: '',
+    }
     await nextTick()
-    document
-      .getElementById('studio-correction')
-      ?.scrollIntoView({ block: 'nearest' })
+    correctionHeading.value?.focus()
   } catch (cause) {
     error.value = (cause as Error).message
+  } finally {
+    busy.value = false
   }
 }
 function recoverJob(job: Job, attempt: number) {
   const unit = recoverableUnit(job)
   if (unit) void openCorrection(unit, job, attempt)
 }
-function revalidateCorrection() {
-  const current = correction.value
-  const job = jobs.value.find(({ jobId }) => jobId === current?.jobId)
-  if (current && job)
-    void revalidate(current.unit, current.text, job, current.attempt)
+function postModuleCorrection(
+  action: Pick<Correction, 'runId' | 'unit' | 'jobId' | 'attempt'> & {
+    kind: 'unit-revalidate' | 'unit-correction'
+    text?: string
+    note?: string
+  },
+) {
+  return api<{
+    result: {
+      passed: boolean
+      validation?: string
+      diagnostic?: string
+      saved?: boolean
+    }
+  }>(route('action'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(action),
+  })
 }
-async function saveCorrection() {
-  if (!correction.value || !run.value) return
-  await execute(
-    { kind: 'unit-correction', runId: run.value.id, ...correction.value },
-    '模块校订已保存，原始失败记录已保留',
-  )
-  if (!error.value) correction.value = undefined
+function updateCorrectionText(text: string) {
+  if (!correction.value) return
+  correction.value.text = text
+  correctionFeedback.value = undefined
+}
+function formatCorrection() {
+  if (!correction.value) return
+  try {
+    const input = correction.value.text.trim()
+    const json =
+      input.match(/^```json[ \t]*\r?\n([\s\S]*?)\r?\n```$/i)?.[1] ?? input
+    const formatted = JSON.stringify(JSON.parse(json), null, 2)
+    if (formatted.length > correctionLimit)
+      throw new Error('格式化结果超过 40000 个字符。')
+    updateCorrectionText(formatted)
+    correctionFeedback.value = { title: 'JSON 已格式化' }
+  } catch (cause) {
+    correctionFeedback.value = {
+      title: '格式化失败',
+      detail: (cause as Error).message,
+      failed: true,
+    }
+  }
+}
+async function importCorrection(event: Event) {
+  const input = event.currentTarget as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  const current = correction.value
+  if (!file || !current || !canEditCheckpoint.value) return
+  busy.value = true
+  try {
+    if (file.size > correctionLimit * 3 + 3)
+      throw new Error('文件超过模块大小限制。')
+    const text = await file.text()
+    if (!text.trim() || text.length > correctionLimit)
+      throw new Error('文件须包含 1 至 40000 个字符。')
+    if (current !== correction.value) return
+    updateCorrectionText(text)
+    correctionFeedback.value = { title: 'JSON 文件已导入', detail: file.name }
+  } catch (cause) {
+    if (current === correction.value)
+      correctionFeedback.value = {
+        title: '导入失败',
+        detail: (cause as Error).message,
+        failed: true,
+      }
+  } finally {
+    busy.value = false
+  }
+}
+async function submitCorrection(save: boolean) {
+  const current = correction.value
+  if (!current || !canEditCheckpoint.value || current.saved) return
+  const failureTitle = save ? '保存失败' : '校验失败'
+  busy.value = true
+  correctionFeedback.value = { title: save ? '正在保存…' : '正在校验…' }
+  try {
+    const { runId, unit, jobId, attempt, text, note } = current
+    const { result } = await postModuleCorrection({
+      kind: save ? 'unit-correction' : 'unit-revalidate',
+      runId,
+      unit,
+      jobId,
+      attempt,
+      text,
+      ...(save && { note }),
+    })
+    if (current !== correction.value) return
+    if (!result.passed) {
+      correctionFeedback.value = {
+        title: failureTitle,
+        detail: [validationLabel[result.validation ?? ''], result.diagnostic]
+          .filter(Boolean)
+          .join('\n'),
+        failed: true,
+      }
+      return
+    }
+    if (!save) {
+      correctionFeedback.value = {
+        title: '校验通过',
+        detail: '可以核对教学内容后保存到检查点。',
+      }
+      return
+    }
+    if (!result.saved) throw new Error('接口未返回保存确认。')
+    current.saved = true
+    correctionFeedback.value = {
+      title: '模块校订已保存',
+      detail: '正在刷新检查点和课件预览…',
+    }
+    await refresh()
+    if (current !== correction.value) return
+    tab.value = 'preview'
+    hash.value = ''
+    correctionFeedback.value = {
+      title: '模块校订已保存',
+      detail: '检查点、预览与课节进度已更新。原始生成记录已保留。',
+    }
+    await nextTick()
+    correctionHeading.value?.focus()
+  } catch (cause) {
+    if (current === correction.value)
+      correctionFeedback.value = {
+        title: current.saved ? '模块已保存，刷新失败' : failureTitle,
+        detail: (cause as Error).message,
+        failed: true,
+      }
+  } finally {
+    busy.value = false
+  }
 }
 function stageStatus(id: Unit | 'assembly') {
   const current = run.value
@@ -1369,6 +1494,134 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
             {{ item.label }}
           </button>
         </nav>
+
+        <section
+          v-if="correction"
+          id="studio-correction"
+          class="studio-panel studio-correction"
+          aria-labelledby="studio-correction-title"
+        >
+          <div class="studio-section-head">
+            <h2
+              id="studio-correction-title"
+              ref="correctionHeading"
+              tabindex="-1"
+            >
+              模块校订 ·
+              {{ units.find(({ id }) => id === correction?.unit)?.label }}
+            </h2>
+            <button
+              type="button"
+              :disabled="busy"
+              @click="correction = undefined"
+            >
+              关闭
+            </button>
+          </div>
+          <form
+            v-if="!correction.saved"
+            class="studio-fields"
+            :aria-busy="busy"
+            @submit.prevent="submitCorrection(true)"
+          >
+            <p class="studio-hint studio-break">
+              来源任务 {{ correction.jobId }}
+            </p>
+            <div class="studio-buttons">
+              <template v-if="correction.unit !== 'body'">
+                <button
+                  type="button"
+                  :disabled="busy"
+                  @click="formatCorrection"
+                >
+                  格式化 JSON
+                </button>
+                <input
+                  ref="correctionFile"
+                  type="file"
+                  accept=".json,application/json"
+                  aria-label="导入本地 JSON 文件"
+                  hidden
+                  @change="importCorrection"
+                />
+                <button
+                  type="button"
+                  :disabled="busy"
+                  @click="correctionFile?.click()"
+                >
+                  导入本地 JSON 文件
+                </button>
+              </template>
+              <button
+                type="button"
+                :disabled="busy || correction.text === correction.original"
+                @click="updateCorrectionText(correction.original)"
+              >
+                恢复原始响应
+              </button>
+            </div>
+            <label>
+              模块校订内容
+              <textarea
+                class="studio-field-code"
+                :value="correction.text"
+                :disabled="busy"
+                :maxlength="correctionLimit"
+                rows="12"
+                spellcheck="false"
+                wrap="off"
+                required
+                @input="
+                  updateCorrectionText(
+                    ($event.target as HTMLTextAreaElement).value,
+                  )
+                "
+              />
+            </label>
+            <label class="studio-correction-note">
+              校订说明
+              <textarea
+                v-model.trim="correction.note"
+                :disabled="busy"
+                rows="2"
+                maxlength="600"
+                placeholder="说明修改内容及核对依据"
+                required
+              />
+            </label>
+            <div class="studio-buttons">
+              <button
+                type="button"
+                :disabled="!canEditCheckpoint || !correction.text.trim()"
+                @click="submitCorrection(false)"
+              >
+                离线校验当前文本
+              </button>
+              <button
+                class="studio-primary"
+                type="submit"
+                :disabled="
+                  !canEditCheckpoint ||
+                  !correction.text.trim() ||
+                  !correction.note
+                "
+              >
+                保存模块校订
+              </button>
+            </div>
+          </form>
+          <div
+            v-if="correctionFeedback"
+            class="studio-message studio-correction-feedback"
+            :class="{ 'studio-error': correctionFeedback.failed }"
+            :role="correctionFeedback.failed ? 'alert' : 'status'"
+          >
+            <strong>{{ correctionFeedback.title }}</strong>
+            <p v-if="correctionFeedback.detail">
+              {{ correctionFeedback.detail }}
+            </p>
+          </div>
+        </section>
 
         <section v-if="tab === 'preview'" class="studio-work">
           <section
@@ -2123,79 +2376,39 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
                   >{{ stageStatus(unit.id) }}</small
                 >
               </div>
-              <button
-                v-if="
-                  run &&
-                  unit.id !== 'assembly' &&
-                  (isDeepSeek
-                    ? !run.completed.includes(unit.id) &&
-                      unit.id === nextUnit?.id
-                    : unit.id === 'plan' || run.completed.includes('plan'))
-                "
-                type="button"
-                :aria-label="'重新生成' + unit.label"
-                :disabled="!canResume"
-                @click="modular(run.id, unit.id)"
-              >
-                重跑
-              </button>
-              <button
-                v-if="
-                  isDeepSeek && unit.id !== 'assembly' && failedModule(unit.id)
-                "
-                type="button"
-                :disabled="!canEditCheckpoint"
-                :aria-label="'校订' + unit.label"
-                @click="openCorrection(unit.id)"
-              >
-                校订
-              </button>
+              <div class="studio-pipeline-actions">
+                <button
+                  v-if="
+                    run &&
+                    unit.id !== 'assembly' &&
+                    (isDeepSeek
+                      ? !run.completed.includes(unit.id) &&
+                        unit.id === nextUnit?.id
+                      : unit.id === 'plan' || run.completed.includes('plan'))
+                  "
+                  type="button"
+                  :aria-label="'重新生成' + unit.label"
+                  :disabled="!canResume"
+                  @click="modular(run.id, unit.id)"
+                >
+                  重跑
+                </button>
+                <button
+                  v-if="
+                    isDeepSeek &&
+                    unit.id !== 'assembly' &&
+                    failedModule(unit.id)
+                  "
+                  type="button"
+                  :disabled="!canEditCheckpoint"
+                  :aria-label="'校订' + unit.label"
+                  @click="openCorrection(unit.id)"
+                >
+                  校订
+                </button>
+              </div>
             </li>
           </ol>
-          <form
-            v-if="correction"
-            id="studio-correction"
-            class="studio-fields"
-            @submit.prevent="saveCorrection"
-          >
-            <p class="studio-hint studio-break">
-              来源任务 {{ correction.jobId }}
-            </p>
-            <label
-              >模块校订内容<textarea
-                v-model="correction.text"
-                rows="10"
-                required
-                maxlength="40000"
-              />
-            </label>
-            <label
-              >校订说明<textarea
-                v-model.trim="correction.note"
-                rows="2"
-                required
-                maxlength="600"
-              />
-            </label>
-            <div class="studio-buttons">
-              <button
-                type="button"
-                :disabled="!canEditCheckpoint || !correction.text"
-                @click="revalidateCorrection"
-              >
-                离线校验当前文本
-              </button>
-              <button
-                type="submit"
-                :disabled="!canEditCheckpoint || !correction.note"
-              >
-                保存模块校订
-              </button>
-              <button type="button" @click="correction = undefined">
-                关闭
-              </button>
-            </div>
-          </form>
           <p v-if="run?.assemblyError" class="studio-error">
             {{ run.assemblyError }}
           </p>
