@@ -193,7 +193,7 @@ function invoke(command: NonNullable<typeof scenario.value.commands>[number]) {
         </label>
       </div>
       <p v-if="inputError" role="alert">{{ inputError }}</p>
-      <div class="explore-actions" role="group" aria-label="选择要调用的函数">
+      <div class="explore-actions" role="group" aria-label="实验操作">
         <button
           v-for="command in scenario.commands"
           :key="command.id"
@@ -291,7 +291,7 @@ function invoke(command: NonNullable<typeof scenario.value.commands>[number]) {
           <p v-if="!latest" class="muted">调用后显示结果</p>
           <p v-else class="latest-return">
             <span>{{ latest.button }} →</span>
-            <code>{{ latest.result.join('，') }}</code>
+            <code>{{ latest.result.join('，') || '未打印' }}</code>
           </p>
           <output class="console-output" aria-label="最近输出">{{
             frame.output.slice(-12).join(' · ')
@@ -308,7 +308,7 @@ function invoke(command: NonNullable<typeof scenario.value.commands>[number]) {
           >
             <li v-for="entry in history.slice(-12)" :key="entry.number">
               <span>{{ entry.button }}</span><code>{{
-                entry.result.join('，')
+                entry.result.join('，') || '未打印'
               }}</code>
             </li>
           </ol>

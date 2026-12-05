@@ -100,7 +100,11 @@ const action = z.discriminatedUnion('op', [
     left: source,
     right: source,
   }),
-  z.strictObject({ op: z.literal('log'), value: source }),
+  z.strictObject({
+    op: z.literal('log'),
+    value: source,
+    when: z.optional(source),
+  }),
 ])
 const step = z.strictObject({
   line: z.nullable(z.int().check(z.gte(1), z.lte(32))),
@@ -157,7 +161,7 @@ const scenario = z.strictObject({
           ),
         }),
       )
-      .check(z.minLength(1), z.maxLength(4)),
+      .check(z.minLength(1), z.maxLength(8)),
   ),
 })
 
@@ -259,7 +263,9 @@ export const configuredLab = labShape.check(
           for (const action of step.actions) {
             const sources =
               action.op === 'log'
-                ? [action.value]
+                ? action.when
+                  ? [action.value, action.when]
+                  : [action.value]
                 : action.op === 'assign'
                   ? [action.from]
                   : [action.left, action.right]
@@ -288,6 +294,8 @@ export const configuredLab = labShape.check(
         })
         if (commands && !uniqueIds(commands))
           issue(['scenarios', index, 'commands'], '操作 ID 重复。')
+        if (!scene && commands && commands.length > 4)
+          issue(['scenarios', index, 'commands'], '简易实验最多定义 4 个操作。')
         commands?.forEach(({ before, step }, commandIndex) => {
           const path = ['scenarios', index, 'commands', commandIndex]
           const available = new Set(initialized)
@@ -406,6 +414,8 @@ export function labFrames(
   const steps: (LabScenario['steps'][number] & {
     completedCommand?: { button: string; number: number }
   })[] = [...scenario.steps, ...commandSteps]
+  let commandOutputStart = 0
+  let stepNumber = 0
   for (const {
     line,
     label,
@@ -417,11 +427,11 @@ export function labFrames(
     completedCommand,
   } of steps) {
     const active = new Set([...focus, ...(path ?? [])])
-    const outputStart = output.length
     reveal?.forEach((id) => visible?.add(id))
     for (const action of actions) {
       if (action.op === 'log') {
-        output.push(displayValue(received(read(action.value))))
+        if (!action.when || read(action.when) === true)
+          output.push(displayValue(received(read(action.value))))
         continue
       }
       active.add(action.to)
@@ -449,10 +459,16 @@ export function labFrames(
       ...(visible && { visible: new Set(visible) }),
       ...(path && { path }),
       ...(completedCommand && {
-        command: { ...completedCommand, result: output.slice(outputStart) },
+        command: {
+          ...completedCommand,
+          result: output.slice(commandOutputStart),
+        },
       }),
       ...(exception && { exception }),
     })
+    stepNumber += 1
+    if (completedCommand || stepNumber <= scenario.steps.length)
+      commandOutputStart = output.length
   }
   return frames
 }

@@ -1,0 +1,192 @@
+import { spawnSync } from 'node:child_process'
+import { expect, test } from 'vitest'
+import thirteen from '../content/author/lesson-13.json'
+import thirteenV2 from '../content/author/lesson-13-v2.json'
+import thirteenV3 from '../content/author/lesson-13-v3.json'
+import fourteen from '../content/author/lesson-14.json'
+import { selectLesson } from '../server/course-generation/catalog.ts'
+import {
+  assembleOutput,
+  draftSchema,
+} from '../server/course-generation/protocol.ts'
+import { configuredLab, labFrames } from '../shared/teaching/configured-lab.ts'
+import type { BlockOf } from '../shared/teaching/schema.ts'
+
+function run(source: string) {
+  const result = spawnSync(
+    process.execPath,
+    ['--input-type=module', '-e', source],
+    {
+      encoding: 'utf8',
+      timeout: 3000,
+    },
+  )
+  expect(result.status, result.stderr).toBe(0)
+  return result.stdout
+    .trim()
+    .split('\n')
+    .map((line) => line.trimEnd())
+}
+
+const target13 = selectLesson('javascript', '13')
+const authorDraft = (
+  content: ReturnType<typeof assembleOutput>,
+  revision: number,
+) =>
+  draftSchema.parse({
+    ...content,
+    schemaVersion: 1,
+    status: 'draft',
+    review: 'pending',
+    course: 'javascript',
+    revision,
+    createdAt: '2026-12-05T00:00:00Z',
+    authoredBy: 'Codex',
+  })
+const first = authorDraft(assembleOutput(thirteen, target13, 1), 1)
+const former = authorDraft(
+  assembleOutput(thirteenV2, target13, 2, first, true),
+  2,
+)
+const revised = assembleOutput(thirteenV3, target13, 3, former, true)
+const draft = assembleOutput(fourteen, selectLesson('javascript', '14'), 1)
+const experiment = draft.lesson.blocks.find(
+  (block): block is BlockOf<'configured-lab'> =>
+    block.type === 'configured-lab',
+)!
+const scenario = experiment.config.scenarios[0]
+
+test('repairs lesson 13 without replacing experiment identities or stable unaffected grading', () => {
+  const experimentIds = (lesson: typeof revised.lesson) =>
+    lesson.blocks.flatMap((block) =>
+      'experimentId' in block ? [block.experimentId] : [],
+    )
+  expect(experimentIds(revised.lesson)).toEqual(experimentIds(former.lesson))
+  expect(revised.grading['draft-js-13-b16-r1-q']).toBe('option-3')
+  expect(revised.grading['draft-js-13-b15-r3-q']).toBe('option-1')
+  expect(JSON.stringify(revised.lesson)).not.toContain('createCounter')
+  const prediction = revised.lesson.blocks[2] as BlockOf<'prediction'>
+  expect(run(prediction.sample.source)).toEqual(['1', '11', '2'])
+  const practice = revised.lesson.blocks[13] as BlockOf<'practice'>
+  const alternatives = [
+    practice.sample!.source.replace('var i', 'let i'),
+    practice.analysis!.sample!.source,
+  ]
+  expect(run(practice.sample!.source)).toEqual(['3 3 3'])
+  for (const source of alternatives) {
+    expect(run(source)).toEqual(['2 0 1'])
+    expect(
+      run(
+        source.replace(
+          'readers[2](), readers[0](), readers[1]()',
+          'readers[1](), readers[1](), readers[0]()',
+        ),
+      ),
+    ).toEqual(['1 1 0'])
+  }
+})
+
+test('matches actual JavaScript for arbitrary subscription histories and independent state', () => {
+  const calls = [
+    'a-publish',
+    'b-subscribe',
+    'a-subscribe',
+    'a-publish',
+    'a-unsubscribe',
+    'b-publish',
+    'a-unsubscribe',
+    'a-publish',
+    'a-subscribe',
+    'a-subscribe',
+    'a-publish',
+    'b-unsubscribe',
+    'b-publish',
+  ]
+  const oracle = [
+    ...scenario.code.slice(0, 22),
+    ...calls.map(
+      (id) =>
+        scenario.code[
+          scenario.commands!.find((command) => command.id === id)!.before![0]
+            .line! - 1
+        ],
+    ),
+    'console.log(a.count(), b.count())',
+  ]
+  const frames = labFrames(experiment.config, scenario, {}, calls)
+  const final = frames.at(-1)!
+  const independent = run(oracle.join('\n'))
+  expect(final.output.map((line) => JSON.parse(line))).toEqual(
+    independent.slice(0, -1),
+  )
+  expect(independent).toEqual([
+    'A 收到 提醒',
+    'B 收到 提醒',
+    'A 收到 提醒',
+    '4 2',
+  ])
+  expect([...final.values.entries()]).toEqual([
+    ['sent-a', 4],
+    ['subscribed-a', true],
+    ['sent-b', 2],
+    ['subscribed-b', false],
+  ])
+  const history = frames.flatMap((frame) =>
+    frame.command ? [frame.command.result] : [],
+  )
+  expect(history[7]).toEqual([])
+  expect(history[10]).toEqual(['"A 收到 提醒"'])
+  expect(history[12]).toEqual([])
+  expect(labFrames(experiment.config, scenario, {})[3].output).toEqual([])
+})
+
+test('checks guarded reads and retains outputs from before steps in completed command history', () => {
+  const config = structuredClone(experiment.config)
+  const mode = config.scenarios[0]
+  const publish = mode.commands!.find(({ id }) => id === 'a-publish')!
+  publish.before![0].actions.push({
+    op: 'log',
+    value: { kind: 'value', value: 'start' },
+  })
+  expect(configuredLab.safeParse(config).success).toBe(true)
+  expect(
+    labFrames(config, mode, {}, ['a-publish']).at(-1)?.command?.result,
+  ).toEqual(['"start"'])
+  const log = publish.step.actions[0]
+  if (log.op !== 'log') throw new Error('Expected a guarded log')
+  log.when = { kind: 'node', id: 'unknown' }
+  expect(configuredLab.safeParse(config).success).toBe(false)
+})
+
+test('validates lesson 14 prediction, grading keys, and practice from its authored examples', () => {
+  const prediction = draft.lesson.blocks[1] as BlockOf<'prediction'>
+  expect(run(prediction.sample.source)).toEqual([
+    'A 收到 打开',
+    'B 收到 继续',
+    '2 1',
+  ])
+  expect(draft.grading[prediction.questionId]).toBe('option-1')
+  const transfer = draft.lesson.blocks[7] as BlockOf<'quiz'>
+  expect(draft.grading[transfer.questionId]).toBe('option-1')
+  expect(
+    run(
+      [
+        ...scenario.code.slice(0, 22),
+        'const send = a.publish',
+        'a.subscribe(showA)',
+        'b.subscribe(showB)',
+        'a.unsubscribe()',
+        'send("提醒")',
+        'console.log(a.count(), b.count())',
+      ].join('\n'),
+    ),
+  ).toEqual(['1 0'])
+  const practice = draft.lesson.blocks[5] as BlockOf<'practice'>
+  const solution = ['旧 A 第一条', 'B 第三条', '新 A 第四条', '3 1']
+  expect(run(practice.sample!.source)).toEqual([
+    solution[0],
+    '旧 A 第二条',
+    ...solution.slice(1),
+  ])
+  expect(run(practice.analysis!.sample!.source)).toEqual(solution)
+})

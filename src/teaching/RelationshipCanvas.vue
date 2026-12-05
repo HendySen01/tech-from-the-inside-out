@@ -62,9 +62,10 @@ const geometry = computed(() => {
     if (groups.get(edge.from)?.includes(edge.to)) return []
     const from = points.get(edge.from)!
     const to = points.get(edge.to)!
-    const x1 = from.x + from.width
+    const leftward = from.x > to.x
+    const x1 = leftward ? from.x : from.x + from.width
     const y1 = from.y + from.height / 2
-    const x2 = to.x - 4
+    const x2 = leftward ? to.x + to.width + 4 : to.x - 4
     const y2 = to.y + to.height / 2
     const mid = (x1 + x2) / 2
     return [
