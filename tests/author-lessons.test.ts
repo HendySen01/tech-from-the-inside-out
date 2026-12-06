@@ -4,6 +4,7 @@ import thirteen from '../content/author/lesson-13.json'
 import thirteenV2 from '../content/author/lesson-13-v2.json'
 import thirteenV3 from '../content/author/lesson-13-v3.json'
 import fourteen from '../content/author/lesson-14.json'
+import fifteen from '../content/author/lesson-15.json'
 import { selectLesson } from '../server/course-generation/catalog.ts'
 import {
   assembleOutput,
@@ -189,4 +190,86 @@ test('validates lesson 14 prediction, grading keys, and practice from its author
     ...solution.slice(1),
   ])
   expect(run(practice.analysis!.sample!.source)).toEqual(solution)
+})
+
+test('checks the review lesson against strict JavaScript and both counter topologies', () => {
+  const { lesson, grading } = assembleOutput(
+    fifteen,
+    selectLesson('javascript', '15'),
+    1,
+  )
+  const prediction = lesson.blocks[1] as BlockOf<'prediction'>
+  expect(run(prediction.sample.source)).toEqual(['2', 'ReferenceError'])
+  expect(grading[prediction.questionId]).toBe('option-2')
+  const repairedStartup = prediction.sample.source.replace(
+    '  render(1 + 1)\n  const baseline = 10',
+    '  const baseline = 10\n  const result = render(1 + 1)\n  console.log(result)',
+  )
+  expect(run(repairedStartup)).toEqual(['2', '12'])
+
+  const lab = lesson.blocks[2] as BlockOf<'configured-lab'>
+  const calls = [
+    'a-add',
+    'b-add',
+    'a-reset',
+    'b-snapshot',
+    'b-snapshot',
+    'a-reset',
+    'a-snapshot',
+  ]
+  for (const mode of lab.config.scenarios) {
+    for (const delta of [3, -1, 0]) {
+      const commands = delta === -1 ? [...calls].reverse() : calls
+      const program = [
+        ...mode.code.slice(0, 16),
+        ...commands.map((id) => {
+          const command = mode.commands!.find((command) => command.id === id)!
+          return mode.code[command.step.line! - 1].replace(
+            '{{delta}}',
+            String(delta),
+          )
+        }),
+        'console.log(a.snapshot(), b.snapshot())',
+      ]
+      const frames = labFrames(lab.config, mode, { delta }, commands)
+      const last = frames.at(-1)!
+      const independent = run(program.join('\n'))
+      expect(last.output).toEqual(independent.slice(0, -1))
+      const counters =
+        mode.id === 'shared' ? ['count', 'count'] : ['count-a', 'count-b']
+      expect(counters.map((id) => last.values.get(id)).join(' ')).toBe(
+        independent.at(-1),
+      )
+      expect(frames.filter((frame) => frame.command)).toHaveLength(
+        commands.length,
+      )
+    }
+  }
+
+  const practice = lesson.blocks[4] as BlockOf<'practice'>
+  const broken = spawnSync(
+    process.execPath,
+    ['--input-type=module', '-e', practice.sample!.source],
+    { encoding: 'utf8', timeout: 3000 },
+  )
+  expect(broken.status).toBe(1)
+  expect(broken.stderr).toContain('Error: 5 !== 2')
+  const solution = practice.analysis!.sample!.source
+  expect(run(solution)).toEqual(['通过'])
+  expect(
+    run(
+      solution.slice(0, solution.indexOf('function check')) +
+        [
+          'const addB = b.add',
+          'function caller() {',
+          '  let count = 99',
+          '  console.log(addB(-2), a.snapshot(), b.snapshot(), count)',
+          '}',
+          'caller()',
+        ].join('\n'),
+    ),
+  ).toEqual(['0 2 0 99'])
+  expect(grading[(lesson.blocks[5] as BlockOf<'quiz'>).questionId]).toBe(
+    'option-3',
+  )
 })

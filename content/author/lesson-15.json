@@ -1,0 +1,1447 @@
+{
+  "schemaVersion": 1,
+  "durationMinutes": 35,
+  "capabilityGaps": [],
+  "objectives": [
+    "独立实现带快照和重置的计数器工厂。",
+    "沿函数定义时关联的词法环境定位读写，解释共享计数与实例隔离。",
+    "追踪实参、形参、返回值与日志，预测初始化顺序造成的异常。"
+  ],
+  "priorKnowledge": [
+    "第 09–10 课：实参、形参、返回值和函数声明。",
+    "第 11–12 课：词法作用域、遮蔽、提升与暂时性死区。",
+    "第 13–14 课：闭包、私有绑定与工厂实例。"
+  ],
+  "items": [
+    {
+      "stage": "understand",
+      "block": {
+        "type": "explanation",
+        "title": "两个面板各有一份计数吗？",
+        "paragraphs": [
+          [
+            {
+              "kind": "text",
+              "text": "两个面板统计各自处理的工单。需求是让每个面板能增加计数、取出当时的数字、恢复自己的初值。你接手的代码有两个故障：启动时会报错，一个面板的重置也可能影响另一个。先定位第一处错误，再追踪第二处的状态归属。"
+            }
+          ]
+        ],
+        "id": "b1"
+      }
+    },
+    {
+      "stage": "predict",
+      "objectiveIndices": [2],
+      "correctOption": "choice-1",
+      "block": {
+        "type": "prediction",
+        "title": "启动时执行到了哪一行？",
+        "question": "写下传给 delta 的值、render 是否返回以及两条 console.log 哪些执行。控制台依次出现什么？",
+        "options": [
+          {
+            "id": "choice-0",
+            "label": "ReferenceError"
+          },
+          {
+            "id": "choice-1",
+            "label": "2，随后是 ReferenceError"
+          },
+          {
+            "id": "choice-2",
+            "label": "2，随后是 12"
+          },
+          {
+            "id": "choice-3",
+            "label": "2，随后是 NaN"
+          }
+        ],
+        "questionId": "q2",
+        "hint": "先判断 render 能否调用，再逐行检查函数体内发生了什么。",
+        "correctFeedback": "块内的函数声明在块执行前已初始化。实参 1 + 1 得到 2，形参 delta 绑定到 2，第一条日志打印 2。随后访问尚未初始化的 baseline，抛出 ReferenceError，render 没有正常返回。catch 打印错误名。",
+        "analysis": {
+          "label": "查看参考推理",
+          "body": [
+            {
+              "kind": "text",
+              "text": "块内的函数声明在块执行前已初始化。实参 1 + 1 得到 2，形参 delta 绑定到 2，第一条日志打印 2。随后访问尚未初始化的 baseline，抛出 ReferenceError，render 没有正常返回。catch 打印错误名。"
+            }
+          ]
+        },
+        "sample": {
+          "language": "javascript",
+          "source": "try {\n  render(1 + 1)\n  const baseline = 10\n  function render(delta) {\n    console.log(delta)\n    return baseline + delta\n  }\n} catch (error) {\n  console.log(error.name)\n}"
+        },
+        "guidance": "按严格模式 ES module 推导。先记进入了哪个函数，再圈出第一次读 baseline 的位置。",
+        "id": "b2"
+      }
+    },
+    {
+      "stage": "experiment",
+      "block": {
+        "type": "configured-lab",
+        "experimentId": "counter-lab",
+        "runner": "state-steps",
+        "title": "交错操作两个工单面板",
+        "prompt": "受控模拟。先在纸上预测「A 增加 → B 增加 → A 重置 → B 取快照」的四个值，再在两个版本中各做一遍。改用 -1 或 0，交换 A、B 的先后，再试连续取两次快照。开启逐步调用，观察形参、count、返回值和外层日志分几步变化。改实参会重新开始，重置实验会恢复默认实参和空历史。",
+        "config": {
+          "graph": {
+            "layout": "relations",
+            "nodes": [
+              {
+                "id": "delta",
+                "label": "delta",
+                "kind": "parameter"
+              },
+              {
+                "id": "returned",
+                "label": "返回值",
+                "kind": "result"
+              },
+              {
+                "id": "outer",
+                "label": "模块环境",
+                "kind": "environment"
+              },
+              {
+                "id": "count",
+                "label": "count",
+                "kind": "variable"
+              },
+              {
+                "id": "env-a",
+                "label": "工厂环境 A",
+                "kind": "environment"
+              },
+              {
+                "id": "a-add",
+                "label": "a.add()",
+                "kind": "function"
+              },
+              {
+                "id": "a-snapshot",
+                "label": "a.snapshot()",
+                "kind": "function"
+              },
+              {
+                "id": "a-reset",
+                "label": "a.reset()",
+                "kind": "function"
+              },
+              {
+                "id": "env-b",
+                "label": "工厂环境 B",
+                "kind": "environment"
+              },
+              {
+                "id": "b-add",
+                "label": "b.add()",
+                "kind": "function"
+              },
+              {
+                "id": "b-snapshot",
+                "label": "b.snapshot()",
+                "kind": "function"
+              },
+              {
+                "id": "b-reset",
+                "label": "b.reset()",
+                "kind": "function"
+              }
+            ],
+            "edges": [
+              {
+                "from": "outer",
+                "to": "count",
+                "label": "绑定"
+              },
+              {
+                "from": "env-a",
+                "to": "outer",
+                "label": "外层环境"
+              },
+              {
+                "from": "a-add",
+                "to": "env-a",
+                "label": "定义环境"
+              },
+              {
+                "from": "a-snapshot",
+                "to": "env-a",
+                "label": "定义环境"
+              },
+              {
+                "from": "a-reset",
+                "to": "env-a",
+                "label": "定义环境"
+              },
+              {
+                "from": "env-b",
+                "to": "outer",
+                "label": "外层环境"
+              },
+              {
+                "from": "b-add",
+                "to": "env-b",
+                "label": "定义环境"
+              },
+              {
+                "from": "b-snapshot",
+                "to": "env-b",
+                "label": "定义环境"
+              },
+              {
+                "from": "b-reset",
+                "to": "env-b",
+                "label": "定义环境"
+              }
+            ]
+          },
+          "inputs": [
+            {
+              "id": "delta",
+              "label": "增加量（实参）",
+              "type": "integer",
+              "min": -9,
+              "max": 9,
+              "initial": 3,
+              "allowMissing": false
+            }
+          ],
+          "scenarios": [
+            {
+              "id": "shared",
+              "label": "版本 1 · count 在模块里",
+              "code": [
+                "let count = 2",
+                "function makeCounter() {",
+                "  count = 2",
+                "  function add(delta) {",
+                "    count += delta",
+                "    return count",
+                "  }",
+                "  function snapshot() { return count }",
+                "  function reset() {",
+                "    count = 2",
+                "    return count",
+                "  }",
+                "  return { add, snapshot, reset }",
+                "}",
+                "const a = makeCounter()",
+                "const b = makeCounter()",
+                "console.log(a.add({{delta}}))",
+                "console.log(a.snapshot())",
+                "console.log(a.reset())",
+                "console.log(b.add({{delta}}))",
+                "console.log(b.snapshot())",
+                "console.log(b.reset())"
+              ],
+              "graph": {
+                "layout": "relations",
+                "nodes": [
+                  {
+                    "id": "delta",
+                    "label": "delta",
+                    "kind": "parameter"
+                  },
+                  {
+                    "id": "returned",
+                    "label": "返回值",
+                    "kind": "result"
+                  },
+                  {
+                    "id": "outer",
+                    "label": "模块环境",
+                    "kind": "environment"
+                  },
+                  {
+                    "id": "count",
+                    "label": "count",
+                    "kind": "variable"
+                  },
+                  {
+                    "id": "env-a",
+                    "label": "工厂环境 A",
+                    "kind": "environment"
+                  },
+                  {
+                    "id": "a-add",
+                    "label": "a.add()",
+                    "kind": "function"
+                  },
+                  {
+                    "id": "a-snapshot",
+                    "label": "a.snapshot()",
+                    "kind": "function"
+                  },
+                  {
+                    "id": "a-reset",
+                    "label": "a.reset()",
+                    "kind": "function"
+                  },
+                  {
+                    "id": "env-b",
+                    "label": "工厂环境 B",
+                    "kind": "environment"
+                  },
+                  {
+                    "id": "b-add",
+                    "label": "b.add()",
+                    "kind": "function"
+                  },
+                  {
+                    "id": "b-snapshot",
+                    "label": "b.snapshot()",
+                    "kind": "function"
+                  },
+                  {
+                    "id": "b-reset",
+                    "label": "b.reset()",
+                    "kind": "function"
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "outer",
+                    "to": "count",
+                    "label": "绑定"
+                  },
+                  {
+                    "from": "env-a",
+                    "to": "outer",
+                    "label": "外层环境"
+                  },
+                  {
+                    "from": "a-add",
+                    "to": "env-a",
+                    "label": "定义环境"
+                  },
+                  {
+                    "from": "a-snapshot",
+                    "to": "env-a",
+                    "label": "定义环境"
+                  },
+                  {
+                    "from": "a-reset",
+                    "to": "env-a",
+                    "label": "定义环境"
+                  },
+                  {
+                    "from": "env-b",
+                    "to": "outer",
+                    "label": "外层环境"
+                  },
+                  {
+                    "from": "b-add",
+                    "to": "env-b",
+                    "label": "定义环境"
+                  },
+                  {
+                    "from": "b-snapshot",
+                    "to": "env-b",
+                    "label": "定义环境"
+                  },
+                  {
+                    "from": "b-reset",
+                    "to": "env-b",
+                    "label": "定义环境"
+                  }
+                ]
+              },
+              "scene": {
+                "columns": [
+                  ["a-add", "a-snapshot", "a-reset", "delta"],
+                  ["outer", "env-a", "env-b"],
+                  ["b-add", "b-snapshot", "b-reset", "returned"]
+                ],
+                "groups": [
+                  {
+                    "container": "outer",
+                    "members": ["count"]
+                  }
+                ],
+                "visibleInputs": ["delta"]
+              },
+              "steps": [
+                {
+                  "line": 1,
+                  "label": "模块建立 count 绑定。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "count",
+                      "from": {
+                        "kind": "value",
+                        "value": 2
+                      }
+                    }
+                  ]
+                },
+                {
+                  "line": 15,
+                  "label": "执行第 1 次 makeCounter，返回面板 A 的三个方法。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "count",
+                      "from": {
+                        "kind": "value",
+                        "value": 2
+                      }
+                    }
+                  ],
+                  "focus": ["env-a", "count"]
+                },
+                {
+                  "line": 16,
+                  "label": "执行第 2 次 makeCounter，返回面板 B 的三个方法。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "count",
+                      "from": {
+                        "kind": "value",
+                        "value": 2
+                      }
+                    }
+                  ],
+                  "focus": ["env-b", "count"]
+                }
+              ],
+              "commands": [
+                {
+                  "id": "a-add",
+                  "button": "A · 增加",
+                  "before": [
+                    {
+                      "line": 17,
+                      "label": "调用 a.add，将实参绑定到本次调用的 delta。",
+                      "actions": [
+                        {
+                          "op": "assign",
+                          "to": "delta",
+                          "from": {
+                            "kind": "input",
+                            "id": "delta"
+                          }
+                        }
+                      ],
+                      "path": ["a-add", "env-a", "outer", "count"],
+                      "focus": ["delta"]
+                    },
+                    {
+                      "line": 5,
+                      "label": "读取旧 count 和本次 delta，把和写回命中的 count。",
+                      "actions": [
+                        {
+                          "op": "arithmetic",
+                          "operator": "add",
+                          "left": {
+                            "kind": "node",
+                            "id": "count"
+                          },
+                          "right": {
+                            "kind": "node",
+                            "id": "delta"
+                          },
+                          "to": "count"
+                        }
+                      ],
+                      "path": ["a-add", "env-a", "outer", "count"]
+                    },
+                    {
+                      "line": 6,
+                      "label": "读取 count，把数字返回给调用者。",
+                      "actions": [
+                        {
+                          "op": "assign",
+                          "to": "returned",
+                          "from": {
+                            "kind": "node",
+                            "id": "count"
+                          }
+                        }
+                      ],
+                      "path": ["a-add", "env-a", "outer", "count"],
+                      "focus": ["returned"]
+                    }
+                  ],
+                  "step": {
+                    "line": 17,
+                    "label": "调用结束。外层 console.log 打印刚收到的数字。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "returned"
+                        }
+                      }
+                    ],
+                    "path": ["a-add", "env-a", "outer", "count"],
+                    "focus": ["returned"]
+                  }
+                },
+                {
+                  "id": "a-snapshot",
+                  "button": "A · 取快照",
+                  "before": [
+                    {
+                      "line": 18,
+                      "label": "进入 a.snapshot，沿箭头找到 count。",
+                      "actions": [],
+                      "path": ["a-snapshot", "env-a", "outer", "count"],
+                      "focus": []
+                    },
+                    {
+                      "line": 8,
+                      "label": "读取 count，把数字返回给调用者。",
+                      "actions": [
+                        {
+                          "op": "assign",
+                          "to": "returned",
+                          "from": {
+                            "kind": "node",
+                            "id": "count"
+                          }
+                        }
+                      ],
+                      "path": ["a-snapshot", "env-a", "outer", "count"],
+                      "focus": ["returned"]
+                    }
+                  ],
+                  "step": {
+                    "line": 18,
+                    "label": "调用结束。外层 console.log 打印刚收到的数字。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "returned"
+                        }
+                      }
+                    ],
+                    "path": ["a-snapshot", "env-a", "outer", "count"],
+                    "focus": ["returned"]
+                  }
+                },
+                {
+                  "id": "a-reset",
+                  "button": "A · 重置",
+                  "before": [
+                    {
+                      "line": 19,
+                      "label": "进入 a.reset，沿箭头找到 count。",
+                      "actions": [],
+                      "path": ["a-reset", "env-a", "outer", "count"],
+                      "focus": []
+                    },
+                    {
+                      "line": 10,
+                      "label": "把初值 2 写回命中的 count。",
+                      "actions": [
+                        {
+                          "op": "assign",
+                          "to": "count",
+                          "from": {
+                            "kind": "value",
+                            "value": 2
+                          }
+                        }
+                      ],
+                      "path": ["a-reset", "env-a", "outer", "count"]
+                    },
+                    {
+                      "line": 11,
+                      "label": "读取 count，把数字返回给调用者。",
+                      "actions": [
+                        {
+                          "op": "assign",
+                          "to": "returned",
+                          "from": {
+                            "kind": "node",
+                            "id": "count"
+                          }
+                        }
+                      ],
+                      "path": ["a-reset", "env-a", "outer", "count"],
+                      "focus": ["returned"]
+                    }
+                  ],
+                  "step": {
+                    "line": 19,
+                    "label": "调用结束。外层 console.log 打印刚收到的数字。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "returned"
+                        }
+                      }
+                    ],
+                    "path": ["a-reset", "env-a", "outer", "count"],
+                    "focus": ["returned"]
+                  }
+                },
+                {
+                  "id": "b-add",
+                  "button": "B · 增加",
+                  "before": [
+                    {
+                      "line": 20,
+                      "label": "调用 b.add，将实参绑定到本次调用的 delta。",
+                      "actions": [
+                        {
+                          "op": "assign",
+                          "to": "delta",
+                          "from": {
+                            "kind": "input",
+                            "id": "delta"
+                          }
+                        }
+                      ],
+                      "path": ["b-add", "env-b", "outer", "count"],
+                      "focus": ["delta"]
+                    },
+                    {
+                      "line": 5,
+                      "label": "读取旧 count 和本次 delta，把和写回命中的 count。",
+                      "actions": [
+                        {
+                          "op": "arithmetic",
+                          "operator": "add",
+                          "left": {
+                            "kind": "node",
+                            "id": "count"
+                          },
+                          "right": {
+                            "kind": "node",
+                            "id": "delta"
+                          },
+                          "to": "count"
+                        }
+                      ],
+                      "path": ["b-add", "env-b", "outer", "count"]
+                    },
+                    {
+                      "line": 6,
+                      "label": "读取 count，把数字返回给调用者。",
+                      "actions": [
+                        {
+                          "op": "assign",
+                          "to": "returned",
+                          "from": {
+                            "kind": "node",
+                            "id": "count"
+                          }
+                        }
+                      ],
+                      "path": ["b-add", "env-b", "outer", "count"],
+                      "focus": ["returned"]
+                    }
+                  ],
+                  "step": {
+                    "line": 20,
+                    "label": "调用结束。外层 console.log 打印刚收到的数字。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "returned"
+                        }
+                      }
+                    ],
+                    "path": ["b-add", "env-b", "outer", "count"],
+                    "focus": ["returned"]
+                  }
+                },
+                {
+                  "id": "b-snapshot",
+                  "button": "B · 取快照",
+                  "before": [
+                    {
+                      "line": 21,
+                      "label": "进入 b.snapshot，沿箭头找到 count。",
+                      "actions": [],
+                      "path": ["b-snapshot", "env-b", "outer", "count"],
+                      "focus": []
+                    },
+                    {
+                      "line": 8,
+                      "label": "读取 count，把数字返回给调用者。",
+                      "actions": [
+                        {
+                          "op": "assign",
+                          "to": "returned",
+                          "from": {
+                            "kind": "node",
+                            "id": "count"
+                          }
+                        }
+                      ],
+                      "path": ["b-snapshot", "env-b", "outer", "count"],
+                      "focus": ["returned"]
+                    }
+                  ],
+                  "step": {
+                    "line": 21,
+                    "label": "调用结束。外层 console.log 打印刚收到的数字。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "returned"
+                        }
+                      }
+                    ],
+                    "path": ["b-snapshot", "env-b", "outer", "count"],
+                    "focus": ["returned"]
+                  }
+                },
+                {
+                  "id": "b-reset",
+                  "button": "B · 重置",
+                  "before": [
+                    {
+                      "line": 22,
+                      "label": "进入 b.reset，沿箭头找到 count。",
+                      "actions": [],
+                      "path": ["b-reset", "env-b", "outer", "count"],
+                      "focus": []
+                    },
+                    {
+                      "line": 10,
+                      "label": "把初值 2 写回命中的 count。",
+                      "actions": [
+                        {
+                          "op": "assign",
+                          "to": "count",
+                          "from": {
+                            "kind": "value",
+                            "value": 2
+                          }
+                        }
+                      ],
+                      "path": ["b-reset", "env-b", "outer", "count"]
+                    },
+                    {
+                      "line": 11,
+                      "label": "读取 count，把数字返回给调用者。",
+                      "actions": [
+                        {
+                          "op": "assign",
+                          "to": "returned",
+                          "from": {
+                            "kind": "node",
+                            "id": "count"
+                          }
+                        }
+                      ],
+                      "path": ["b-reset", "env-b", "outer", "count"],
+                      "focus": ["returned"]
+                    }
+                  ],
+                  "step": {
+                    "line": 22,
+                    "label": "调用结束。外层 console.log 打印刚收到的数字。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "returned"
+                        }
+                      }
+                    ],
+                    "path": ["b-reset", "env-b", "outer", "count"],
+                    "focus": ["returned"]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "isolated",
+              "label": "版本 2 · count 在工厂里",
+              "code": [
+                "// 每次调用创建自己的计数绑定。",
+                "function makeCounter() {",
+                "  let count = 2",
+                "  function add(delta) {",
+                "    count += delta",
+                "    return count",
+                "  }",
+                "  function snapshot() { return count }",
+                "  function reset() {",
+                "    count = 2",
+                "    return count",
+                "  }",
+                "  return { add, snapshot, reset }",
+                "}",
+                "const a = makeCounter()",
+                "const b = makeCounter()",
+                "console.log(a.add({{delta}}))",
+                "console.log(a.snapshot())",
+                "console.log(a.reset())",
+                "console.log(b.add({{delta}}))",
+                "console.log(b.snapshot())",
+                "console.log(b.reset())"
+              ],
+              "graph": {
+                "layout": "relations",
+                "nodes": [
+                  {
+                    "id": "delta",
+                    "label": "delta",
+                    "kind": "parameter"
+                  },
+                  {
+                    "id": "returned",
+                    "label": "返回值",
+                    "kind": "result"
+                  },
+                  {
+                    "id": "env-a",
+                    "label": "工厂环境 A",
+                    "kind": "environment"
+                  },
+                  {
+                    "id": "count-a",
+                    "label": "count",
+                    "kind": "variable"
+                  },
+                  {
+                    "id": "a-add",
+                    "label": "a.add()",
+                    "kind": "function"
+                  },
+                  {
+                    "id": "a-snapshot",
+                    "label": "a.snapshot()",
+                    "kind": "function"
+                  },
+                  {
+                    "id": "a-reset",
+                    "label": "a.reset()",
+                    "kind": "function"
+                  },
+                  {
+                    "id": "env-b",
+                    "label": "工厂环境 B",
+                    "kind": "environment"
+                  },
+                  {
+                    "id": "count-b",
+                    "label": "count",
+                    "kind": "variable"
+                  },
+                  {
+                    "id": "b-add",
+                    "label": "b.add()",
+                    "kind": "function"
+                  },
+                  {
+                    "id": "b-snapshot",
+                    "label": "b.snapshot()",
+                    "kind": "function"
+                  },
+                  {
+                    "id": "b-reset",
+                    "label": "b.reset()",
+                    "kind": "function"
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "env-a",
+                    "to": "count-a",
+                    "label": "绑定"
+                  },
+                  {
+                    "from": "a-add",
+                    "to": "env-a",
+                    "label": "定义环境"
+                  },
+                  {
+                    "from": "a-snapshot",
+                    "to": "env-a",
+                    "label": "定义环境"
+                  },
+                  {
+                    "from": "a-reset",
+                    "to": "env-a",
+                    "label": "定义环境"
+                  },
+                  {
+                    "from": "env-b",
+                    "to": "count-b",
+                    "label": "绑定"
+                  },
+                  {
+                    "from": "b-add",
+                    "to": "env-b",
+                    "label": "定义环境"
+                  },
+                  {
+                    "from": "b-snapshot",
+                    "to": "env-b",
+                    "label": "定义环境"
+                  },
+                  {
+                    "from": "b-reset",
+                    "to": "env-b",
+                    "label": "定义环境"
+                  }
+                ]
+              },
+              "scene": {
+                "columns": [
+                  ["a-add", "a-snapshot", "a-reset", "delta"],
+                  ["env-a", "env-b"],
+                  ["b-add", "b-snapshot", "b-reset", "returned"]
+                ],
+                "groups": [
+                  {
+                    "container": "env-a",
+                    "members": ["count-a"]
+                  },
+                  {
+                    "container": "env-b",
+                    "members": ["count-b"]
+                  }
+                ],
+                "visibleInputs": ["delta"]
+              },
+              "steps": [
+                {
+                  "line": 15,
+                  "label": "执行第 1 次 makeCounter，返回面板 A 的三个方法。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "count-a",
+                      "from": {
+                        "kind": "value",
+                        "value": 2
+                      }
+                    }
+                  ],
+                  "focus": ["env-a", "count-a"]
+                },
+                {
+                  "line": 16,
+                  "label": "执行第 2 次 makeCounter，返回面板 B 的三个方法。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "count-b",
+                      "from": {
+                        "kind": "value",
+                        "value": 2
+                      }
+                    }
+                  ],
+                  "focus": ["env-b", "count-b"]
+                }
+              ],
+              "commands": [
+                {
+                  "id": "a-add",
+                  "button": "A · 增加",
+                  "before": [
+                    {
+                      "line": 17,
+                      "label": "调用 a.add，将实参绑定到本次调用的 delta。",
+                      "actions": [
+                        {
+                          "op": "assign",
+                          "to": "delta",
+                          "from": {
+                            "kind": "input",
+                            "id": "delta"
+                          }
+                        }
+                      ],
+                      "path": ["a-add", "env-a", "count-a"],
+                      "focus": ["delta"]
+                    },
+                    {
+                      "line": 5,
+                      "label": "读取旧 count 和本次 delta，把和写回命中的 count。",
+                      "actions": [
+                        {
+                          "op": "arithmetic",
+                          "operator": "add",
+                          "left": {
+                            "kind": "node",
+                            "id": "count-a"
+                          },
+                          "right": {
+                            "kind": "node",
+                            "id": "delta"
+                          },
+                          "to": "count-a"
+                        }
+                      ],
+                      "path": ["a-add", "env-a", "count-a"]
+                    },
+                    {
+                      "line": 6,
+                      "label": "读取 count，把数字返回给调用者。",
+                      "actions": [
+                        {
+                          "op": "assign",
+                          "to": "returned",
+                          "from": {
+                            "kind": "node",
+                            "id": "count-a"
+                          }
+                        }
+                      ],
+                      "path": ["a-add", "env-a", "count-a"],
+                      "focus": ["returned"]
+                    }
+                  ],
+                  "step": {
+                    "line": 17,
+                    "label": "调用结束。外层 console.log 打印刚收到的数字。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "returned"
+                        }
+                      }
+                    ],
+                    "path": ["a-add", "env-a", "count-a"],
+                    "focus": ["returned"]
+                  }
+                },
+                {
+                  "id": "a-snapshot",
+                  "button": "A · 取快照",
+                  "before": [
+                    {
+                      "line": 18,
+                      "label": "进入 a.snapshot，沿箭头找到 count。",
+                      "actions": [],
+                      "path": ["a-snapshot", "env-a", "count-a"],
+                      "focus": []
+                    },
+                    {
+                      "line": 8,
+                      "label": "读取 count，把数字返回给调用者。",
+                      "actions": [
+                        {
+                          "op": "assign",
+                          "to": "returned",
+                          "from": {
+                            "kind": "node",
+                            "id": "count-a"
+                          }
+                        }
+                      ],
+                      "path": ["a-snapshot", "env-a", "count-a"],
+                      "focus": ["returned"]
+                    }
+                  ],
+                  "step": {
+                    "line": 18,
+                    "label": "调用结束。外层 console.log 打印刚收到的数字。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "returned"
+                        }
+                      }
+                    ],
+                    "path": ["a-snapshot", "env-a", "count-a"],
+                    "focus": ["returned"]
+                  }
+                },
+                {
+                  "id": "a-reset",
+                  "button": "A · 重置",
+                  "before": [
+                    {
+                      "line": 19,
+                      "label": "进入 a.reset，沿箭头找到 count。",
+                      "actions": [],
+                      "path": ["a-reset", "env-a", "count-a"],
+                      "focus": []
+                    },
+                    {
+                      "line": 10,
+                      "label": "把初值 2 写回命中的 count。",
+                      "actions": [
+                        {
+                          "op": "assign",
+                          "to": "count-a",
+                          "from": {
+                            "kind": "value",
+                            "value": 2
+                          }
+                        }
+                      ],
+                      "path": ["a-reset", "env-a", "count-a"]
+                    },
+                    {
+                      "line": 11,
+                      "label": "读取 count，把数字返回给调用者。",
+                      "actions": [
+                        {
+                          "op": "assign",
+                          "to": "returned",
+                          "from": {
+                            "kind": "node",
+                            "id": "count-a"
+                          }
+                        }
+                      ],
+                      "path": ["a-reset", "env-a", "count-a"],
+                      "focus": ["returned"]
+                    }
+                  ],
+                  "step": {
+                    "line": 19,
+                    "label": "调用结束。外层 console.log 打印刚收到的数字。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "returned"
+                        }
+                      }
+                    ],
+                    "path": ["a-reset", "env-a", "count-a"],
+                    "focus": ["returned"]
+                  }
+                },
+                {
+                  "id": "b-add",
+                  "button": "B · 增加",
+                  "before": [
+                    {
+                      "line": 20,
+                      "label": "调用 b.add，将实参绑定到本次调用的 delta。",
+                      "actions": [
+                        {
+                          "op": "assign",
+                          "to": "delta",
+                          "from": {
+                            "kind": "input",
+                            "id": "delta"
+                          }
+                        }
+                      ],
+                      "path": ["b-add", "env-b", "count-b"],
+                      "focus": ["delta"]
+                    },
+                    {
+                      "line": 5,
+                      "label": "读取旧 count 和本次 delta，把和写回命中的 count。",
+                      "actions": [
+                        {
+                          "op": "arithmetic",
+                          "operator": "add",
+                          "left": {
+                            "kind": "node",
+                            "id": "count-b"
+                          },
+                          "right": {
+                            "kind": "node",
+                            "id": "delta"
+                          },
+                          "to": "count-b"
+                        }
+                      ],
+                      "path": ["b-add", "env-b", "count-b"]
+                    },
+                    {
+                      "line": 6,
+                      "label": "读取 count，把数字返回给调用者。",
+                      "actions": [
+                        {
+                          "op": "assign",
+                          "to": "returned",
+                          "from": {
+                            "kind": "node",
+                            "id": "count-b"
+                          }
+                        }
+                      ],
+                      "path": ["b-add", "env-b", "count-b"],
+                      "focus": ["returned"]
+                    }
+                  ],
+                  "step": {
+                    "line": 20,
+                    "label": "调用结束。外层 console.log 打印刚收到的数字。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "returned"
+                        }
+                      }
+                    ],
+                    "path": ["b-add", "env-b", "count-b"],
+                    "focus": ["returned"]
+                  }
+                },
+                {
+                  "id": "b-snapshot",
+                  "button": "B · 取快照",
+                  "before": [
+                    {
+                      "line": 21,
+                      "label": "进入 b.snapshot，沿箭头找到 count。",
+                      "actions": [],
+                      "path": ["b-snapshot", "env-b", "count-b"],
+                      "focus": []
+                    },
+                    {
+                      "line": 8,
+                      "label": "读取 count，把数字返回给调用者。",
+                      "actions": [
+                        {
+                          "op": "assign",
+                          "to": "returned",
+                          "from": {
+                            "kind": "node",
+                            "id": "count-b"
+                          }
+                        }
+                      ],
+                      "path": ["b-snapshot", "env-b", "count-b"],
+                      "focus": ["returned"]
+                    }
+                  ],
+                  "step": {
+                    "line": 21,
+                    "label": "调用结束。外层 console.log 打印刚收到的数字。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "returned"
+                        }
+                      }
+                    ],
+                    "path": ["b-snapshot", "env-b", "count-b"],
+                    "focus": ["returned"]
+                  }
+                },
+                {
+                  "id": "b-reset",
+                  "button": "B · 重置",
+                  "before": [
+                    {
+                      "line": 22,
+                      "label": "进入 b.reset，沿箭头找到 count。",
+                      "actions": [],
+                      "path": ["b-reset", "env-b", "count-b"],
+                      "focus": []
+                    },
+                    {
+                      "line": 10,
+                      "label": "把初值 2 写回命中的 count。",
+                      "actions": [
+                        {
+                          "op": "assign",
+                          "to": "count-b",
+                          "from": {
+                            "kind": "value",
+                            "value": 2
+                          }
+                        }
+                      ],
+                      "path": ["b-reset", "env-b", "count-b"]
+                    },
+                    {
+                      "line": 11,
+                      "label": "读取 count，把数字返回给调用者。",
+                      "actions": [
+                        {
+                          "op": "assign",
+                          "to": "returned",
+                          "from": {
+                            "kind": "node",
+                            "id": "count-b"
+                          }
+                        }
+                      ],
+                      "path": ["b-reset", "env-b", "count-b"],
+                      "focus": ["returned"]
+                    }
+                  ],
+                  "step": {
+                    "line": 22,
+                    "label": "调用结束。外层 console.log 打印刚收到的数字。",
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "returned"
+                        }
+                      }
+                    ],
+                    "path": ["b-reset", "env-b", "count-b"],
+                    "focus": ["returned"]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "id": "b3"
+      }
+    },
+    {
+      "stage": "explain",
+      "block": {
+        "type": "explanation",
+        "title": "先定位发生错误的读取，再定位写回",
+        "paragraphs": [
+          [
+            {
+              "kind": "text",
+              "text": "启动代码的故障发生在 return 的表达式里。提升指声明影响执行前的绑定状态。此处 render 已可调用，但从进入块到执行 const baseline 之间，baseline 处于暂时性死区。把初始化移到调用之前，再检查实参 1 + 1、返回值 12 和函数内日志 2。调用方需要保存返回值才能继续使用它。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "词法环境保存绑定，也就是名字与值的关联。add、snapshot 和 reset 各自是函数对象，调用它们会从定义处沿外层环境找 count。图中的 delta 只记录最近绑定的实参，返回值节点只记录最近一次返回。完整调用栈和一般 JavaScript 求值超出这个模拟的范围。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "模块版的两个工厂环境都能查到模块的 count。工厂版在每次调用内新建 count，查找到本实例后就结束。snapshot 返回的是当时的数字，下一次调用才会重新读取。把方法保存为别名仍会访问原来的环境。"
+            }
+          ]
+        ],
+        "id": "b4"
+      }
+    },
+    {
+      "stage": "build",
+      "objectiveIndices": [0, 1],
+      "block": {
+        "type": "practice",
+        "practiceId": "repair-counter",
+        "title": "独立修复并验证计数器工厂",
+        "prompt": [
+          {
+            "kind": "text",
+            "text": "复制完整起始代码到自己的 JavaScript 环境。先写出第一条失败断言的实际值与目标值，标出 readB 的查找路径。修复 makeCounter，保留 add、snapshot、reset 的接口。add 接收整数并返回累加结果，snapshot 返回当时的数字，reset 恢复初值 2 并返回 2。运行全部断言，预期只打印「通过」。再自己增加一条断言，确保创建第三个实例后 B 仍为 1。课堂保存作答草稿，源码请在自己的环境执行。"
+          }
+        ],
+        "responseLabel": "记录故障、修复代码和新增断言",
+        "sample": {
+          "language": "javascript",
+          "source": "let count = 2\nfunction makeCounter() {\n  count = 2\n  function add(delta) {\n    count += delta\n    return count\n  }\n  function snapshot() { return count }\n  function reset() {\n    count = 2\n    return count\n  }\n  return { add, snapshot, reset }\n}\nconst a = makeCounter()\nconst b = makeCounter()\nfunction check(actual, expected) {\n  if (actual !== expected) throw new Error(`${actual} !== ${expected}`)\n}\nconst saved = a.snapshot()\ncheck(a.add(3), 5)\nconst readB = b.snapshot\ncheck(readB(), 2)\ncheck(b.add(-1), 1)\ncheck(a.add(0), 5)\ncheck(a.reset(), 2)\ncheck(a.reset(), 2)\ncheck(readB(), 1)\ncheck(saved, 2)\ncheck(a.snapshot(), 2)\nconsole.log(\"通过\")"
+        },
+        "analysis": {
+          "label": "查看参考推理",
+          "body": [
+            {
+              "kind": "text",
+              "text": "第一条失败是 readB() 得到 5，期望 2。B 的方法经过 B 工厂环境继续读模块绑定。将 let count = 2 移入工厂后，每个方法只读写本次创建的绑定。saved 一直是数字 2，连续两次重置 A 也不会改变 B。追加 const c = makeCounter()、check(c.snapshot(), 2) 和 check(readB(), 1) 验证新建实例。"
+            }
+          ],
+          "sample": {
+            "language": "javascript",
+            "source": "function makeCounter() {\n  let count = 2\n  function add(delta) {\n    count += delta\n    return count\n  }\n  function snapshot() { return count }\n  function reset() {\n    count = 2\n    return count\n  }\n  return { add, snapshot, reset }\n}\nconst a = makeCounter()\nconst b = makeCounter()\nfunction check(actual, expected) {\n  if (actual !== expected) throw new Error(`${actual} !== ${expected}`)\n}\nconst saved = a.snapshot()\ncheck(a.add(3), 5)\nconst readB = b.snapshot\ncheck(readB(), 2)\ncheck(b.add(-1), 1)\ncheck(a.add(0), 5)\ncheck(a.reset(), 2)\ncheck(a.reset(), 2)\ncheck(readB(), 1)\ncheck(saved, 2)\ncheck(a.snapshot(), 2)\nconst c = makeCounter()\ncheck(c.snapshot(), 2)\ncheck(readB(), 1)\nconsole.log(\"通过\")"
+          }
+        },
+        "id": "b5"
+      }
+    },
+    {
+      "stage": "review",
+      "objectiveIndices": [1, 2],
+      "correctOption": "choice-2",
+      "block": {
+        "type": "quiz",
+        "title": "把增加方法交给另一个调用者",
+        "question": "工厂版中，A、B 当前都为 2。const addB = b.add。接着在一个含 let count = 99 的调用者内执行 addB(-2)。返回值、A 的快照和 B 的快照依次是多少？",
+        "options": [
+          {
+            "id": "choice-0",
+            "label": "97、2、2"
+          },
+          {
+            "id": "choice-1",
+            "label": "0、0、0"
+          },
+          {
+            "id": "choice-2",
+            "label": "0、2、0"
+          },
+          {
+            "id": "choice-3",
+            "label": "undefined、2、0"
+          }
+        ],
+        "questionId": "q6",
+        "hint": "从 addB 指向的函数出发。先写 delta，再找到该函数定义处的 count。",
+        "correctFeedback": "实参 -2 绑定到 delta。该函数在 B 的工厂调用中定义，读到 B 的 count 为 2，写回 0 并返回 0。A 仍为 2，调用者的 count 仍为 99。",
+        "analysis": {
+          "label": "查看参考推理",
+          "body": [
+            {
+              "kind": "text",
+              "text": "实参 -2 绑定到 delta。该函数在 B 的工厂调用中定义，读到 B 的 count 为 2，写回 0 并返回 0。A 仍为 2，调用者的 count 仍为 99。"
+            }
+          ]
+        },
+        "id": "b6"
+      }
+    },
+    {
+      "stage": "review",
+      "block": {
+        "type": "summary",
+        "title": "交付前再做三项检查",
+        "points": [
+          [
+            {
+              "kind": "text",
+              "text": "跟踪一次启动：函数能否调用、局部绑定能否读取、是否正常返回。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "跟踪一次调用：实参进入哪个形参、读写命中哪个环境、返回与日志各在哪里产生。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "用两个实例交错运行，覆盖负数、零、重复重置及取快照，再检查第三个实例是否有独立初值。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "按问题复习：第 09–10 课查实参与返回，第 11–12 课查词法查找与初始化，第 13–14 课查闭包和实例边界。"
+            }
+          ]
+        ],
+        "id": "b7"
+      }
+    }
+  ]
+}

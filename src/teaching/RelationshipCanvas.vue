@@ -62,11 +62,22 @@ const geometry = computed(() => {
     if (groups.get(edge.from)?.includes(edge.to)) return []
     const from = points.get(edge.from)!
     const to = points.get(edge.to)!
+    const y1 = from.y + from.height / 2
+    const y2 = to.y + to.height / 2
+    if (from.x === to.x) {
+      const side = from.x + from.width > width - 20 ? -1 : 1
+      const x = side === 1 ? from.x + from.width : from.x
+      const bend = x + 16 * side
+      return [
+        {
+          ...edge,
+          d: `M ${x} ${y1} C ${bend} ${y1}, ${bend} ${y2}, ${x + 4 * side} ${y2}`,
+        },
+      ]
+    }
     const leftward = from.x > to.x
     const x1 = leftward ? from.x : from.x + from.width
-    const y1 = from.y + from.height / 2
     const x2 = leftward ? to.x + to.width + 4 : to.x - 4
-    const y2 = to.y + to.height / 2
     const mid = (x1 + x2) / 2
     return [
       { ...edge, d: `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}` },
@@ -168,7 +179,8 @@ const edges = computed(() =>
           {{ node.label }}
         </text>
         <text :x="x + width / 2" :y="y + 34" class="node-type">
-          {{ captions[node.kind] ?? '' }}
+          {{ captions[node.kind] ?? ''
+          }}{{ frame.values.has(node.id) ? ' = ' + value(node.id) : '' }}
         </text>
         <g
           v-for="child in children.filter((child) => visible(child.node.id))"
