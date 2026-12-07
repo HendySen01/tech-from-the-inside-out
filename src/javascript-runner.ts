@@ -1,20 +1,25 @@
 import {
   javascriptExecutionLimit,
   javascriptSourceLimit,
+  javascriptTestSuiteLimit,
   type ConsoleEntry,
   type RunnerMessage,
   type RunResult,
+  type RunnerRequest,
+  type TestCaseResult,
 } from './javascript-runner-protocol'
 
 export { javascriptSourceLimit }
 
 export function startJavaScript(
-  source: string,
+  request: RunnerRequest,
   onOutput: (entry: ConsoleEntry) => void,
   onTruncated: () => void,
+  onCase?: (result: TestCaseResult) => void,
 ) {
   let stop = () => {}
   const result = new Promise<RunResult>((resolve) => {
+    const source = typeof request === 'string' ? request : request.source
     if (source.length > javascriptSourceLimit) {
       resolve({ status: 'failed', detail: '代码超过长度上限。' })
       return
@@ -55,15 +60,27 @@ export function startJavaScript(
           clearTimeout(timer)
           timer = setTimeout(
             () => finish({ status: 'timed-out' }),
-            javascriptExecutionLimit + 250,
+            (typeof request === 'string'
+              ? javascriptExecutionLimit
+              : javascriptTestSuiteLimit) + 250,
           )
-          worker.postMessage(source)
+          try {
+            worker.postMessage(request)
+          } catch {
+            finish({
+              status: 'failed',
+              detail: '运行请求无法传递给隔离运行器。',
+            })
+          }
           break
         case 'output':
           onOutput(data.entry)
           break
         case 'truncated':
           onTruncated()
+          break
+        case 'case':
+          onCase?.(data.result)
           break
         case 'result':
           finish(data.result)

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   computed,
+  defineAsyncComponent,
   nextTick,
   onMounted,
   onUnmounted,
@@ -32,6 +33,10 @@ import {
   type OfficialRelease,
 } from '../../shared/teaching/releases'
 
+const CodingChallengePreview = import.meta.env.DEV
+  ? defineAsyncComponent(() => import('./CodingChallengePreview.vue'))
+  : undefined
+
 const props = defineProps<{
   path: string
   search: string
@@ -42,6 +47,10 @@ const props = defineProps<{
 const emit = defineEmits<{ signOut: []; sessionChanged: [] }>()
 const { pageUrl, storageKey, sync } = provideLearningScope(props.user?.id, () =>
   emit('sessionChanged'),
+)
+
+const challengeId = computed(() =>
+  new URLSearchParams(props.search).get('challenge'),
 )
 
 const pages = [
@@ -303,6 +312,12 @@ onMounted(async () => {
           @lesson-change="classroomLesson = $event"
         />
         <PublishedClassroom v-else-if="page.id === 'classroom'" />
+        <component
+          v-else-if="CodingChallengePreview && challengeId !== null"
+          :is="CodingChallengePreview"
+          :key="search"
+          :challenge-id="challengeId"
+        />
         <PlaygroundPage v-else :key="search" />
       </main>
     </div>

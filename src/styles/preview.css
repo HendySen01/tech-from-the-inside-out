@@ -1643,7 +1643,7 @@ progress::-moz-progress-bar {
   pointer-events: none;
 }
 .editor-lines,
-#lab-editor {
+.lab-code-input {
   position: relative;
   padding: 12px 0;
   font: 13px/25px var(--font-code);
@@ -1662,7 +1662,7 @@ progress::-moz-progress-bar {
   color: #e2d3ff;
   background: #3c3056;
 }
-#lab-editor {
+.lab-code-input {
   display: block;
   flex: 1;
   width: 0;
@@ -1677,7 +1677,7 @@ progress::-moz-progress-bar {
   background: transparent;
   tab-size: 2;
 }
-#lab-editor:focus-visible {
+.lab-code-input:focus-visible {
   outline-offset: -2px;
 }
 .visual-body,
@@ -2037,7 +2037,7 @@ kbd {
     min-height: 190px;
   }
   .editor-lines,
-  #lab-editor {
+  .lab-code-input {
     font-size: 12px;
   }
   .lab-toolbar,

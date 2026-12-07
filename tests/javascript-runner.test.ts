@@ -3,6 +3,7 @@ import { startJavaScript } from '../src/javascript-runner'
 import {
   javascriptExecutionLimit,
   javascriptSourceLimit,
+  javascriptTestSuiteLimit,
   type RunnerMessage,
 } from '../src/javascript-runner-protocol'
 
@@ -64,4 +65,47 @@ test('enforces source length, startup deadline and hard execution watchdog', asy
   await vi.advanceTimersByTimeAsync(javascriptExecutionLimit + 250)
   expect(await execution.result).toEqual({ status: 'timed-out' })
   expect(TestWorker.latest.terminate).toHaveBeenCalledTimes(1)
+})
+
+test('uses a suite watchdog and preserves completed cases when a test run is stopped', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('Worker', TestWorker)
+  const plan = {
+    schemaVersion: 1 as const,
+    entry: 'solve',
+    tests: [],
+  }
+  const onCase = vi.fn()
+  const run = startJavaScript(
+    { source: 'function solve() {}', plan },
+    vi.fn(),
+    vi.fn(),
+    onCase,
+  )
+  const worker = TestWorker.latest
+  worker.send({ type: 'ready' })
+  expect(worker.postMessage).toHaveBeenCalledExactlyOnceWith({
+    source: 'function solve() {}',
+    plan,
+  })
+  worker.send({ type: 'case', result: { id: 'done', status: 'passed' } })
+  await vi.advanceTimersByTimeAsync(javascriptExecutionLimit + 250)
+  expect(worker.terminate).not.toHaveBeenCalled()
+  run.stop()
+  expect(await run.result).toEqual({ status: 'stopped' })
+  worker.send({ type: 'case', result: { id: 'ignored', status: 'passed' } })
+  expect(onCase).toHaveBeenCalledExactlyOnceWith({
+    id: 'done',
+    status: 'passed',
+  })
+
+  const timeout = startJavaScript(
+    { source: '', plan },
+    vi.fn(),
+    vi.fn(),
+    onCase,
+  )
+  TestWorker.latest.send({ type: 'ready' })
+  await vi.advanceTimersByTimeAsync(javascriptTestSuiteLimit + 250)
+  expect(await timeout.result).toEqual({ status: 'timed-out' })
 })

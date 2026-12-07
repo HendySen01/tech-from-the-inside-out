@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import SimulationDiagram from '../components/SimulationDiagram.vue'
+import LabCodeEditor from '../components/LabCodeEditor.vue'
+import JavaScriptConsole from '../components/JavaScriptConsole.vue'
 import UiIcon from '../components/UiIcon.vue'
 import { learningTextLimit } from '../../shared/learning'
 import { javascriptSourceLimit, startJavaScript } from '../javascript-runner'
@@ -15,6 +17,7 @@ import {
 import { useLearningScope } from './learning-scope'
 
 const { sync } = useLearningScope()
+const devPreview = import.meta.env.DEV
 const linkedPreset = presetIds.find(
   (id) => id === new URLSearchParams(location.search).get('preset'),
 )
@@ -38,7 +41,6 @@ const javascriptSource = ref<string>()
 const editorSource = computed(() =>
   isJavaScript.value ? (javascriptSource.value ?? source.value) : source.value,
 )
-const numberedLines = computed(() => editorSource.value.split('\n').length)
 const javascriptOutput = ref<ConsoleEntry[]>([])
 const outputTruncated = ref(false)
 const javascriptResult = ref<RunResult>()
@@ -61,9 +63,7 @@ const executionStatus = computed(() => {
       return '等待执行。'
   }
 })
-const lineNumbers = ref<HTMLElement>()
-const editor = ref<HTMLTextAreaElement>()
-const editorScroll = ref(0)
+const editor = ref<InstanceType<typeof LabCodeEditor>>()
 const grid = ref<HTMLElement>()
 const editorSize = ref(54)
 const visualSize = ref(71)
@@ -178,9 +178,7 @@ function toggleRun() {
 function resetPlayback() {
   pause()
   step.value = 0
-  if (editor.value) editor.value.scrollTop = 0
-  editorScroll.value = 0
-  if (lineNumbers.value) lineNumbers.value.scrollTop = 0
+  editor.value?.resetScroll()
 }
 
 function recordPosition() {
@@ -203,25 +201,19 @@ function reset() {
   selectPreset()
 }
 
-function edit(event: Event) {
-  const target = event.target as HTMLTextAreaElement
+function edit(value: string) {
   if (isJavaScript.value) {
-    javascriptSource.value = target.value
+    javascriptSource.value = value
     return
   }
   pause()
   step.value = 0
   if (sync) {
-    sync.set({ kind: 'draft', preset: selected.value, text: target.value })
+    sync.set({ kind: 'draft', preset: selected.value, text: value })
     recordPosition()
   } else {
-    guestSource.value = target.value
+    guestSource.value = value
   }
-}
-
-function syncLines(event: Event) {
-  editorScroll.value = (event.target as HTMLTextAreaElement).scrollTop
-  if (lineNumbers.value) lineNumbers.value.scrollTop = editorScroll.value
 }
 
 function changeMode() {
@@ -280,6 +272,12 @@ if (sync) {
     <p class="eyebrow"><UiIcon name="playground" /> JAVASCRIPT WORKBENCH</p>
     <h1 id="project-title">代码实验室</h1>
     <p>逐步观察教学预设，或在隔离环境中运行自己的 JavaScript。</p>
+    <a
+      v-if="devPreview"
+      class="button"
+      href="/preview/playground?challenge=nested-copy"
+      >打开编程练习预览</a
+    >
   </header>
 
   <section class="panel lab" aria-label="JavaScript 实验工作区">
@@ -361,52 +359,24 @@ if (sync) {
           <h2 id="editor-title"><UiIcon name="code" /> experiment.js</h2>
           <span class="mono muted">JavaScript</span>
         </div>
-        <div class="editor-area">
-          <div
-            v-if="step"
-            class="execution-highlight"
-            aria-hidden="true"
-            :style="{ '--step-offset': (line - 1) * 25 - editorScroll + 'px' }"
-          />
-          <div ref="lineNumbers" class="editor-lines" aria-hidden="true">
-            <div v-if="isJavaScript" class="javascript-line-numbers">
-              {{
-                Array.from({ length: numberedLines }, (_, i) => i + 1).join(
-                  '\n',
-                )
-              }}
-            </div>
-            <div
-              v-for="number in isJavaScript ? 0 : numberedLines"
-              :key="number"
-              :class="{ 'current-line': number === line }"
-            >
-              {{ number }}
-            </div>
-          </div>
-          <textarea
-            id="lab-editor"
-            ref="editor"
-            aria-labelledby="editor-title"
-            aria-describedby="simulation-info"
-            :value="editorSource"
-            :maxlength="
-              isJavaScript
-                ? javascriptSourceLimit
-                : sync
-                  ? learningTextLimit
-                  : undefined
-            "
-            spellcheck="false"
-            autocomplete="off"
-            autocapitalize="off"
-            wrap="off"
-            @input="edit"
-            @scroll="syncLines"
-            @keydown.ctrl.enter.prevent="runFromEditor"
-            @keydown.meta.enter.prevent="runFromEditor"
-          />
-        </div>
+        <LabCodeEditor
+          id="lab-editor"
+          ref="editor"
+          labelledby="editor-title"
+          describedby="simulation-info"
+          :source="editorSource"
+          :line="step ? line : undefined"
+          :limit="
+            isJavaScript
+              ? javascriptSourceLimit
+              : sync
+                ? learningTextLimit
+                : undefined
+          "
+          :plain-numbers="isJavaScript"
+          @edit="edit"
+          @run="runFromEditor"
+        />
       </section>
 
       <div
@@ -461,17 +431,12 @@ if (sync) {
             isJavaScript ? '真实执行' : '模拟结果'
           }}</span>
         </div>
-        <div v-if="isJavaScript" class="console-body javascript-console">
-          <p class="javascript-status" role="status">{{ executionStatus }}</p>
-          <p
-            v-for="(entry, index) in javascriptOutput"
-            :key="index"
-            class="javascript-entry"
-          >
-            <strong>{{ entry.level }}</strong> {{ entry.text }}
-          </p>
-          <p v-if="outputTruncated">已达到输出上限，其余输出已省略。</p>
-        </div>
+        <JavaScriptConsole
+          v-if="isJavaScript"
+          :entries="javascriptOutput"
+          :truncated="outputTruncated"
+          :status="executionStatus"
+        />
         <div v-else class="console-body" role="status">
           <p v-if="frame?.output" class="console-result">
             <span aria-hidden="true">›</span> {{ frame.output }}

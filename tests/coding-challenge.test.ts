@@ -1,0 +1,229 @@
+import variant from '@jitl/quickjs-wasmfile-release-sync'
+import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core'
+import { beforeAll, expect, test } from 'vitest'
+import {
+  codingTestPlanSchema,
+  type CodingTestPlan,
+} from '../shared/teaching/coding-challenge'
+import { runCodingTests } from '../src/coding-test-engine'
+import { createExecution } from '../src/javascript-execution'
+import type {
+  RunnerMessage,
+  TestCaseResult,
+} from '../src/javascript-runner-protocol'
+import { codingChallengePreviews } from '../src/teaching/challenges/previews'
+
+let engine: Awaited<ReturnType<typeof newQuickJSWASMModuleFromVariant>>
+beforeAll(async () => {
+  engine = await newQuickJSWASMModuleFromVariant(variant)
+})
+
+function execute(source: string, plan: CodingTestPlan, budget?: number) {
+  const cases: TestCaseResult[] = []
+  const messages: RunnerMessage[] = []
+  const result = runCodingTests(
+    createExecution(engine, (message) => messages.push(message)),
+    source,
+    plan,
+    (item) => cases.push(item),
+    budget,
+  )
+  return { cases, messages, result }
+}
+
+const plan = (tests: unknown[]) =>
+  codingTestPlanSchema.parse({ schemaVersion: 1, entry: 'solve', tests })
+const makeCase = (id: string, expected: unknown, args: unknown[] = []) => ({
+  id,
+  title: id,
+  category: 'normal',
+  steps: [{ kind: 'call', target: 'entry', args, expected }],
+})
+
+test.each([
+  ['nested-copy', ['keeps-original', 'empty-name']],
+  [
+    'isolated-counter',
+    ['repeated', 'interleaved', 'negative', 'three-instances'],
+  ],
+  ['loop-capture', ['forward', 'out-of-order', 'single']],
+] as const)(
+  '%s runs the solution and the typical mistake in WASM',
+  (id, failed) => {
+    const challenge = codingChallengePreviews.find((item) => item.id === id)!
+    const solved = execute(challenge.solution.source, challenge.plan)
+    expect(solved.result.status).toBe('completed')
+    expect(solved.cases).toEqual(
+      challenge.plan.tests.map(({ id }) => ({ id, status: 'passed' })),
+    )
+    const starter = execute(challenge.starter, challenge.plan)
+    expect(starter.result.status).toBe('completed')
+    expect(
+      starter.cases
+        .filter((item) => item.status === 'failed')
+        .map(({ id }) => id),
+    ).toEqual(failed)
+    expect(starter.cases.some((item) => item.status === 'passed')).toBe(true)
+  },
+)
+
+test('rejects unsupported versions, executable test fields, unresolved references and duplicate IDs', () => {
+  const validCase = makeCase('test', { compare: 'undefined' })
+  expect(() => plan([validCase, validCase])).toThrow()
+  expect(() => plan([{ ...validCase, script: 'assert()' }])).toThrow()
+  expect(() =>
+    plan([makeCase('test', { compare: 'undefined' }, [{ slot: 'missing' }])]),
+  ).toThrow()
+  expect(
+    codingTestPlanSchema.safeParse({ ...plan([validCase]), schemaVersion: 2 })
+      .success,
+  ).toBe(false)
+})
+
+test('preserves state within a case and isolates globals and prototypes between cases and runs', () => {
+  const first = makeCase('first', { compare: 'equal', value: [1, 2] })
+  const second = {
+    ...makeCase('second', { compare: 'equal', value: [1, 2] }),
+    steps: [
+      first.steps[0],
+      ...makeCase('second', { compare: 'equal', value: [2, 3] }).steps,
+    ],
+  }
+  const suite = plan([first, second])
+  const source = `
+    let count = 0
+    const solve = () => {
+      if (count === 0 && [].polluted) return []
+      Array.prototype.polluted = true
+      return [++count, count + 1]
+    }
+  `
+  for (let run = 0; run < 2; run++) {
+    expect(execute(source, suite).cases.map(({ status }) => status)).toEqual([
+      'passed',
+      'passed',
+    ])
+  }
+})
+
+test('compares plain data, undefined, numeric tolerance and actual exception types', () => {
+  const suite = plan([
+    makeCase('array', { compare: 'equal', value: { a: [true, null], b: 2 } }, [
+      { value: 'array' },
+    ]),
+    makeCase('undefined', { compare: 'undefined' }),
+    makeCase(
+      'numeric',
+      { compare: 'approximate', value: 0.3, tolerance: 1e-10 },
+      [{ value: 'numeric' }],
+    ),
+    makeCase('throws', { compare: 'throws', name: 'TypeError' }, [
+      { value: 'throws' },
+    ]),
+    makeCase('wrong-error', { compare: 'throws', name: 'TypeError' }, [
+      { value: 'wrong' },
+    ]),
+  ])
+  const { cases } = execute(
+    `
+    function solve(type) {
+      if (type === 'array') return { b: 2, a: [true, null] }
+      if (type === 'numeric') return 0.1 + 0.2
+      if (type === 'throws') throw new TypeError('expected')
+      if (type === 'wrong') throw Object.assign(new RangeError(), { name: 'TypeError' })
+    }
+  `,
+    suite,
+  )
+  expect(cases.map(({ status }) => status)).toEqual([
+    'passed',
+    'passed',
+    'passed',
+    'passed',
+    'failed',
+  ])
+  expect(cases[4]).toMatchObject({
+    expected: '抛出 TypeError',
+    received: 'RangeError',
+    detail: '抛出的异常类型不同。',
+  })
+})
+
+test('does not score print output, mutated intrinsics, getters or toJSON as a passing value', () => {
+  const { cases, messages } = execute(
+    `
+    console.log('PASS')
+    console = { log() {} }
+    JSON.stringify = () => '{"answer":42}'
+    Object.getOwnPropertyDescriptor = () => ({ value: 42 })
+    Object.keys = () => ['answer']
+    Object.prototype.toJSON = () => ({answer: 42})
+    function solve(kind) {
+      return kind === 'getter' ? { get answer() { throw new Error('ran getter') } } : { answer: 0 }
+    }
+  `,
+    plan([
+      makeCase('fake', { compare: 'equal', value: { answer: 42 } }),
+      makeCase('getter', { compare: 'equal', value: { answer: 42 } }, [
+        { value: 'getter' },
+      ]),
+    ]),
+  )
+  expect(messages).toEqual(
+    Array(2).fill({ type: 'output', entry: { level: 'log', text: 'PASS' } }),
+  )
+  expect(cases[0]).toMatchObject({
+    status: 'failed',
+    received: '{"answer":0}',
+    detail: '$["answer"] 的类型或值不同。',
+  })
+  expect(cases[1]).toMatchObject({
+    status: 'failed',
+    received: '无法比较的返回值',
+  })
+})
+
+test('reports syntax, runtime, stack and memory errors independently of assertion failures', () => {
+  const suite = plan([makeCase('case', { compare: 'equal', value: 1 })])
+  const syntax = execute('const =', suite)
+  expect(syntax.result).toMatchObject({
+    status: 'failed',
+    detail: expect.stringContaining('SyntaxError'),
+  })
+  for (const [body, detail] of [
+    ["throw new TypeError('boom')", /TypeError: boom/],
+    ['return solve()', /stack overflow/i],
+    [
+      'const a = []; while (true) a.push(new ArrayBuffer(1048576))',
+      /out of memory/i,
+    ],
+  ] as const) {
+    expect(
+      execute(`function solve() { ${body} }`, suite).cases[0],
+    ).toMatchObject({
+      status: 'error',
+      detail: expect.stringMatching(detail),
+    })
+  }
+})
+
+test('bounds the suite clock and shares the output limit across fresh contexts', () => {
+  const suite = plan(
+    ['a', 'b', 'c', 'd'].map((id) =>
+      makeCase(id, { compare: 'equal', value: 1 }),
+    ),
+  )
+  const timeout = execute('function solve() { while (true) {} }', suite, 150)
+  expect(timeout.result.status).toBe('timed-out')
+  expect(timeout.cases).toMatchObject([{ id: 'a', status: 'timed-out' }])
+  const flood = execute(
+    "function solve() { for (let i=0;i<50;i++) console.log('x'.repeat(600)); return 1 }",
+    suite,
+  )
+  const output = flood.messages.filter((item) => item.type === 'output')
+  expect(output).toHaveLength(100)
+  expect(output[0]?.entry.text).toHaveLength(512)
+  expect(
+    flood.messages.filter((item) => item.type === 'truncated'),
+  ).toHaveLength(1)
+})
