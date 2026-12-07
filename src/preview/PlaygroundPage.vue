@@ -3,6 +3,8 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import SimulationDiagram from '../components/SimulationDiagram.vue'
 import UiIcon from '../components/UiIcon.vue'
 import { learningTextLimit } from '../../shared/learning'
+import { javascriptSourceLimit, startJavaScript } from '../javascript-runner'
+import type { ConsoleEntry, RunResult } from '../javascript-runner-protocol'
 import {
   presetIds,
   frameLine,
@@ -30,6 +32,35 @@ const lastRun = computed(
 )
 const step = ref(0)
 const running = ref(false)
+const mode = ref<'simulation' | 'javascript'>('simulation')
+const isJavaScript = computed(() => mode.value === 'javascript')
+const javascriptSource = ref<string>()
+const editorSource = computed(() =>
+  isJavaScript.value ? (javascriptSource.value ?? source.value) : source.value,
+)
+const numberedLines = computed(() => editorSource.value.split('\n').length)
+const javascriptOutput = ref<ConsoleEntry[]>([])
+const outputTruncated = ref(false)
+const javascriptResult = ref<RunResult>()
+const executing = ref(false)
+let activeRun: ReturnType<typeof startJavaScript> | undefined
+const executionStatus = computed(() => {
+  if (executing.value) return '执行中…'
+  switch (javascriptResult.value?.status) {
+    case 'completed':
+      return '执行完成。'
+    case 'failed':
+      return javascriptResult.value.detail || '执行异常。'
+    case 'timed-out':
+      return '执行超时，已终止。'
+    case 'stopped':
+      return '已终止执行。'
+    case 'unavailable':
+      return '隔离运行器未能启动，请重试。'
+    default:
+      return '等待执行。'
+  }
+})
 const lineNumbers = ref<HTMLElement>()
 const editor = ref<HTMLTextAreaElement>()
 const editorScroll = ref(0)
@@ -174,6 +205,10 @@ function reset() {
 
 function edit(event: Event) {
   const target = event.target as HTMLTextAreaElement
+  if (isJavaScript.value) {
+    javascriptSource.value = target.value
+    return
+  }
   pause()
   step.value = 0
   if (sync) {
@@ -189,7 +224,46 @@ function syncLines(event: Event) {
   if (lineNumbers.value) lineNumbers.value.scrollTop = editorScroll.value
 }
 
-onUnmounted(pause)
+function changeMode() {
+  resetPlayback()
+  activeRun?.stop()
+  activeRun = undefined
+  executing.value = false
+  if (isJavaScript.value && javascriptSource.value === undefined)
+    javascriptSource.value = source.value
+}
+
+async function runJavaScript() {
+  if (executing.value) return
+  javascriptOutput.value = []
+  outputTruncated.value = false
+  javascriptResult.value = undefined
+  executing.value = true
+  const run = startJavaScript(
+    editorSource.value,
+    (entry) => javascriptOutput.value.push(entry),
+    () => {
+      outputTruncated.value = true
+    },
+  )
+  activeRun = run
+  const result = await run.result
+  if (activeRun !== run) return
+  javascriptResult.value = result
+  activeRun = undefined
+  executing.value = false
+}
+
+function runFromEditor() {
+  if (isJavaScript.value) void runJavaScript()
+  else toggleRun()
+}
+
+onUnmounted(() => {
+  pause()
+  activeRun?.stop()
+  activeRun = undefined
+})
 if (sync) {
   watch(sync.ready, (ready) => {
     if (ready) recordPosition()
@@ -205,12 +279,19 @@ if (sync) {
   <header class="page-intro lab-intro">
     <p class="eyebrow"><UiIcon name="playground" /> JAVASCRIPT WORKBENCH</p>
     <h1 id="project-title">代码实验室</h1>
-    <p>逐行观察变量绑定、对象状态和控制台输出。</p>
+    <p>逐步观察教学预设，或在隔离环境中运行自己的 JavaScript。</p>
   </header>
 
   <section class="panel lab" aria-label="JavaScript 实验工作区">
     <div class="lab-toolbar">
       <div class="preset-picker">
+        <label for="lab-mode">模式</label>
+        <select id="lab-mode" v-model="mode" @change="changeMode">
+          <option value="simulation">受控模拟</option>
+          <option value="javascript">真实执行</option>
+        </select>
+      </div>
+      <div v-if="!isJavaScript" class="preset-picker">
         <label for="lab-preset">教学预设</label>
         <select id="lab-preset" v-model="selected" @change="selectPreset">
           <option v-for="id in presetIds" :key="id" :value="id">
@@ -218,10 +299,28 @@ if (sync) {
           </option>
         </select>
       </div>
-      <small v-if="lastRun" class="muted learning-result"
+      <small v-if="!isJavaScript && lastRun" class="muted learning-result"
         >上次同步输出 <code>{{ lastRun }}</code></small
       >
-      <div class="actions">
+      <div v-if="isJavaScript" class="actions">
+        <button
+          class="button primary"
+          type="button"
+          :disabled="executing"
+          @click="runJavaScript"
+        >
+          <UiIcon name="play" />执行代码
+        </button>
+        <button
+          class="button"
+          type="button"
+          :disabled="!executing"
+          @click="activeRun?.stop()"
+        >
+          终止执行
+        </button>
+      </div>
+      <div v-else class="actions">
         <button
           type="button"
           class="button primary"
@@ -247,6 +346,7 @@ if (sync) {
     <div
       ref="grid"
       class="lab-grid"
+      :class="{ 'lab-grid-javascript': isJavaScript }"
       :style="{
         '--editor-size': editorSize + '%',
         '--visual-size': visualSize + '%',
@@ -269,8 +369,15 @@ if (sync) {
             :style="{ '--step-offset': (line - 1) * 25 - editorScroll + 'px' }"
           />
           <div ref="lineNumbers" class="editor-lines" aria-hidden="true">
+            <div v-if="isJavaScript" class="javascript-line-numbers">
+              {{
+                Array.from({ length: numberedLines }, (_, i) => i + 1).join(
+                  '\n',
+                )
+              }}
+            </div>
             <div
-              v-for="number in source.split('\n').length"
+              v-for="number in isJavaScript ? 0 : numberedLines"
               :key="number"
               :class="{ 'current-line': number === line }"
             >
@@ -282,22 +389,28 @@ if (sync) {
             ref="editor"
             aria-labelledby="editor-title"
             aria-describedby="simulation-info"
-            :value="source"
-            :maxlength="sync ? learningTextLimit : undefined"
+            :value="editorSource"
+            :maxlength="
+              isJavaScript
+                ? javascriptSourceLimit
+                : sync
+                  ? learningTextLimit
+                  : undefined
+            "
             spellcheck="false"
             autocomplete="off"
             autocapitalize="off"
             wrap="off"
             @input="edit"
             @scroll="syncLines"
-            @keydown.ctrl.enter.prevent="toggleRun"
-            @keydown.meta.enter.prevent="toggleRun"
+            @keydown.ctrl.enter.prevent="runFromEditor"
+            @keydown.meta.enter.prevent="runFromEditor"
           />
         </div>
       </section>
 
       <div
-        v-for="splitter in splitters"
+        v-for="splitter in isJavaScript ? splitters.slice(0, 1) : splitters"
         :key="splitter.axis"
         class="lab-splitter"
         :class="`lab-splitter-${splitter.axis}`"
@@ -319,6 +432,7 @@ if (sync) {
       />
 
       <section
+        v-if="!isJavaScript"
         id="lab-visual-pane"
         class="lab-visual"
         aria-labelledby="visual-title"
@@ -343,9 +457,22 @@ if (sync) {
       <section class="lab-output" aria-labelledby="output-title">
         <div class="lab-panel-heading">
           <h2 id="output-title"><UiIcon name="playground" /> 控制台输出</h2>
-          <span class="simulation-label">模拟结果</span>
+          <span class="simulation-label">{{
+            isJavaScript ? '真实执行' : '模拟结果'
+          }}</span>
         </div>
-        <div class="console-body" role="status">
+        <div v-if="isJavaScript" class="console-body javascript-console">
+          <p class="javascript-status" role="status">{{ executionStatus }}</p>
+          <p
+            v-for="(entry, index) in javascriptOutput"
+            :key="index"
+            class="javascript-entry"
+          >
+            <strong>{{ entry.level }}</strong> {{ entry.text }}
+          </p>
+          <p v-if="outputTruncated">已达到输出上限，其余输出已省略。</p>
+        </div>
+        <div v-else class="console-body" role="status">
           <p v-if="frame?.output" class="console-result">
             <span aria-hidden="true">›</span> {{ frame.output }}
           </p>
@@ -357,7 +484,16 @@ if (sync) {
     </div>
 
     <div class="lab-footer">
-      <p id="simulation-info" :class="{ 'edit-warning': dirty }" role="status">
+      <p v-if="isJavaScript" id="simulation-info">
+        隔离执行 · 支持同步 JavaScript 和
+        console。每次重建环境，运行代码和输出保留在当前页面。
+      </p>
+      <p
+        v-else
+        id="simulation-info"
+        :class="{ 'edit-warning': dirty }"
+        role="status"
+      >
         {{
           dirty
             ? '草稿不会参与模拟。恢复预设后可继续。'
@@ -365,7 +501,8 @@ if (sync) {
         }}
       </p>
       <span class="shortcut"
-        ><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Enter</kbd> 运行或暂停</span
+        ><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Enter</kbd>
+        {{ isJavaScript ? '执行代码' : '运行或暂停' }}</span
       >
     </div>
   </section>
