@@ -37,6 +37,7 @@ function edit(source: string) {
   save({ source, summary: null })
 }
 const editor = ref<InstanceType<typeof LabCodeEditor>>()
+const resultsHeading = ref<HTMLElement>()
 const entries = ref<ConsoleEntry[]>([])
 const outcomes = ref(new Map<string, TestCaseResult>())
 const truncated = ref(false)
@@ -69,6 +70,42 @@ const passed = computed(
       .length,
 )
 const total = computed(() => props.challenge.plan.tests.length)
+const caseIssue = computed(
+  () =>
+    [...outcomes.value.values()].find(({ status }) => status === 'timed-out') ??
+    [...outcomes.value.values()].find(({ status }) => status === 'error'),
+)
+const incomplete = computed(
+  () => Boolean(caseIssue.value) || result.value?.status !== 'completed',
+)
+const feedback = computed(() => {
+  if (stale.value || executing.value || !result.value) return undefined
+  const tests = action.value === 'tests'
+  const unfinished = tests ? '测试未完成。' : ''
+  switch (result.value.status) {
+    case 'stopped':
+      return `已主动停止。${unfinished}`
+    case 'unavailable':
+      return `隔离运行器不可用，可重新运行。${unfinished}`
+    case 'timed-out':
+      return `执行超时。${unfinished}检查循环或递归是否能结束。`
+    case 'failed':
+      return result.value.detail?.startsWith('SyntaxError:')
+        ? `语法错误。${unfinished}检查括号、引号及函数声明。`
+        : `运行异常。${unfinished}查看原始错误，检查涉及的值和调用。`
+    case 'completed':
+      if (!tests) return undefined
+      if (caseIssue.value?.status === 'timed-out')
+        return '有用例超时，部分断言未完成。检查循环或递归是否能结束。'
+      if (caseIssue.value?.status === 'error')
+        return '有用例出现运行异常，部分断言未完成。查看原始错误，检查涉及的值和调用。'
+      return passed.value === total.value
+        ? '全部测试通过。'
+        : '有断言未通过。对照用例的预期结果和实际结果。'
+    default:
+      return undefined
+  }
+})
 const status = computed(() => {
   if (executing.value)
     return action.value === 'tests' ? '测试运行中…' : '代码运行中…'
@@ -106,11 +143,8 @@ async function run(mode: 'code' | 'tests') {
   action.value = mode
   const submittedSource = source.value
   submitted.value = submittedSource
-  if (!summary.value)
-    save({
-      source: submittedSource,
-      summary: { passed: 0, total: total.value },
-    })
+  if (mode === 'tests' && summary.value)
+    save({ source: submittedSource, summary: null })
   executing.value = true
   const execution = startJavaScript(
     mode === 'code'
@@ -130,11 +164,16 @@ async function run(mode: 'code' | 'tests') {
   active = undefined
   executing.value = false
   result.value = completed
-  if (mode === 'tests' && !stale.value)
+  if (mode === 'tests' && !stale.value && !incomplete.value)
     save({
       source: submittedSource,
       summary: { passed: passed.value, total: total.value },
     })
+}
+
+function showResults() {
+  resultsHeading.value?.focus({ preventScroll: true })
+  resultsHeading.value?.scrollIntoView({ block: 'start' })
 }
 
 function reset(nextSource: string) {
@@ -204,6 +243,17 @@ onUnmounted(() => {
         <button class="button" type="button" @click="restoreStarter">
           <UiIcon name="reset" />恢复起始代码
         </button>
+        <button
+          class="button challenge-jump"
+          type="button"
+          :aria-controls="uid + '-results'"
+          @click="showResults"
+        >
+          查看测试结果
+        </button>
+      </div>
+      <div class="challenge-feedback" role="status" aria-atomic="true">
+        <p v-if="feedback">{{ feedback }}</p>
       </div>
     </div>
 
@@ -226,16 +276,30 @@ onUnmounted(() => {
         />
       </section>
 
-      <section class="challenge-results" :aria-labelledby="uid + '-tests'">
+      <section
+        :id="uid + '-results'"
+        class="challenge-results"
+        :aria-labelledby="uid + '-tests'"
+      >
         <div class="lab-panel-heading">
-          <h2 :id="uid + '-tests'">测试结果</h2>
-          <span class="mono" role="status"
-            >{{ stale ? '上次结果' : statusLabel }} ·
-            {{ action === 'tests' ? passed : (summary?.passed ?? 0) }} /
-            {{ total }} 通过</span
-          >
+          <h2 :id="uid + '-tests'" ref="resultsHeading" tabindex="-1">
+            测试结果
+          </h2>
+          <span class="mono" role="status">
+            <template v-if="stale">待重新测试</template>
+            <template v-else-if="action === 'tests'">
+              {{
+                executing ? '运行中' : incomplete ? '测试未完成' : statusLabel
+              }}
+              · {{ passed }} / {{ total }} 通过
+            </template>
+            <template v-else-if="summary">
+              {{ statusLabel }} · {{ summary.passed }} / {{ total }} 通过
+            </template>
+            <template v-else>未尝试</template>
+          </span>
         </div>
-        <p v-if="stale" class="challenge-stale" role="status">
+        <p v-if="stale" class="challenge-stale">
           代码已修改，上次结果已失效。请重新测试。
         </p>
         <p v-else-if="summary && action !== 'tests'" class="challenge-stale">
@@ -344,6 +408,9 @@ onUnmounted(() => {
 .challenge-guidance {
   border-top: 1px solid var(--color-border);
 }
+.challenge-toolbar {
+  display: block;
+}
 .challenge-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -355,6 +422,15 @@ onUnmounted(() => {
 .challenge-results {
   min-width: 0;
   background: var(--color-surface);
+}
+.challenge-results h2 {
+  scroll-margin-block-start: 5rem;
+}
+.challenge-feedback p {
+  margin: 0.5rem 0 0;
+  overflow-wrap: anywhere;
+  color: var(--color-text);
+  font-size: 0.875rem;
 }
 .challenge-cases {
   margin: 0;
@@ -415,6 +491,9 @@ onUnmounted(() => {
   background: var(--color-code);
 }
 @media (min-width: 1051px) {
+  .challenge-jump {
+    display: none;
+  }
   .challenge-grid {
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   }

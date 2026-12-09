@@ -169,6 +169,7 @@ const labShape = z.strictObject({
   graph: configuredGraph,
   inputs: z.array(input).check(z.maxLength(6)),
   scenarios: z.array(scenario).check(z.minLength(1), z.maxLength(4)),
+  compareObservations: z.optional(z.boolean()),
 })
 
 export const configuredLab = labShape.check(
@@ -177,6 +178,15 @@ export const configuredLab = labShape.check(
       ctx.addIssue({ code: 'custom', path, message })
     if (!uniqueIds(lab.inputs) || !uniqueIds(lab.scenarios))
       issue([], '输入或实验方案 ID 重复。')
+    if (
+      lab.compareObservations &&
+      (lab.scenarios.length < 2 ||
+        lab.scenarios.some(({ scene, commands }) => scene || commands))
+    )
+      issue(
+        ['compareObservations'],
+        '观察对照需要至少两个无追加操作的逐步实验方案。',
+      )
     if (
       lab.scenarios.some(
         (item) => Boolean(item.scene) !== Boolean(lab.scenarios[0].scene),

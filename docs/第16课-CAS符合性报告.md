@@ -1,5 +1,44 @@
 # 第 16 课 · CAS 符合性审查
 
+## Phase 06A.1 作者修订 v2
+
+Codex 按 CAS v1.0 复核第 16 课。保留正式目标、第 09 课先修、九个原内容块和两道题的评分键，在解释环节新增一幅关系图。Node.js 观察标明 v24.21.0 普通模块进程。逐步实验重放历史实测轨迹，编程练习则由 QuickJS Worker 真实执行学习者源码。 [v2 作者稿](../content/author/lesson-16-v2.json)
+
+### 声明式判分复核
+
+在 `97c6a53` 复现起始代码 1/6，参考及三种写死 `false` 的解法均 6/6。旧版的函数正例只在独立工程脚本里执行，六个课堂用例中的 `timer` 和 `fetch` 预期全为 `false`。练习 v2 保留原用例 ID，增加 `timer-function` 和 `fetch-function`。测试协议 v2 由执行器在每个 QuickJS guest 内为指定对象创建真实函数，直接调用会抛出固定异常。对捕获该异常并继续返回正确结果的实现，此计划无法判定调用发生。 [共享协议](../shared/teaching/coding-challenge.ts) · [课堂引擎回归](../tests/coding-challenge.test.ts)
+
+| 实现                             | 通过 | 失败用例 ID                                                                                   | 原因                                  |
+| -------------------------------- | ---- | --------------------------------------------------------------------------------------------- | ------------------------------------- |
+| 参考解                           | 8/8  | 无                                                                                            | 四项能力分别按契约判断                |
+| 起始代码                         | 1/8  | `node-shaped`、`empty`、`mixed`、`wrong-types`、`quickjs`、`timer-function`、`fetch-function` | 对象标记写死，遗漏两个函数正例        |
+| `timer` 写死 `false`             | 7/8  | `timer-function`                                                                              | 漏报计时器函数                        |
+| `fetch` 写死 `false`             | 7/8  | `fetch-function`                                                                              | 漏报 fetch 函数                       |
+| 两项都写死 `false`               | 6/8  | `timer-function`、`fetch-function`                                                            | 漏报两个函数                          |
+| 把真值当成函数                   | 6/8  | `mixed`、`wrong-types`                                                                        | 数字、布尔值、对象或字符串被误判      |
+| `timer` 写死 `true`              | 1/8  | `browser-shaped`、`node-shaped`、`empty`、`mixed`、`wrong-types`、`quickjs`、`fetch-function` | 未提供计时器函数时仍报告存在          |
+| 对调两个函数检测                 | 6/8  | `timer-function`、`fetch-function`                                                            | 分别误读另一个属性                    |
+| 忽略传入的 `host`                | 3/8  | `browser-shaped`、`node-shaped`、`mixed`、`timer-function`、`fetch-function`                  | 只从真实 guest 的全局对象读取         |
+| 将 `null` 视为有效 `document`    | 7/8  | `wrong-types`                                                                                 | 未排除 `typeof null` 的 `object` 结果 |
+| 直接调用探测到的函数且未捕获异常 | 6/8  | `timer-function`、`fetch-function`                                                            | 测试函数抛错，两个用例未完成断言      |
+
+夹具元数据独立于 JSON。非法类型、未知种类、额外源码、超限数据和属性冲突均被拒绝。验证函数状态在用例间隔离，来宾全局的 DOM、计时器和网络没有新增接口。第 06、13 课和 Phase 05B 的 v1 用例无需迁移。 [自动化回归](../tests/coding-challenge.test.ts)
+
+### 中文教学自检
+
+- 保留先预测再运行的顺序。逐步显示代码行、类型和输出。完成两个实验方案后可以在原地对照最终帧，未完成方案继续隐藏输出。切换及重置当前步骤后仍可查看已完成观察。清除记录与刷新会清空已完成观察。 [通用实验组件](../src/teaching/ConfiguredLabBlock.vue)
+- 关系箭头分别表达「实现语言规范」和「宿主使用引擎并提供 API」。Chrome 网页与 Node.js 两个节点指向 V8。项目隔离环境节点指向 QuickJS，并说明文本输出由项目接入。图位于预测和实验之后。
+- 编程反馈提示检查方向，控制台保留原始错误。学员能用返回值和类型解释为什么检测到函数仍需核对来源、契约和权限。测试函数用于检验类型，以及直接调用导致异常的行为。
+
+### Chrome、Studio 与作者稿
+
+- Chrome 158.0.8127.108 在 1440、390、320 px 打开 Neon development 作者课堂修订 2。三个视口均执行起始、参考及三种写死 `false` 的解法，结果与矩阵相符。核对语法错误、运行异常、主动停止、编辑使结果失效、独立原地展开、恢复输入、对照保留和清除、第三个方案揭示条件、刷新边界、关系图，以及页面无横向溢出。桌面核对超时，两个窄屏用键盘跳到当前练习的测试结果。学习记录保存使用本地测试响应，课件与 Studio 读取使用真实 development 数据。
+- Studio 编辑器使用真实 Worker 验证起始与参考实现。修改测试计划加入额外源码字段时，配置校验拦截验证入口。浏览器仍可读取修订 1 的六个用例。自动化包含 19 个测试文件的 137 项测试，`npm run check` 通过格式、Lint、类型和生产构建。
+- 修订 2 由现有作者入口追加，写入前后比对修订 1 内容、评分键、审核及关联计数。版本化练习为 2，测试计划协议为 2。技术和中文教学各有一条 Codex 自检通过记录，作者稿停在待审核。 [作者课堂](http://localhost:5209/workspace/classroom?draft=lesson-16&revision=2) · [Studio](http://localhost:5209/studio?lesson=lesson-16&tab=preview&revision=2)
+- 本机证据位于 `.cache/browser/phase06a1-evidence.json` 和同前缀的 `challenge`、`syntax`、`compare`、`diagram` 截图。独立源码审核与 Dot 浏览器复验待完成，课程未正式发布。
+
+## Phase 06A 历史记录 v1
+
 课件为「运行环境与宿主 API」v1，按 CAS v1.0 由 Codex 制作和复核。总纲先修为第 09 课。本课从两行代码的输出切入，逐步比较语言规则、引擎和宿主能力。 [正式总纲](课程/JavaScript-from-the-Inside-Out.md) · [作者稿](../content/author/lesson-16.json)
 
 ## 目标与证据

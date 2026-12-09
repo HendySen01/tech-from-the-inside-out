@@ -74,12 +74,33 @@ const testCase = z.strictObject({
   steps: z.array(step).min(1).max(24),
 })
 
+const identifier = z.string().regex(/^[A-Za-z_$][A-Za-z0-9_$]{0,63}$/)
+const fixture = z.strictObject({
+  kind: z.literal('throwing-function'),
+  slot: id,
+  property: identifier,
+})
+
 export const codingTestPlanSchema = z
-  .strictObject({
-    schemaVersion: z.literal(1),
-    entry: z.string().regex(/^[A-Za-z_$][A-Za-z0-9_$]{0,63}$/),
-    tests: z.array(testCase).min(1).max(16),
-  })
+  .discriminatedUnion('schemaVersion', [
+    z.strictObject({
+      schemaVersion: z.literal(1),
+      entry: identifier,
+      tests: z.array(testCase).min(1).max(16),
+    }),
+    z.strictObject({
+      schemaVersion: z.literal(2),
+      entry: identifier,
+      tests: z
+        .array(
+          testCase.extend({
+            fixtures: z.array(fixture).min(1).max(8).optional(),
+          }),
+        )
+        .min(1)
+        .max(16),
+    }),
+  ])
   .superRefine((plan, ctx) => {
     const ids = new Set<string>()
     function issue(path: (string | number)[], message: string) {
@@ -105,6 +126,35 @@ export const codingTestPlanSchema = z
       ids.add(test.id)
       const slots = new Set(Object.keys(test.inputs ?? {}))
       const values = Object.values(test.inputs ?? {})
+      const fixtureProperties = new Set<string>()
+      const propertyCounts = new Map<string, number>()
+      const fixtures =
+        plan.schemaVersion === 2 ? (plan.tests[testIndex]?.fixtures ?? []) : []
+      fixtures.forEach((fixture, index) => {
+        const location = [...path, 'fixtures', index]
+        const target = test.inputs?.[fixture.slot]
+        values.push(fixture)
+        if (
+          !target ||
+          typeof target !== 'object' ||
+          Array.isArray(target) ||
+          !slots.has(fixture.slot)
+        ) {
+          issue(location, '函数夹具必须引用已有的 JSON 对象输入。')
+          return
+        }
+        const key = `${fixture.slot}.${fixture.property}`
+        if (
+          Object.hasOwn(target, fixture.property) ||
+          fixtureProperties.has(key)
+        )
+          issue(location, '函数夹具不能覆盖已有属性。')
+        fixtureProperties.add(key)
+        const count =
+          (propertyCounts.get(fixture.slot) ?? Object.keys(target).length) + 1
+        propertyCounts.set(fixture.slot, count)
+        if (count > 32) issue(location, '输入对象超出属性数量上限。')
+      })
       if (!test.steps.some((step) => step.expected))
         issue(path, '用例至少需要一次断言。')
       test.steps.forEach((step, index) => {

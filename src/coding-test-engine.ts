@@ -23,6 +23,8 @@ const toolsSource = `(() => {
   const arrayPrototype = Array.prototype
   const finite = Number.isFinite
   const stringify = JSON.stringify
+  const defineProperty = Object.defineProperty
+  const FixtureError = Error
   const names = ${JSON.stringify(exceptionNames)}
   const errors = names.map(name => globalThis[name].prototype)
   function read(value, key) {
@@ -89,7 +91,14 @@ const toolsSource = `(() => {
     try { return 'v' + encode(value, 0) }
     catch { return '?' }
   }
-  return [JSON.parse, read, snapshot, errorType]
+  function addThrowingFunction(target, property) {
+    defineProperty(target, property, {
+      __proto__: null,
+      value: () => { throw new FixtureError('This test fixture must not be called') },
+      writable: true, enumerable: true, configurable: true
+    })
+  }
+  return [JSON.parse, read, snapshot, errorType, addThrowingFunction]
 })()`
 
 function expectedText(expected: CodingExpected) {
@@ -163,7 +172,7 @@ export function runCodingTests(
     status,
     elapsedMs: Math.round(performance.now() - started),
   })
-  for (const test of plan.tests) {
+  for (const [testIndex, test] of plan.tests.entries()) {
     if (performance.now() >= deadline) return finish('timed-out')
     const result = execute<TestCaseResult>(
       ({ scope, context, expired, describeError }) => {
@@ -176,9 +185,15 @@ export function runCodingTests(
         const tools = scope.manage(
           context.unwrapResult(context.evalCode(toolsSource)),
         )
-        const [parse, read, snapshot, errorType] = [0, 1, 2, 3].map((i) =>
-          scope.manage(context.getProp(tools, i)),
-        ) as [QuickJSHandle, QuickJSHandle, QuickJSHandle, QuickJSHandle]
+        const [parse, read, snapshot, errorType, addThrowingFunction] = [
+          0, 1, 2, 3, 4,
+        ].map((i) => scope.manage(context.getProp(tools, i))) as [
+          QuickJSHandle,
+          QuickJSHandle,
+          QuickJSHandle,
+          QuickJSHandle,
+          QuickJSHandle,
+        ]
         const call = (fn: QuickJSHandle, ...args: QuickJSHandle[]) =>
           scope.manage(context.callFunction(fn, context.undefined, args))
         const input = (value: CodingData) => {
@@ -191,6 +206,14 @@ export function runCodingTests(
             input(value),
           ]),
         )
+        if (plan.schemaVersion === 2) {
+          for (const fixture of plan.tests[testIndex]?.fixtures ?? []) {
+            using property = context.newString(fixture.property)
+            context.unwrapResult(
+              call(addThrowingFunction, slots.get(fixture.slot)!, property),
+            )
+          }
+        }
         const literals = new Map(
           test.steps.flatMap((step) =>
             step.kind === 'call'

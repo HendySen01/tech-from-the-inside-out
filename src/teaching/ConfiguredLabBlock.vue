@@ -18,6 +18,7 @@ const choices = ref<Record<string, string | number | null>>({})
 const step = ref(0)
 const commandIds = ref<string[]>([])
 const inputError = ref('')
+const observations = ref(new Map<string, readonly string[]>())
 const scenario = computed(
   () =>
     config.value.scenarios.find(({ id }) => id === selected.value) ??
@@ -28,10 +29,35 @@ const frames = computed(() =>
 )
 const frame = computed(() => frames.value[step.value])
 const ready = computed(() => step.value >= scenario.value.steps.length)
-watch(config, () => {
-  selected.value = config.value.scenarios[0].id
-  reset()
-})
+const compared = computed(() =>
+  config.value.scenarios.flatMap(({ id, label }) => {
+    const output = observations.value.get(id)
+    return output ? [{ id, label, output }] : []
+  }),
+)
+watch(
+  [
+    config,
+    () => props.block.experimentId,
+    () => props.address.course.id,
+    () => props.address.course.version,
+    () => props.address.lessonId,
+    () => props.address.draftRevision,
+    () => props.address.released,
+  ],
+  () => {
+    selected.value = config.value.scenarios[0].id
+    observations.value.clear()
+    reset()
+  },
+  { deep: true },
+)
+
+function advance(next: number) {
+  step.value = next
+  if (config.value.compareObservations && ready.value)
+    observations.value.set(scenario.value.id, [...frame.value.output])
+}
 
 function rewind() {
   inputError.value = ''
@@ -45,11 +71,22 @@ function invoke(id: string) {
 }
 
 function reset() {
+  if (
+    config.value.inputs.some(
+      ({ id, initial }) =>
+        Object.hasOwn(choices.value, id) && choices.value[id] !== initial,
+    )
+  )
+    observations.value.clear()
   choices.value = {}
   rewind()
 }
 
 function changeInput(id: string, value: string | number | null) {
+  const current = Object.hasOwn(choices.value, id)
+    ? choices.value[id]
+    : config.value.inputs.find((entry) => entry.id === id)?.initial
+  if (value !== current) observations.value.clear()
   choices.value = { ...choices.value, [id]: value }
   rewind()
 }
@@ -148,19 +185,27 @@ function changeInteger(
         class="button secondary"
         type="button"
         :disabled="ready"
-        @click="step += 1"
+        @click="advance(step + 1)"
       >
         执行下一步
       </button>
       <button
         class="button secondary"
         type="button"
-        @click="ready ? rewind() : (step = scenario.steps.length)"
+        @click="ready ? rewind() : advance(scenario.steps.length)"
       >
         {{ ready ? '回到起点' : scenario.commands ? '完成准备' : '运行至结束' }}
       </button>
       <button class="button secondary" type="button" @click="reset">
-        重置实验
+        {{ config.compareObservations ? '重置当前实验' : '重置实验' }}
+      </button>
+      <button
+        v-if="config.compareObservations && compared.length"
+        class="button secondary"
+        type="button"
+        @click="observations.clear()"
+      >
+        清除观察记录
       </button>
     </div>
     <div
@@ -218,6 +263,25 @@ function changeInteger(
       </ol>
       <p v-else class="lab-note">暂无输出</p>
     </div>
+    <p v-if="config.compareObservations" class="lab-note" role="status">
+      已完成 {{ compared.length }} /
+      {{ config.scenarios.length }} 个方案的观察。
+      <span v-if="config.inputs.length">更改输入会清除观察记录。</span>
+    </p>
+    <details v-if="compared.length >= 2" class="explanation lab-comparison">
+      <summary>对照已观察结果</summary>
+      <div class="lab-observations">
+        <div v-for="item in compared" :key="item.id" class="lab-output">
+          <h3>{{ item.label }}</h3>
+          <ol v-if="item.output.length">
+            <li v-for="(value, index) in item.output" :key="index">
+              <code>{{ value }}</code>
+            </li>
+          </ol>
+          <p v-else class="lab-note">无输出</p>
+        </div>
+      </div>
+    </details>
   </section>
 </template>
 
@@ -317,9 +381,21 @@ function changeInteger(
   margin-block-end: 0;
   overflow-wrap: anywhere;
 }
+.lab-observations {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(7rem, 100%), 1fr));
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+.lab-observations ol {
+  padding-inline-start: 1.35rem;
+}
 @media (max-width: 700px) {
   .lab-workspace {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .lab-observations h3 {
+    min-block-size: 2.5em;
   }
 }
 </style>

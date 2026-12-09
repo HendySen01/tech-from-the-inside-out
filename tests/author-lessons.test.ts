@@ -6,6 +6,7 @@ import thirteenV3 from '../content/author/lesson-13-v3.json'
 import fourteen from '../content/author/lesson-14.json'
 import fifteen from '../content/author/lesson-15.json'
 import sixteen from '../content/author/lesson-16.json'
+import sixteenV2 from '../content/author/lesson-16-v2.json'
 import { selectLesson } from '../server/course-generation/catalog.ts'
 import {
   assembleOutput,
@@ -60,14 +61,30 @@ const scenario = experiment.config.scenarios[0]
 
 test('lesson 16 preserves its outline and the source-backed host comparison', () => {
   const target = selectLesson('javascript', '16')
-  const author = assembleOutput(sixteen, target, 1, undefined, true)
+  const first = authorDraft(
+    assembleOutput(sixteen, target, 1, undefined, true),
+    1,
+  )
+  const author = assembleOutput(sixteenV2, target, 2, first, true)
   expect(author.lesson.prerequisites).toEqual(['lesson-09'])
   expect(author.lesson.objectives[0]).toBe(target.objective)
-  expect(Object.values(author.grading)).toEqual(['option-2', 'option-3'])
+  expect(author.grading).toEqual(first.grading)
+  expect(
+    author.lesson.blocks
+      .filter(({ type }) => type !== 'configured-diagram')
+      .map(({ id }) => id),
+  ).toEqual(first.lesson.blocks.map(({ id }) => id))
+  expect(
+    author.lesson.blocks.find(({ type }) => type === 'coding-challenge'),
+  ).toMatchObject({ version: 2, challenge: { plan: { schemaVersion: 2 } } })
   const lab = author.lesson.blocks.find(
     (block): block is BlockOf<'configured-lab'> =>
       block.type === 'configured-lab',
   )!
+  expect(lab).toMatchObject({
+    experimentId: 'draft-js-16-b3-r1-e',
+    config: { compareObservations: true },
+  })
   const node = lab.config.scenarios.find(({ id }) => id === 'node')!
   const chromeDocument = 'object'
   const nodeDocument = 'undefined'

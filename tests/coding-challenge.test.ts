@@ -4,6 +4,7 @@ import { beforeAll, expect, test } from 'vitest'
 import lesson06 from '../content/author/lesson-06-v1.json'
 import lesson13 from '../content/author/lesson-13-v4.json'
 import lesson16 from '../content/author/lesson-16.json'
+import lesson16V2 from '../content/author/lesson-16-v2.json'
 import { teachingBlock } from '../shared/teaching/schema'
 import {
   codingTestPlanSchema,
@@ -71,7 +72,7 @@ test.each([
   },
 )
 
-test.each([lesson06, lesson13, lesson16])(
+test.each([lesson06, lesson13, lesson16, lesson16V2])(
   'validates all declared author start and reference cases',
   ({ items }) => {
     const blocks = items
@@ -101,31 +102,93 @@ test.each([lesson06, lesson13, lesson16])(
   },
 )
 
-test('lesson 16 detects local callable values without invoking them', () => {
-  const block = lesson16.items.find(
-    ({ block }) => block.type === 'coding-challenge',
-  )?.block
-  const parsed = teachingBlock.parse(block)
-  if (parsed.type !== 'coding-challenge')
-    throw new Error('Missing coding challenge')
-  const check = `
-    const fail = () => { throw new Error('Probe invoked the sample API') }
-    JSON.stringify(inspectCapabilities({ fetch: fail, setTimeout: fail }))
-  `
-  const actual = createExecution(engine, () => {})(({ context, scope }) => {
-    const result = scope.manage(
-      context.unwrapResult(
-        context.evalCode(parsed.challenge.solution.source + '\n' + check),
-      ),
+test('lesson 16 closes the previous false-positive grading paths in the classroom engine', () => {
+  const [old, revised] = [lesson16, lesson16V2].map(({ items }) => {
+    const block = teachingBlock.parse(
+      items.find(({ block }) => block.type === 'coding-challenge')?.block,
     )
-    return JSON.parse(context.getString(result))
+    if (block.type !== 'coding-challenge')
+      throw new Error('Missing coding challenge')
+    return block
   })
-  expect(actual).toEqual({
-    document: false,
-    process: false,
-    timer: true,
-    fetch: true,
-  })
+  const reference = revised.challenge.solution.source
+  const timer = "typeof host.setTimeout === 'function'"
+  const fetch = "typeof host.fetch === 'function'"
+  const noTimer = reference.replace(timer, 'false')
+  const noFetch = reference.replace(fetch, 'false')
+  const neither = noTimer.replace(fetch, 'false')
+  const failures = (source: string, plan: CodingTestPlan) => {
+    const run = execute(source, plan)
+    expect(run.result.status).toBe('completed')
+    expect(run.cases).toHaveLength(plan.tests.length)
+    return run.cases.filter(({ status }) => status !== 'passed')
+  }
+  for (const source of [reference, noTimer, noFetch, neither])
+    expect(failures(source, old.challenge.plan)).toEqual([])
+  expect(
+    failures(old.challenge.starter, old.challenge.plan).map(({ id }) => id),
+  ).toEqual(old.starterFailures)
+
+  const matrix = [
+    [reference, []],
+    [revised.challenge.starter, revised.starterFailures],
+    [noTimer, ['timer-function']],
+    [noFetch, ['fetch-function']],
+    [neither, ['timer-function', 'fetch-function']],
+    [
+      reference
+        .replace(timer, 'Boolean(host.setTimeout)')
+        .replace(fetch, 'Boolean(host.fetch)'),
+      ['mixed', 'wrong-types'],
+    ],
+    [
+      reference.replace(timer, 'true'),
+      [
+        'browser-shaped',
+        'node-shaped',
+        'empty',
+        'mixed',
+        'wrong-types',
+        'quickjs',
+        'fetch-function',
+      ],
+    ],
+    [
+      reference
+        .replace(timer, fetch)
+        .replace('fetch: ' + fetch, 'fetch: ' + timer),
+      ['timer-function', 'fetch-function'],
+    ],
+    [
+      reference
+        .replace('host = globalThis', '_host = globalThis')
+        .replace('  return', '  const host = globalThis\n  return'),
+      [
+        'browser-shaped',
+        'node-shaped',
+        'mixed',
+        'timer-function',
+        'fetch-function',
+      ],
+    ],
+    [reference.replace(' && host.document !== null', ''), ['wrong-types']],
+  ] as const
+  for (const [source, ids] of matrix)
+    expect(failures(source, revised.challenge.plan)).toMatchObject(
+      ids.map((id) => ({ id, status: 'failed' })),
+    )
+
+  const invokesApis = reference.replace(
+    '  return',
+    '  if (typeof host.setTimeout === "function") host.setTimeout()\n  if (typeof host.fetch === "function") host.fetch()\n  return',
+  )
+  expect(failures(invokesApis, revised.challenge.plan)).toMatchObject(
+    ['timer-function', 'fetch-function'].map((id) => ({
+      id,
+      status: 'error',
+      detail: 'Error: This test fixture must not be called',
+    })),
+  )
 })
 
 test('rejects unsupported versions, executable test fields, unresolved references and duplicate IDs', () => {
@@ -136,9 +199,87 @@ test('rejects unsupported versions, executable test fields, unresolved reference
     plan([makeCase('test', { compare: 'undefined' }, [{ slot: 'missing' }])]),
   ).toThrow()
   expect(
-    codingTestPlanSchema.safeParse({ ...plan([validCase]), schemaVersion: 2 })
+    codingTestPlanSchema.safeParse({ ...plan([validCase]), schemaVersion: 3 })
       .success,
   ).toBe(false)
+})
+
+test('v2 validates fixture metadata without interpreting normal JSON as fixtures', () => {
+  const fixture = {
+    kind: 'throwing-function',
+    slot: 'host',
+    property: 'sample',
+  }
+  const entry = {
+    ...makeCase(
+      'first',
+      {
+        compare: 'equal',
+        value: [
+          'function',
+          'object',
+          false,
+          'undefined',
+          'undefined',
+          'undefined',
+        ],
+      },
+      [{ slot: 'host' }, { value: fixture }],
+    ),
+    inputs: { host: {} },
+    fixtures: [fixture],
+  }
+  const value = {
+    schemaVersion: 2,
+    entry: 'solve',
+    tests: [entry, { ...entry, id: 'second' }],
+  }
+  const source = `
+    Object.defineProperty = () => { throw 'wrong defineProperty' }
+    Error = () => { throw 'wrong Error' }
+    function solve(host, data) {
+      const tainted = Boolean(host.sample.marked)
+      host.sample.marked = true
+      return [typeof host.sample, typeof data, tainted, typeof setTimeout, typeof fetch, typeof document]
+    }
+  `
+  expect(execute(source, codingTestPlanSchema.parse(value)).cases).toEqual([
+    { id: 'first', status: 'passed' },
+    { id: 'second', status: 'passed' },
+  ])
+  expect(
+    codingTestPlanSchema.safeParse({ ...value, schemaVersion: 1 }).success,
+  ).toBe(false)
+  for (const invalid of [
+    { fixtures: [{ ...fixture, kind: 'unknown' }] },
+    { fixtures: [{ ...fixture, slot: 'missing' }] },
+    { fixtures: [{ ...fixture, property: { value: 'sample' } }] },
+    { fixtures: [{ ...fixture, source: '() => 1' }] },
+    { fixtures: [fixture, fixture] },
+    {
+      fixtures: Array.from({ length: 9 }, (_, i) => ({
+        ...fixture,
+        property: 'a' + i,
+      })),
+    },
+    { inputs: { host: { sample: true } } },
+    { inputs: { host: [] } },
+    {
+      inputs: {
+        host: Object.fromEntries(
+          Array.from({ length: 32 }, (_, i) => ['key' + i, 0]),
+        ),
+      },
+    },
+    { inputs: { host: { large: Array(5).fill('x'.repeat(500)) } } },
+    { inputs: { host: { deep: [[[[[[[[0]]]]]]]] } } },
+  ])
+    expect(
+      codingTestPlanSchema.safeParse({
+        ...value,
+        tests: [{ ...entry, ...invalid }],
+      }).success,
+    ).toBe(false)
 })
 
 test('preserves state within a case and isolates globals and prototypes between cases and runs', () => {
