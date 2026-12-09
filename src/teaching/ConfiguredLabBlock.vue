@@ -249,13 +249,18 @@ function changeInteger(
 }
 .lab-controls :is(select, input[type='number']) {
   max-width: 100%;
-  width: 12rem;
   padding: 0.35rem 0.5rem;
   color: var(--color-text);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: 0.35rem;
   font: inherit;
+}
+.lab-controls input[type='number'] {
+  width: 12rem;
+}
+.lab-controls select {
+  min-width: min(12rem, 100%);
 }
 .lab-status {
   border-inline-start: 2px solid var(--color-accent);

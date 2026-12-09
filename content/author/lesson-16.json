@@ -1,0 +1,912 @@
+{
+  "schemaVersion": 1,
+  "durationMinutes": 27,
+  "objectives": [
+    "区分 ECMAScript、浏览器和 Node 的职责。",
+    "逐项预测并解释语言内置能力与宿主 API 的探测结果。",
+    "按能力编写可跨环境复用的检查函数，说明项目隔离环境的权限边界。"
+  ],
+  "priorKnowledge": [
+    "第 09 课：能区分实参、形参与返回值。",
+    "复习词法作用域和闭包：局部绑定可以遮蔽全局名字，函数可保留定义时关联的外层绑定。"
+  ],
+  "capabilityGaps": [],
+  "items": [
+    {
+      "stage": "understand",
+      "block": {
+        "id": "opening",
+        "type": "explanation",
+        "title": "换个地方运行，哪一行会变？",
+        "paragraphs": [
+          [
+            {
+              "kind": "text",
+              "text": "把下面两行分别交给浏览器网页、Node.js 和项目的代码实验室。先猜两行会各打印什么，再想想：换了运行的地方，改变的是函数的规则，还是程序能用到的名字？"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "复习第 09 课的实参和返回值。每条 console.log 都先求出括号里传入的值。先写下预测，提交后再打开解析或动手验证。"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "stage": "predict",
+      "block": {
+        "id": "same-lines",
+        "type": "prediction",
+        "questionId": "same-lines",
+        "title": "两行代码会得到相同结果吗？",
+        "question": "在这三套环境中，先分别写下两行输出。浏览器网页和另两套环境的差别在哪里？",
+        "options": [
+          {
+            "id": "choice-0",
+            "label": "两行在三套环境中都一样。"
+          },
+          {
+            "id": "choice-1",
+            "label": "第一行都得到 5，第二行只有浏览器网页得到 object。"
+          },
+          {
+            "id": "choice-2",
+            "label": "两套非浏览器环境在第一行就会报错。"
+          },
+          {
+            "id": "choice-3",
+            "label": "第一行都得到 5，第二行在两套非浏览器环境都抛出 ReferenceError。"
+          }
+        ],
+        "hint": "把函数的返回值与 typeof 求出的字符串分开记。观察同一个名字的来源。",
+        "correctFeedback": "Math.max 在三套环境都返回 5。这里没有同名局部声明，浏览器网页提供 document，typeof 得到字符串 object。Node.js 和项目隔离环境没有该全局名字，typeof 得到字符串 undefined。",
+        "analysis": {
+          "label": "查看解析",
+          "body": [
+            {
+              "kind": "text",
+              "text": "Math.max 在三套环境都返回 5。这里没有同名局部声明，浏览器网页提供 document，typeof 得到字符串 object。Node.js 和项目隔离环境没有该全局名字，typeof 得到字符串 undefined。"
+            }
+          ]
+        },
+        "sample": {
+          "language": "javascript",
+          "source": "console.log(Math.max(2, 5))\nconsole.log(typeof document)"
+        }
+      },
+      "correctOption": "choice-1",
+      "objectiveIndices": [0, 1]
+    },
+    {
+      "stage": "experiment",
+      "block": {
+        "id": "capabilities",
+        "type": "configured-lab",
+        "experimentId": "environment-probe",
+        "runner": "state-steps",
+        "title": "在三个环境里探测同一组能力",
+        "prompt": "受控模拟。先为选中的环境预测六行输出，再逐步执行。切换环境会清空观察结果，方便用同一份代码对照。最后找出两项跨环境都可用的能力，以及一项由两个不同宿主共同提供的 API。这里只检查类型或计算结果，计时器与 fetch 均不会被调用。",
+        "config": {
+          "graph": {
+            "layout": "relations",
+            "nodes": [
+              {
+                "id": "math",
+                "label": "Math",
+                "kind": "result"
+              },
+              {
+                "id": "json",
+                "label": "JSON",
+                "kind": "result"
+              },
+              {
+                "id": "document",
+                "label": "document",
+                "kind": "result"
+              },
+              {
+                "id": "process",
+                "label": "process",
+                "kind": "result"
+              },
+              {
+                "id": "timeout",
+                "label": "setTimeout",
+                "kind": "result"
+              },
+              {
+                "id": "fetch",
+                "label": "fetch",
+                "kind": "result"
+              }
+            ],
+            "edges": []
+          },
+          "inputs": [],
+          "scenarios": [
+            {
+              "id": "browser",
+              "label": "Browser · Chrome",
+              "code": [
+                "console.log(Math.max(2, 5))",
+                "console.log(JSON.stringify([2, 5]))",
+                "console.log(typeof document)",
+                "console.log(typeof process)",
+                "console.log(typeof setTimeout)",
+                "console.log(typeof fetch)"
+              ],
+              "steps": [
+                {
+                  "line": 1,
+                  "focus": ["math"],
+                  "label": "Math 的运算结果已显示。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "math",
+                      "from": {
+                        "kind": "value",
+                        "value": 5
+                      }
+                    },
+                    {
+                      "op": "log",
+                      "value": {
+                        "kind": "node",
+                        "id": "math"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "line": 2,
+                  "focus": ["json"],
+                  "label": "JSON 的运算结果已显示。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "json",
+                      "from": {
+                        "kind": "value",
+                        "value": "[2,5]"
+                      }
+                    },
+                    {
+                      "op": "log",
+                      "value": {
+                        "kind": "node",
+                        "id": "json"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "line": 3,
+                  "focus": ["document"],
+                  "label": "记录 document 的 typeof 结果，再和另一环境对照。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "document",
+                      "from": {
+                        "kind": "value",
+                        "value": "object"
+                      }
+                    },
+                    {
+                      "op": "log",
+                      "value": {
+                        "kind": "node",
+                        "id": "document"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "line": 4,
+                  "focus": ["process"],
+                  "label": "记录 process 的 typeof 结果，再和另一环境对照。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "process",
+                      "from": {
+                        "kind": "value",
+                        "value": "undefined"
+                      }
+                    },
+                    {
+                      "op": "log",
+                      "value": {
+                        "kind": "node",
+                        "id": "process"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "line": 5,
+                  "focus": ["timeout"],
+                  "label": "记录 setTimeout 的 typeof 结果，再和另一环境对照。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "timeout",
+                      "from": {
+                        "kind": "value",
+                        "value": "function"
+                      }
+                    },
+                    {
+                      "op": "log",
+                      "value": {
+                        "kind": "node",
+                        "id": "timeout"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "line": 6,
+                  "focus": ["fetch"],
+                  "label": "记录 fetch 的 typeof 结果，再和另一环境对照。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "fetch",
+                      "from": {
+                        "kind": "value",
+                        "value": "function"
+                      }
+                    },
+                    {
+                      "op": "log",
+                      "value": {
+                        "kind": "node",
+                        "id": "fetch"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "node",
+              "label": "Node.js",
+              "code": [
+                "console.log(Math.max(2, 5))",
+                "console.log(JSON.stringify([2, 5]))",
+                "console.log(typeof document)",
+                "console.log(typeof process)",
+                "console.log(typeof setTimeout)",
+                "console.log(typeof fetch)"
+              ],
+              "steps": [
+                {
+                  "line": 1,
+                  "focus": ["math"],
+                  "label": "Math 的运算结果已显示。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "math",
+                      "from": {
+                        "kind": "value",
+                        "value": 5
+                      }
+                    },
+                    {
+                      "op": "log",
+                      "value": {
+                        "kind": "node",
+                        "id": "math"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "line": 2,
+                  "focus": ["json"],
+                  "label": "JSON 的运算结果已显示。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "json",
+                      "from": {
+                        "kind": "value",
+                        "value": "[2,5]"
+                      }
+                    },
+                    {
+                      "op": "log",
+                      "value": {
+                        "kind": "node",
+                        "id": "json"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "line": 3,
+                  "focus": ["document"],
+                  "label": "记录 document 的 typeof 结果，再和另一环境对照。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "document",
+                      "from": {
+                        "kind": "value",
+                        "value": "undefined"
+                      }
+                    },
+                    {
+                      "op": "log",
+                      "value": {
+                        "kind": "node",
+                        "id": "document"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "line": 4,
+                  "focus": ["process"],
+                  "label": "记录 process 的 typeof 结果，再和另一环境对照。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "process",
+                      "from": {
+                        "kind": "value",
+                        "value": "object"
+                      }
+                    },
+                    {
+                      "op": "log",
+                      "value": {
+                        "kind": "node",
+                        "id": "process"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "line": 5,
+                  "focus": ["timeout"],
+                  "label": "记录 setTimeout 的 typeof 结果，再和另一环境对照。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "timeout",
+                      "from": {
+                        "kind": "value",
+                        "value": "function"
+                      }
+                    },
+                    {
+                      "op": "log",
+                      "value": {
+                        "kind": "node",
+                        "id": "timeout"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "line": 6,
+                  "focus": ["fetch"],
+                  "label": "记录 fetch 的 typeof 结果，再和另一环境对照。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "fetch",
+                      "from": {
+                        "kind": "value",
+                        "value": "function"
+                      }
+                    },
+                    {
+                      "op": "log",
+                      "value": {
+                        "kind": "node",
+                        "id": "fetch"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "quickjs",
+              "label": "项目隔离环境 · QuickJS",
+              "code": [
+                "console.log(Math.max(2, 5))",
+                "console.log(JSON.stringify([2, 5]))",
+                "console.log(typeof document)",
+                "console.log(typeof process)",
+                "console.log(typeof setTimeout)",
+                "console.log(typeof fetch)"
+              ],
+              "steps": [
+                {
+                  "line": 1,
+                  "focus": ["math"],
+                  "label": "Math 的运算结果已显示。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "math",
+                      "from": {
+                        "kind": "value",
+                        "value": 5
+                      }
+                    },
+                    {
+                      "op": "log",
+                      "value": {
+                        "kind": "node",
+                        "id": "math"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "line": 2,
+                  "focus": ["json"],
+                  "label": "JSON 的运算结果已显示。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "json",
+                      "from": {
+                        "kind": "value",
+                        "value": "[2,5]"
+                      }
+                    },
+                    {
+                      "op": "log",
+                      "value": {
+                        "kind": "node",
+                        "id": "json"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "line": 3,
+                  "focus": ["document"],
+                  "label": "记录 document 的 typeof 结果，再和另一环境对照。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "document",
+                      "from": {
+                        "kind": "value",
+                        "value": "undefined"
+                      }
+                    },
+                    {
+                      "op": "log",
+                      "value": {
+                        "kind": "node",
+                        "id": "document"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "line": 4,
+                  "focus": ["process"],
+                  "label": "记录 process 的 typeof 结果，再和另一环境对照。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "process",
+                      "from": {
+                        "kind": "value",
+                        "value": "undefined"
+                      }
+                    },
+                    {
+                      "op": "log",
+                      "value": {
+                        "kind": "node",
+                        "id": "process"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "line": 5,
+                  "focus": ["timeout"],
+                  "label": "记录 setTimeout 的 typeof 结果，再和另一环境对照。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "timeout",
+                      "from": {
+                        "kind": "value",
+                        "value": "undefined"
+                      }
+                    },
+                    {
+                      "op": "log",
+                      "value": {
+                        "kind": "node",
+                        "id": "timeout"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "line": 6,
+                  "focus": ["fetch"],
+                  "label": "记录 fetch 的 typeof 结果，再和另一环境对照。",
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "fetch",
+                      "from": {
+                        "kind": "value",
+                        "value": "undefined"
+                      }
+                    },
+                    {
+                      "op": "log",
+                      "value": {
+                        "kind": "node",
+                        "id": "fetch"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "stage": "explain",
+      "block": {
+        "id": "three-roles",
+        "type": "explanation",
+        "title": "规则、引擎和宿主各负责什么？",
+        "paragraphs": [
+          [
+            {
+              "kind": "text",
+              "text": "ECMAScript 是语言规范。它规定表达式如何求值、函数怎样返回，以及 Math、JSON 等标准内置对象的行为。引擎实现这些规则，负责解析和执行代码。这里的 Chrome 和 Node.js 都使用 V8，两个环境暴露的全局 API 仍然不同。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "宿主把引擎接到应用环境中。Chrome 网页提供 document，让代码访问页面。Node.js 提供 process，让代码获取进程信息。两者都提供 setTimeout 和 fetch，所以单凭某个名字存在，无法断定自己正在浏览器或 Node.js 中运行。API 存在也无法保证当前调用有权限或会成功。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "作用域的规则仍然适用。形参可以遮蔽同名全局绑定，闭包可以保留从外层拿到的对象引用。传入一个名叫 document 的普通对象，只改变函数能读到的数据。它本身没有网页 DOM 接口。"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "stage": "explain",
+      "block": {
+        "id": "guest-boundary",
+        "type": "explanation",
+        "title": "浏览器里运行的 QuickJS 能看到什么？",
+        "paragraphs": [
+          [
+            {
+              "kind": "text",
+              "text": "项目在浏览器的专用 Worker 中启动 QuickJS WASM。学习者代码进入 QuickJS 自己的全局环境，由 QuickJS 执行。Worker 有自己的宿主接口，项目只向 QuickJS 接入了有界的 console 文本输出，没有接入页面 DOM、Cookie、主应用存储、网络或 Node.js 的文件接口。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "因此，Math.max 和 JSON.stringify 可以在隔离环境运算，console.log 可以把结果显示在实验室。探测到 fetch 为 undefined 表示项目没有提供该能力。实验卡按实测快照重放，后面的编程练习则在同一套 QuickJS 执行器里运行你的同步代码。"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "stage": "build",
+      "block": {
+        "id": "capability-check",
+        "type": "coding-challenge",
+        "version": 1,
+        "starterFailures": [
+          "node-shaped",
+          "empty",
+          "mixed",
+          "wrong-types",
+          "quickjs"
+        ],
+        "challenge": {
+          "id": "inspect-host",
+          "title": "实现能力探测函数",
+          "module": "Execution Model · 执行模型",
+          "mode": "repair",
+          "objective": "让同一函数在真实 QuickJS 和不同的模拟全局对象上报告能力。",
+          "task": "修复 inspectCapabilities(host = globalThis)。host 是对象，省略时使用当前全局对象。返回包含 document、process、timer、fetch 四个布尔属性的对象。document 和 process 只检查同名属性是否为非 null 对象。timer 和 fetch 分别检查 setTimeout 和 fetch 是否为函数。逐项检查，属性缺失时返回 false。只读取类型，别调用这些 API，也别返回环境名称。",
+          "starter": "function inspectCapabilities(host = globalThis) {\n  return { document: true, process: false, timer: false, fetch: false }\n}",
+          "plan": {
+            "schemaVersion": 1,
+            "entry": "inspectCapabilities",
+            "tests": [
+              {
+                "id": "browser-shaped",
+                "title": "提供 document 对象",
+                "category": "normal",
+                "steps": [
+                  {
+                    "kind": "call",
+                    "target": "entry",
+                    "args": [
+                      {
+                        "value": {
+                          "document": {}
+                        }
+                      }
+                    ],
+                    "expected": {
+                      "compare": "equal",
+                      "value": {
+                        "document": true,
+                        "process": false,
+                        "timer": false,
+                        "fetch": false
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "node-shaped",
+                "title": "只提供 process 对象",
+                "category": "normal",
+                "steps": [
+                  {
+                    "kind": "call",
+                    "target": "entry",
+                    "args": [
+                      {
+                        "value": {
+                          "process": {}
+                        }
+                      }
+                    ],
+                    "expected": {
+                      "compare": "equal",
+                      "value": {
+                        "document": false,
+                        "process": true,
+                        "timer": false,
+                        "fetch": false
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "empty",
+                "title": "空对象没有四项能力",
+                "category": "boundary",
+                "steps": [
+                  {
+                    "kind": "call",
+                    "target": "entry",
+                    "args": [
+                      {
+                        "value": {}
+                      }
+                    ],
+                    "expected": {
+                      "compare": "equal",
+                      "value": {
+                        "document": false,
+                        "process": false,
+                        "timer": false,
+                        "fetch": false
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "mixed",
+                "title": "两个名字可以同时存在",
+                "category": "pitfall",
+                "steps": [
+                  {
+                    "kind": "call",
+                    "target": "entry",
+                    "args": [
+                      {
+                        "value": {
+                          "document": {},
+                          "process": {},
+                          "fetch": true,
+                          "setTimeout": 1
+                        }
+                      }
+                    ],
+                    "expected": {
+                      "compare": "equal",
+                      "value": {
+                        "document": true,
+                        "process": true,
+                        "timer": false,
+                        "fetch": false
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "wrong-types",
+                "title": "排除 null 和同名的非函数值",
+                "category": "pitfall",
+                "steps": [
+                  {
+                    "kind": "call",
+                    "target": "entry",
+                    "args": [
+                      {
+                        "value": {
+                          "document": null,
+                          "process": "node",
+                          "fetch": "fetch",
+                          "setTimeout": {}
+                        }
+                      }
+                    ],
+                    "expected": {
+                      "compare": "equal",
+                      "value": {
+                        "document": false,
+                        "process": false,
+                        "timer": false,
+                        "fetch": false
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "quickjs",
+                "title": "省略参数，探测真实 QuickJS",
+                "category": "boundary",
+                "steps": [
+                  {
+                    "kind": "call",
+                    "target": "entry",
+                    "args": [],
+                    "expected": {
+                      "compare": "equal",
+                      "value": {
+                        "document": false,
+                        "process": false,
+                        "timer": false,
+                        "fetch": false
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "hints": [
+            "先比较「提供 document 对象」与「空对象」的 document 结果。找到把它写死的地方。",
+            "typeof null 也是 object，所以还要单独排除 null。再对照函数属性和同名的字符串或对象。"
+          ],
+          "solution": {
+            "source": "function inspectCapabilities(host = globalThis) {\n  return {\n    document: typeof host.document === 'object' && host.document !== null,\n    process: typeof host.process === 'object' && host.process !== null,\n    timer: typeof host.setTimeout === 'function',\n    fetch: typeof host.fetch === 'function',\n  }\n}",
+            "explanation": "在传入对象上分别检查四个属性。默认参数使用真正的 globalThis，模拟对象只作为普通实参。结果描述这些名字的类型，单靠类型不能证明对象来自某个宿主或 API 可成功使用。"
+          },
+          "verification": "运行测试，核对普通对象、空对象、同名值和省略参数时的结果。最后分别试着把本地函数当作 setTimeout 和 fetch 属性传入；这两项应为 true，函数体无需执行。"
+        }
+      },
+      "objectiveIndices": [1, 2]
+    },
+    {
+      "stage": "build",
+      "block": {
+        "id": "explain-boundary",
+        "type": "practice",
+        "practiceId": "explain-boundary",
+        "title": "解释一段可复用代码的边界",
+        "responseLabel": "写下你的判断和理由",
+        "prompt": [
+          {
+            "kind": "text",
+            "text": "一个函数先用 JSON.stringify 生成文本，接着用 document 把文本写进页面。说明两步分别由什么提供。再写出一种拆分方案，让 Node.js 和隔离环境也能复用第一步，并解释传入书写函数或用闭包保留它会改变什么。"
+          }
+        ],
+        "analysis": {
+          "label": "查看参考思路",
+          "body": [
+            {
+              "kind": "text",
+              "text": "把 JSON.stringify 留在返回字符串的纯函数中。需要显示时，由调用者提供处理字符串的函数。浏览器可以用它更新 DOM，Node.js 可以选择文本输出，隔离环境可以返回值或用项目的 console。用闭包保留处理函数只保留了函数引用；它能做什么仍由创建并提供该函数的环境决定。"
+            }
+          ]
+        }
+      },
+      "objectiveIndices": [0, 2]
+    },
+    {
+      "stage": "review",
+      "block": {
+        "id": "shared-api",
+        "type": "quiz",
+        "questionId": "shared-api",
+        "title": "看到 fetch，就能断定是浏览器吗？",
+        "question": "一个新环境里 typeof fetch 得到 function，但 typeof document 得到 undefined。能据此得出什么？",
+        "options": [
+          {
+            "id": "choice-0",
+            "label": "一定是 Node.js。"
+          },
+          {
+            "id": "choice-1",
+            "label": "一定是浏览器网页。"
+          },
+          {
+            "id": "choice-2",
+            "label": "当前作用域能读到一个叫 fetch 的函数，可以继续核对它的来源、契约和权限。"
+          },
+          {
+            "id": "choice-3",
+            "label": "fetch 成为 ECMAScript 标准内置函数了。"
+          }
+        ],
+        "hint": "回想两套不同宿主都提供的名字。一次类型探测能说明什么？",
+        "correctFeedback": "typeof 能告诉你这个名字当前解析出的值是函数。不同宿主可以提供同名 API，代码也能自己定义同名函数。真正使用前还需要核对接口和调用条件。",
+        "analysis": {
+          "label": "查看解析",
+          "body": [
+            {
+              "kind": "text",
+              "text": "typeof 能告诉你这个名字当前解析出的值是函数。不同宿主可以提供同名 API，代码也能自己定义同名函数。真正使用前还需要核对接口和调用条件。"
+            }
+          ]
+        }
+      },
+      "correctOption": "choice-2",
+      "objectiveIndices": [0, 2]
+    },
+    {
+      "stage": "review",
+      "block": {
+        "id": "takeaways",
+        "type": "summary",
+        "title": "下次迁移一段代码时",
+        "points": [
+          [
+            {
+              "kind": "text",
+              "text": "圈出语言内置能力和宿主依赖。先拿返回值验证纯计算，再接上页面、日志或其他外部操作。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "用最小探测核对当前环境的接口。记录探测条件和观察结果，既能复现，也能解释差异。"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

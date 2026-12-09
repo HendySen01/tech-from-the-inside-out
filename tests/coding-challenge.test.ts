@@ -3,6 +3,7 @@ import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core'
 import { beforeAll, expect, test } from 'vitest'
 import lesson06 from '../content/author/lesson-06-v1.json'
 import lesson13 from '../content/author/lesson-13-v4.json'
+import lesson16 from '../content/author/lesson-16.json'
 import { teachingBlock } from '../shared/teaching/schema'
 import {
   codingTestPlanSchema,
@@ -70,7 +71,7 @@ test.each([
   },
 )
 
-test.each([lesson06, lesson13])(
+test.each([lesson06, lesson13, lesson16])(
   'validates all declared author start and reference cases',
   ({ items }) => {
     const blocks = items
@@ -99,6 +100,33 @@ test.each([lesson06, lesson13])(
     }
   },
 )
+
+test('lesson 16 detects local callable values without invoking them', () => {
+  const block = lesson16.items.find(
+    ({ block }) => block.type === 'coding-challenge',
+  )?.block
+  const parsed = teachingBlock.parse(block)
+  if (parsed.type !== 'coding-challenge')
+    throw new Error('Missing coding challenge')
+  const check = `
+    const fail = () => { throw new Error('Probe invoked the sample API') }
+    JSON.stringify(inspectCapabilities({ fetch: fail, setTimeout: fail }))
+  `
+  const actual = createExecution(engine, () => {})(({ context, scope }) => {
+    const result = scope.manage(
+      context.unwrapResult(
+        context.evalCode(parsed.challenge.solution.source + '\n' + check),
+      ),
+    )
+    return JSON.parse(context.getString(result))
+  })
+  expect(actual).toEqual({
+    document: false,
+    process: false,
+    timer: true,
+    fetch: true,
+  })
+})
 
 test('rejects unsupported versions, executable test fields, unresolved references and duplicate IDs', () => {
   const validCase = makeCase('test', { compare: 'undefined' })

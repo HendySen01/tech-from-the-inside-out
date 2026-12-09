@@ -5,6 +5,7 @@ import thirteenV2 from '../content/author/lesson-13-v2.json'
 import thirteenV3 from '../content/author/lesson-13-v3.json'
 import fourteen from '../content/author/lesson-14.json'
 import fifteen from '../content/author/lesson-15.json'
+import sixteen from '../content/author/lesson-16.json'
 import { selectLesson } from '../server/course-generation/catalog.ts'
 import {
   assembleOutput,
@@ -56,6 +57,53 @@ const experiment = draft.lesson.blocks.find(
     block.type === 'configured-lab',
 )!
 const scenario = experiment.config.scenarios[0]
+
+test('lesson 16 preserves its outline and the source-backed host comparison', () => {
+  const target = selectLesson('javascript', '16')
+  const author = assembleOutput(sixteen, target, 1, undefined, true)
+  expect(author.lesson.prerequisites).toEqual(['lesson-09'])
+  expect(author.lesson.objectives[0]).toBe(target.objective)
+  expect(Object.values(author.grading)).toEqual(['option-2', 'option-3'])
+  const lab = author.lesson.blocks.find(
+    (block): block is BlockOf<'configured-lab'> =>
+      block.type === 'configured-lab',
+  )!
+  const node = lab.config.scenarios.find(({ id }) => id === 'node')!
+  const chromeDocument = 'object'
+  const nodeDocument = 'undefined'
+  const expected = {
+    browser: [
+      '5',
+      '[2,5]',
+      chromeDocument,
+      'undefined',
+      'function',
+      'function',
+    ],
+    node: run(node.code.join('\n')),
+    quickjs: ['5', '[2,5]', 'undefined', 'undefined', 'undefined', 'undefined'],
+  }
+  expect(expected.node).toEqual([
+    '5',
+    '[2,5]',
+    nodeDocument,
+    'object',
+    'function',
+    'function',
+  ])
+  for (const scenario of lab.config.scenarios) {
+    expect(scenario.code).toEqual(node.code)
+    const frames = labFrames(lab.config, scenario, {}, [])
+    const output = expected[scenario.id as keyof typeof expected]
+    expect(frames[0].output).toEqual([])
+    for (const [index, frame] of frames.slice(1).entries()) {
+      expect(frame.line).toBe(index + 1)
+      expect(frame.output.map((value) => String(JSON.parse(value)))).toEqual(
+        output.slice(0, index + 1),
+      )
+    }
+  }
+})
 
 test('repairs lesson 13 without replacing experiment identities or stable unaffected grading', () => {
   const experimentIds = (lesson: typeof revised.lesson) =>
