@@ -1,0 +1,1124 @@
+{
+  "schemaVersion": 1,
+  "durationMinutes": 24,
+  "objectives": [
+    "画出求值时执行上下文和环境记录。",
+    "追踪当前环境和外层记录，解释重复调用及块内外命中的绑定和输出。",
+    "用调试器的 Scope 与真实输出核对绑定，说明观察结果能支持哪些结论。"
+  ],
+  "priorKnowledge": [
+    "第 11 课：能沿源码嵌套位置查找绑定，并解释同名遮蔽。",
+    "第 16 课：能区分语言规范、引擎实现和宿主可观察行为。",
+    "可按需回看第 09 课的实参、形参与返回值，第 12 课的绑定初始化，以及第 13 课的定义环境。"
+  ],
+  "capabilityGaps": [],
+  "items": [
+    {
+      "stage": "understand",
+      "block": {
+        "id": "draft-js-17-start",
+        "type": "explanation",
+        "title": "两次调用会用到哪一个 base？",
+        "paragraphs": [
+          [
+            {
+              "kind": "text",
+              "text": "两处都调用 "
+            },
+            {
+              "kind": "code",
+              "text": "total"
+            },
+            {
+              "kind": "text",
+              "text": "。先分别记下你预期的打印结果，并标记每次调用里的 "
+            },
+            {
+              "kind": "code",
+              "text": "n"
+            },
+            {
+              "kind": "text",
+              "text": " 和 "
+            },
+            {
+              "kind": "code",
+              "text": "doubled"
+            },
+            {
+              "kind": "text",
+              "text": "。哪一项可能受调用位置影响？"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "可以回看"
+            },
+            {
+              "kind": "lesson-link",
+              "lessonId": "scope",
+              "text": "第 11 课「词法作用域」"
+            },
+            {
+              "kind": "text",
+              "text": "的逐层查找。这里还要区分两次求值各自带着哪些信息。"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "stage": "predict",
+      "block": {
+        "id": "draft-js-17-predict",
+        "type": "prediction",
+        "questionId": "predict",
+        "title": "先预测两行输出",
+        "question": "按脚本顺序，两个 console.log 各打印什么？选之前，在草稿上圈出两次使用的 base。",
+        "options": [
+          {
+            "id": "choice-0",
+            "label": "12、106"
+          },
+          {
+            "id": "choice-1",
+            "label": "12、16"
+          },
+          {
+            "id": "choice-2",
+            "label": "12、12"
+          },
+          {
+            "id": "choice-3",
+            "label": "102、106"
+          }
+        ],
+        "correctFeedback": "两次都读脚本顶层的 base。第一次 doubled 是 2，第二次是 6，所以打印 12、16。",
+        "hint": "把 n、doubled 和 base 分开追踪。为每个名字标记它的声明位置。",
+        "analysis": {
+          "label": "查看解析",
+          "body": [
+            {
+              "kind": "text",
+              "text": "第 10 行调用中 "
+            },
+            {
+              "kind": "code",
+              "text": "n = 1"
+            },
+            {
+              "kind": "text",
+              "text": "，第 8 行调用中 "
+            },
+            {
+              "kind": "code",
+              "text": "n = 3"
+            },
+            {
+              "kind": "text",
+              "text": "。"
+            },
+            {
+              "kind": "code",
+              "text": "total"
+            },
+            {
+              "kind": "text",
+              "text": " 定义在脚本顶层，两个调用环境都沿外层引用读到顶层的 "
+            },
+            {
+              "kind": "code",
+              "text": "base = 10"
+            },
+            {
+              "kind": "text",
+              "text": "。106 混入了调用者的形参，第二个 12 则沿用了上一次的局部值。"
+            }
+          ]
+        },
+        "sample": {
+          "language": "javascript",
+          "source": "'use strict'\nconst base = 10\nfunction total(n) {\n  const doubled = n * 2\n  return base + doubled\n}\nfunction preview(base) {\n  console.log(total(3))\n}\nconsole.log(total(1))\npreview(100)"
+        }
+      },
+      "correctOption": "choice-1",
+      "objectiveIndices": [1]
+    },
+    {
+      "stage": "experiment",
+      "block": {
+        "id": "draft-js-17-lab",
+        "type": "configured-lab",
+        "experimentId": "draft-js-17-lab-r1-e",
+        "runner": "state-steps",
+        "title": "边走代码，边追查找起点",
+        "prompt": "这里可选一处调用单独重放。勾选「逐步调用」。先观察第 10 行，再观察第 8 行，停在 return 处比较发亮的箭头。带绑定的虚线框是环境记录，标注本次调用或脚本的实线框是上下文。total 的 A 对应第 10 行调用，B 对应第 8 行。亮起的第一条箭头表示当前的查找起点，随后是查找经过的环境和命中的绑定。灰色框和线保留作对照。再换到 read 方案，比较块内外的查找起点。输入框只改变第 8 行和 read 方案的实参。试试改成 0。",
+        "config": {
+          "graph": {
+            "layout": "relations",
+            "nodes": [
+              {
+                "id": "top",
+                "label": "脚本上下文",
+                "kind": "category"
+              },
+              {
+                "id": "ctx-preview",
+                "label": "preview 调用",
+                "kind": "category"
+              },
+              {
+                "id": "ctx-a",
+                "label": "total 上下文 A",
+                "kind": "category"
+              },
+              {
+                "id": "ctx-b",
+                "label": "total 上下文 B",
+                "kind": "category"
+              },
+              {
+                "id": "global",
+                "label": "脚本顶层",
+                "kind": "environment"
+              },
+              {
+                "id": "base",
+                "label": "base",
+                "kind": "variable"
+              },
+              {
+                "id": "preview",
+                "label": "preview",
+                "kind": "environment"
+              },
+              {
+                "id": "preview-base",
+                "label": "base",
+                "kind": "parameter"
+              },
+              {
+                "id": "env-a",
+                "label": "total 记录 A",
+                "kind": "environment"
+              },
+              {
+                "id": "n-a",
+                "label": "n",
+                "kind": "parameter"
+              },
+              {
+                "id": "double-a",
+                "label": "doubled",
+                "kind": "variable"
+              },
+              {
+                "id": "env-b",
+                "label": "total 记录 B",
+                "kind": "environment"
+              },
+              {
+                "id": "n-b",
+                "label": "n",
+                "kind": "parameter"
+              },
+              {
+                "id": "double-b",
+                "label": "doubled",
+                "kind": "variable"
+              },
+              {
+                "id": "result",
+                "label": "返回值",
+                "kind": "result"
+              }
+            ],
+            "edges": [
+              {
+                "from": "top",
+                "to": "global"
+              },
+              {
+                "from": "ctx-preview",
+                "to": "preview"
+              },
+              {
+                "from": "ctx-a",
+                "to": "env-a"
+              },
+              {
+                "from": "ctx-b",
+                "to": "env-b"
+              },
+              {
+                "from": "env-a",
+                "to": "global"
+              },
+              {
+                "from": "env-b",
+                "to": "global"
+              },
+              {
+                "from": "preview",
+                "to": "global"
+              },
+              {
+                "from": "global",
+                "to": "base"
+              },
+              {
+                "from": "preview",
+                "to": "preview-base"
+              },
+              {
+                "from": "env-a",
+                "to": "n-a"
+              },
+              {
+                "from": "env-a",
+                "to": "double-a"
+              },
+              {
+                "from": "env-b",
+                "to": "n-b"
+              },
+              {
+                "from": "env-b",
+                "to": "double-b"
+              }
+            ]
+          },
+          "inputs": [
+            {
+              "type": "integer",
+              "id": "amount",
+              "label": "实验实参",
+              "min": -5,
+              "max": 5,
+              "initial": 3,
+              "allowMissing": false
+            }
+          ],
+          "scenarios": [
+            {
+              "id": "calls",
+              "label": "从两处调用 total",
+              "scene": {
+                "columns": [
+                  ["ctx-a", "ctx-b", "ctx-preview"],
+                  ["top", "env-a", "env-b", "preview"],
+                  ["global", "result"]
+                ],
+                "groups": [
+                  {
+                    "container": "global",
+                    "members": ["base"]
+                  },
+                  {
+                    "container": "preview",
+                    "members": ["preview-base"]
+                  },
+                  {
+                    "container": "env-a",
+                    "members": ["n-a", "double-a"]
+                  },
+                  {
+                    "container": "env-b",
+                    "members": ["n-b", "double-b"]
+                  }
+                ],
+                "visibleInputs": ["amount"],
+                "initialNodes": ["top", "global", "base"]
+              },
+              "code": [
+                "'use strict'",
+                "const base = 10",
+                "function total(n) {",
+                "  const doubled = n * 2",
+                "  return base + doubled",
+                "}",
+                "function preview(base) {",
+                "  console.log(total({{amount}}))",
+                "}",
+                "console.log(total(1))",
+                "preview(100)"
+              ],
+              "steps": [
+                {
+                  "line": 2,
+                  "label": "脚本顶层的 base 已初始化。选择一处调用观察；先在两处各试一次。",
+                  "path": ["top", "global"],
+                  "focus": ["base"],
+                  "actions": [
+                    {
+                      "op": "assign",
+                      "to": "base",
+                      "from": {
+                        "kind": "value",
+                        "value": 10
+                      }
+                    }
+                  ]
+                }
+              ],
+              "commands": [
+                {
+                  "id": "direct",
+                  "button": "观察第 10 行",
+                  "before": [
+                    {
+                      "line": 3,
+                      "label": "观察第 10 行进入 total，建立这一次的执行上下文和环境记录。把实参绑定到 n。",
+                      "path": ["ctx-a", "env-a"],
+                      "focus": ["n-a"],
+                      "reveal": ["ctx-a", "env-a", "n-a"],
+                      "actions": [
+                        {
+                          "op": "assign",
+                          "to": "n-a",
+                          "from": {
+                            "kind": "value",
+                            "value": 1
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "line": 4,
+                      "label": "读取本次调用的 n，初始化这一次的 doubled。",
+                      "path": ["ctx-a", "env-a", "n-a"],
+                      "focus": ["double-a"],
+                      "reveal": ["double-a"],
+                      "actions": [
+                        {
+                          "op": "arithmetic",
+                          "operator": "multiply",
+                          "to": "double-a",
+                          "left": {
+                            "kind": "node",
+                            "id": "n-a"
+                          },
+                          "right": {
+                            "kind": "value",
+                            "value": 2
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "line": 5,
+                      "label": "找 base：本次环境没有这个绑定，沿外层引用到脚本顶层。doubled 在本次环境中直接命中。",
+                      "path": ["ctx-a", "env-a", "global", "base"],
+                      "focus": ["double-a", "result"],
+                      "reveal": ["result"],
+                      "actions": [
+                        {
+                          "op": "arithmetic",
+                          "operator": "add",
+                          "to": "result",
+                          "left": {
+                            "kind": "node",
+                            "id": "base"
+                          },
+                          "right": {
+                            "kind": "node",
+                            "id": "double-a"
+                          }
+                        }
+                      ]
+                    }
+                  ],
+                  "step": {
+                    "line": 10,
+                    "label": "调用表达式已得到返回值，这一行的 console.log 现在打印该值。",
+                    "path": ["top", "global"],
+                    "focus": ["result"],
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "result"
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "id": "preview",
+                  "button": "观察第 8 行",
+                  "before": [
+                    {
+                      "line": 8,
+                      "label": "preview 正在求值。它的 base 形参是 100。先停在 total 的调用位置。",
+                      "path": ["ctx-preview", "preview"],
+                      "focus": ["preview-base"],
+                      "reveal": ["ctx-preview", "preview", "preview-base"],
+                      "actions": [
+                        {
+                          "op": "assign",
+                          "to": "preview-base",
+                          "from": {
+                            "kind": "value",
+                            "value": 100
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "line": 3,
+                      "label": "观察第 8 行进入 total，建立这一次的执行上下文和环境记录。把实参绑定到 n。",
+                      "path": ["ctx-b", "env-b"],
+                      "focus": ["n-b"],
+                      "reveal": ["ctx-b", "env-b", "n-b"],
+                      "actions": [
+                        {
+                          "op": "assign",
+                          "to": "n-b",
+                          "from": {
+                            "kind": "input",
+                            "id": "amount"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "line": 4,
+                      "label": "读取本次调用的 n，初始化这一次的 doubled。",
+                      "path": ["ctx-b", "env-b", "n-b"],
+                      "focus": ["double-b"],
+                      "reveal": ["double-b"],
+                      "actions": [
+                        {
+                          "op": "arithmetic",
+                          "operator": "multiply",
+                          "to": "double-b",
+                          "left": {
+                            "kind": "node",
+                            "id": "n-b"
+                          },
+                          "right": {
+                            "kind": "value",
+                            "value": 2
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "line": 5,
+                      "label": "找 base：本次环境没有这个绑定，沿外层引用到脚本顶层。doubled 在本次环境中直接命中。",
+                      "path": ["ctx-b", "env-b", "global", "base"],
+                      "focus": ["double-b", "result"],
+                      "reveal": ["result"],
+                      "actions": [
+                        {
+                          "op": "arithmetic",
+                          "operator": "add",
+                          "to": "result",
+                          "left": {
+                            "kind": "node",
+                            "id": "base"
+                          },
+                          "right": {
+                            "kind": "node",
+                            "id": "double-b"
+                          }
+                        }
+                      ]
+                    }
+                  ],
+                  "step": {
+                    "line": 8,
+                    "label": "调用表达式已得到返回值，这一行的 console.log 现在打印该值。",
+                    "path": ["ctx-preview", "preview"],
+                    "focus": ["result"],
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "result"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "blocks",
+              "label": "在 read 中进出块",
+              "graph": {
+                "layout": "relations",
+                "nodes": [
+                  {
+                    "id": "ctx-read",
+                    "label": "read 上下文",
+                    "kind": "category"
+                  },
+                  {
+                    "id": "inner",
+                    "label": "内部块",
+                    "kind": "environment"
+                  },
+                  {
+                    "id": "value",
+                    "label": "value",
+                    "kind": "variable"
+                  },
+                  {
+                    "id": "local",
+                    "label": "本次 read",
+                    "kind": "environment"
+                  },
+                  {
+                    "id": "n",
+                    "label": "n",
+                    "kind": "parameter"
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "ctx-read",
+                    "to": "inner"
+                  },
+                  {
+                    "from": "ctx-read",
+                    "to": "local"
+                  },
+                  {
+                    "from": "inner",
+                    "to": "local"
+                  },
+                  {
+                    "from": "inner",
+                    "to": "value"
+                  },
+                  {
+                    "from": "local",
+                    "to": "n"
+                  }
+                ]
+              },
+              "scene": {
+                "columns": [["ctx-read"], ["inner"], ["local"]],
+                "groups": [
+                  {
+                    "container": "inner",
+                    "members": ["value"]
+                  },
+                  {
+                    "container": "local",
+                    "members": ["n"]
+                  }
+                ],
+                "visibleInputs": ["amount"],
+                "initialNodes": []
+              },
+              "code": [
+                "'use strict'",
+                "function read(n) {",
+                "  {",
+                "    const value = n * 2",
+                "    console.log(value)",
+                "  }",
+                "  console.log(n)",
+                "}",
+                "read({{amount}})"
+              ],
+              "steps": [
+                {
+                  "line": null,
+                  "label": "脚本已准备好。调用 read 前先猜进入块后会改变哪条箭头。",
+                  "actions": []
+                }
+              ],
+              "commands": [
+                {
+                  "id": "read",
+                  "button": "观察一次 read 调用",
+                  "before": [
+                    {
+                      "line": 2,
+                      "label": "进入 read：建立一个执行上下文，查找从本次调用的环境记录开始。",
+                      "path": ["ctx-read", "local"],
+                      "focus": ["n"],
+                      "reveal": ["ctx-read", "local", "n"],
+                      "actions": [
+                        {
+                          "op": "assign",
+                          "to": "n",
+                          "from": {
+                            "kind": "input",
+                            "id": "amount"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "line": 4,
+                      "label": "进入块：同一个执行上下文改从块环境查找。块内没有 n，沿外层引用找到形参，再初始化 value。",
+                      "path": ["ctx-read", "inner", "local", "n"],
+                      "focus": ["value"],
+                      "reveal": ["inner", "value"],
+                      "actions": [
+                        {
+                          "op": "arithmetic",
+                          "operator": "multiply",
+                          "to": "value",
+                          "left": {
+                            "kind": "node",
+                            "id": "n"
+                          },
+                          "right": {
+                            "kind": "value",
+                            "value": 2
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "line": 5,
+                      "label": "仍在同一个 read 上下文。从块环境起步，直接读到 value。",
+                      "path": ["ctx-read", "inner", "value"],
+                      "actions": [
+                        {
+                          "op": "log",
+                          "value": {
+                            "kind": "node",
+                            "id": "value"
+                          }
+                        }
+                      ]
+                    }
+                  ],
+                  "step": {
+                    "line": 7,
+                    "label": "已经离开块。仍在这一次 read 中，查找起点恢复为本次调用的环境记录，直接读到 n。",
+                    "path": ["ctx-read", "local", "n"],
+                    "actions": [
+                      {
+                        "op": "log",
+                        "value": {
+                          "kind": "node",
+                          "id": "n"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "stage": "explain",
+      "block": {
+        "id": "draft-js-17-model",
+        "type": "explanation",
+        "title": "从亮起的箭头读出两种关系",
+        "paragraphs": [
+          [
+            {
+              "kind": "text",
+              "text": "进行到某个表达式时，规范用执行上下文（execution context）记录求值所需的信息。图左每个调用对应一个上下文。"
+            },
+            {
+              "kind": "code",
+              "text": "LexicalEnvironment"
+            },
+            {
+              "kind": "text",
+              "text": " 是其中一个字段，指向解析名字的起点。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "右侧包住名字和值的框表示环境记录（Environment Record）。规范通过它查询、创建、初始化、读取和更新绑定。环境记录还有 "
+            },
+            {
+              "kind": "code",
+              "text": "[[OuterEnv]]"
+            },
+            {
+              "kind": "text",
+              "text": "，它引用外层记录，最外层是 "
+            },
+            {
+              "kind": "code",
+              "text": "null"
+            },
+            {
+              "kind": "text",
+              "text": "。查找标识符时从上下文字段指定的记录开始，逐层检查，找到绑定便停止。绑定是否已初始化要另查，可回看"
+            },
+            {
+              "kind": "text",
+              "text": "第 12 课"
+            },
+            {
+              "kind": "text",
+              "text": "。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "创建 "
+            },
+            {
+              "kind": "code",
+              "text": "total"
+            },
+            {
+              "kind": "text",
+              "text": " 函数对象时，其 "
+            },
+            {
+              "kind": "code",
+              "text": "[[Environment]]"
+            },
+            {
+              "kind": "text",
+              "text": " 记住定义所关联的环境。每次调用建立自己的函数环境记录，外层引用取自函数对象的这个字段。两个 "
+            },
+            {
+              "kind": "code",
+              "text": "n"
+            },
+            {
+              "kind": "text",
+              "text": " 和两个 "
+            },
+            {
+              "kind": "code",
+              "text": "doubled"
+            },
+            {
+              "kind": "text",
+              "text": " 各自独立，外层都指向同一个顶层记录。"
+            },
+            {
+              "kind": "code",
+              "text": "preview"
+            },
+            {
+              "kind": "text",
+              "text": " 的形参只属于自己的环境。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "在 "
+            },
+            {
+              "kind": "code",
+              "text": "read"
+            },
+            {
+              "kind": "text",
+              "text": " 中，进入内部块时上下文把 "
+            },
+            {
+              "kind": "code",
+              "text": "LexicalEnvironment"
+            },
+            {
+              "kind": "text",
+              "text": " 切换到块环境。离开后恢复到本次 "
+            },
+            {
+              "kind": "code",
+              "text": "read"
+            },
+            {
+              "kind": "text",
+              "text": " 的函数环境；这两处求值使用同一个 "
+            },
+            {
+              "kind": "code",
+              "text": "read"
+            },
+            {
+              "kind": "text",
+              "text": " 上下文。"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "stage": "explain",
+      "block": {
+        "id": "draft-js-17-debug",
+        "type": "explanation",
+        "title": "在调试器里检查你的图",
+        "paragraphs": [
+          [
+            {
+              "kind": "text",
+              "text": "图只画与本题有关的记录、绑定和查找起点，按严格模式的普通函数和经典脚本推演。省略 "
+            },
+            {
+              "kind": "code",
+              "text": "VariableEnvironment"
+            },
+            {
+              "kind": "text",
+              "text": "、"
+            },
+            {
+              "kind": "code",
+              "text": "PrivateEnvironment"
+            },
+            {
+              "kind": "text",
+              "text": "、Realm、"
+            },
+            {
+              "kind": "code",
+              "text": "this"
+            },
+            {
+              "kind": "text",
+              "text": "、内置名字及声明初始化的细节。灰框保留的是观察过的画面，不能由此推断绑定还可读或仍占用内存。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "可以把主例复制到工作区「实验室」的「真实执行」模式。QuickJS 的控制台能核对打印结果。声明式动画只重放备好的步骤。结合"
+            },
+            {
+              "kind": "text",
+              "text": "第 16 课"
+            },
+            {
+              "kind": "text",
+              "text": "，V8 与 QuickJS 都要遵守这里的可观察语义，各自可以采用不同的存储和优化方式。环境记录是规范抽象，图中的框无法证明栈内存分配。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "在 Chrome Sources 给 "
+            },
+            {
+              "kind": "code",
+              "text": "return base + doubled"
+            },
+            {
+              "kind": "text",
+              "text": " 设断点。两次暂停都先在 Scope 检查本次的 "
+            },
+            {
+              "kind": "code",
+              "text": "n"
+            },
+            {
+              "kind": "text",
+              "text": "、"
+            },
+            {
+              "kind": "code",
+              "text": "doubled"
+            },
+            {
+              "kind": "text",
+              "text": "，再检查脚本顶层的 "
+            },
+            {
+              "kind": "code",
+              "text": "base"
+            },
+            {
+              "kind": "text",
+              "text": "。切到 "
+            },
+            {
+              "kind": "code",
+              "text": "read"
+            },
+            {
+              "kind": "text",
+              "text": " 示例，分别在两个打印语句停下，核对块内暂停时多出来的 "
+            },
+            {
+              "kind": "code",
+              "text": "value"
+            },
+            {
+              "kind": "text",
+              "text": "。调试器的作用域分组和名称可随引擎及代码而变化。"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "stage": "build",
+      "block": {
+        "id": "draft-js-17-draw",
+        "type": "practice",
+        "practiceId": "draw-context-and-env",
+        "title": "独立画图：两处 fee 从哪里读取？",
+        "prompt": [
+          {
+            "kind": "text",
+            "text": "在两个打印语句分别画一帧。每帧标注当前上下文、查找起点、外层箭头，并在相应框里写出 count、subtotal 和 fee。用文字或箭头记录 subtotal 与 fee 各自的命中路径。说明两帧中的 quote 上下文是不是同一个。先写下两次打印的预测，再到实验室真实执行并核对。把最后一行改成 "
+          },
+          {
+            "kind": "code",
+            "text": "quote(0)"
+          },
+          {
+            "kind": "text",
+            "text": "，保持图中箭头不变，只更新受影响的值，再核对输出。"
+          }
+        ],
+        "responseLabel": "写出两帧的上下文、环境和查找路径",
+        "sample": {
+          "language": "javascript",
+          "source": "'use strict'\nconst fee = 5\nfunction quote(count) {\n  const subtotal = count * 2\n  {\n    const fee = 0\n    console.log(subtotal + fee)\n  }\n  console.log(subtotal + fee)\n}\nquote(3)"
+        },
+        "analysis": {
+          "label": "查看参考推演",
+          "body": [
+            {
+              "kind": "text",
+              "text": "块内：quote 上下文 → 块环境（fee = 0）→ 本次 quote 的函数环境（count = 3，subtotal = 6）→ 顶层环境（fee = 5）。fee 在块中命中，subtotal 向外一层。块外：仍是同一个 quote 上下文，起点恢复为函数环境；subtotal 就地命中，fee 再向外一层才命中。两次打印为 6、11。实参为 0 时，count 和 subtotal 变成 0，打印 0、5，两个 fee 的归属不变。可按每帧的上下文身份、起点、两条查找路径和输出逐项核对。"
+            }
+          ]
+        }
+      },
+      "objectiveIndices": [0, 1]
+    },
+    {
+      "stage": "review",
+      "block": {
+        "id": "draft-js-17-block-check",
+        "type": "quiz",
+        "questionId": "block-check",
+        "title": "在两处暂停时，哪条箭头变了？",
+        "question": "回看 quote。比较执行第 7 行和第 9 行时的两张图，哪种画法成立？",
+        "options": [
+          {
+            "id": "choice-0",
+            "label": "第 7 行新建一个执行上下文，第 9 行回到 quote 的执行上下文。"
+          },
+          {
+            "id": "choice-1",
+            "label": "同一个 quote 执行上下文始终指向函数环境，两处的 fee 都从函数环境开始查找。"
+          },
+          {
+            "id": "choice-2",
+            "label": "同一个 quote 执行上下文，第 7 行指向块环境，第 9 行指向本次函数环境。"
+          },
+          {
+            "id": "choice-3",
+            "label": "第 7 行和第 9 行共享同一个起点。第 7 行临时把顶层的 fee 改成 0。"
+          }
+        ],
+        "correctFeedback": "同一个 quote 上下文切换了查找起点，块内外的两个 fee 是不同绑定。",
+        "hint": "两处都在一次 quote 调用中。尝试分别沿箭头找 fee，并检查哪一步能解释两个输出。",
+        "analysis": {
+          "label": "查看解析",
+          "body": [
+            {
+              "kind": "text",
+              "text": "分开数执行上下文和环境记录。此时一直在同一次 "
+            },
+            {
+              "kind": "code",
+              "text": "quote"
+            },
+            {
+              "kind": "text",
+              "text": " 调用中。第 7 行从块记录查找并命中局部 "
+            },
+            {
+              "kind": "code",
+              "text": "fee"
+            },
+            {
+              "kind": "text",
+              "text": "。第 9 行从函数记录开始，那里没有 fee，继续到脚本顶层才命中。"
+            }
+          ]
+        }
+      },
+      "correctOption": "choice-2",
+      "objectiveIndices": [0]
+    },
+    {
+      "stage": "review",
+      "block": {
+        "id": "draft-js-17-memory-check",
+        "type": "quiz",
+        "questionId": "memory-check",
+        "title": "调试器截图能支持哪项判断？",
+        "question": "Chrome 在 total 内暂停时，Scope 同时显示本次的 n 和顶层的 base。结合两次打印，可以据此判断什么？",
+        "options": [
+          {
+            "id": "choice-0",
+            "label": "n 和 base 必然保存在同一块栈内存中。"
+          },
+          {
+            "id": "choice-1",
+            "label": "这里可以检查 n 和 base 的可见性与值，存储布局要靠引擎专门的证据。"
+          },
+          {
+            "id": "choice-2",
+            "label": "快速执行同一段代码的引擎会遵循不同的变量查找规则。"
+          }
+        ],
+        "correctFeedback": "可以用作用域面板核对绑定和可见性，用打印核对可观察结果。物理布局需要另外取证。",
+        "hint": "看看 Scope 和打印结果到底展示了哪些数据。有没有实际的内存地址或分配记录？",
+        "analysis": {
+          "label": "查看解析",
+          "body": [
+            {
+              "kind": "text",
+              "text": "语言规范描述求值、绑定和查找。Scope 是调试器视图，输出是宿主提供的可观察结果。两者支持检查当前读到哪些值；要讨论引擎的内存布局，还需要实现层面的证据。"
+            }
+          ]
+        }
+      },
+      "correctOption": "choice-1",
+      "objectiveIndices": [2]
+    },
+    {
+      "stage": "review",
+      "block": {
+        "id": "draft-js-17-review",
+        "type": "summary",
+        "title": "下次遇到同名绑定时",
+        "points": [
+          [
+            {
+              "kind": "text",
+              "text": "先标记现在求值的是哪段代码，给当前执行上下文画出 LexicalEnvironment。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "从箭头所指的环境记录开始找名字，沿外层引用前进。每到一层都问是否有这个绑定，再检查它的值。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "用断点和输出核对路径推断。讨论内存时，需要另找引擎证据。"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

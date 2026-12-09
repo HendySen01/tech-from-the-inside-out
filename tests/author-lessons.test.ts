@@ -7,12 +7,17 @@ import fourteen from '../content/author/lesson-14.json'
 import fifteen from '../content/author/lesson-15.json'
 import sixteen from '../content/author/lesson-16.json'
 import sixteenV2 from '../content/author/lesson-16-v2.json'
+import seventeen from '../content/author/lesson-17.json'
 import { selectLesson } from '../server/course-generation/catalog.ts'
 import {
   assembleOutput,
   draftSchema,
 } from '../server/course-generation/protocol.ts'
-import { configuredLab, labFrames } from '../shared/teaching/configured-lab.ts'
+import {
+  configuredLab,
+  labCode,
+  labFrames,
+} from '../shared/teaching/configured-lab.ts'
 import type { BlockOf } from '../shared/teaching/schema.ts'
 
 function run(source: string) {
@@ -120,6 +125,77 @@ test('lesson 16 preserves its outline and the source-backed host comparison', ()
       )
     }
   }
+})
+
+test('lesson 17 matches its outline and real output for both configurable traces', () => {
+  const target = selectLesson('javascript', '17')
+  const draft = assembleOutput(seventeen, target, 1, undefined, true)
+  expect(draft.lesson.prerequisites).toEqual(['scope', 'lesson-16'])
+  expect(draft.lesson.objectives[0]).toBe(target.objective)
+  const lab = draft.lesson.blocks.find(
+    (block): block is BlockOf<'configured-lab'> =>
+      block.type === 'configured-lab',
+  )!
+  const [calls, blocks] = lab.config.scenarios
+  for (const amount of [-5, 0, 3, 5]) {
+    const choices = { amount }
+    for (const [scenario, commands, expected] of [
+      [calls, ['direct', 'preview'], [12, 10 + 2 * amount]],
+      [blocks, ['read'], [2 * amount, amount]],
+    ] as const) {
+      const frames = labFrames(lab.config, scenario, choices, [...commands])
+      expect(frames[scenario.steps.length].output).toEqual([])
+      const actual = run(labCode(lab.config, scenario, choices).join('\n'))
+      expect(actual).toEqual(expected.map(String))
+      expect(frames.at(-1)?.output).toEqual(actual)
+    }
+  }
+  const prediction = draft.lesson.blocks.find(
+    (block): block is BlockOf<'prediction'> => block.type === 'prediction',
+  )!
+  expect(prediction.sample.source).toBe(
+    labCode(lab.config, calls, {}).join('\n'),
+  )
+  const practice = draft.lesson.blocks.find(
+    (block): block is BlockOf<'practice'> => block.type === 'practice',
+  )!
+  const source = practice.sample!.source
+  expect(run(source)).toEqual(['6', '11'])
+  expect(run(source.replace('quote(3)', 'quote(0)'))).toEqual(['0', '5'])
+})
+
+test('lesson 17 keeps the lookup path and local bindings aligned with the highlighted source', () => {
+  const draft = assembleOutput(
+    seventeen,
+    selectLesson('javascript', '17'),
+    1,
+    undefined,
+    true,
+  )
+  const lab = draft.lesson.blocks.find(
+    (block): block is BlockOf<'configured-lab'> =>
+      block.type === 'configured-lab',
+  )!
+  const [calls, blocks] = lab.config.scenarios
+  const callFrames = labFrames(lab.config, calls, {}, ['direct', 'preview'])
+  const returns = callFrames.filter(({ line }) => line === 5)
+  expect(returns.map(({ path }) => path)).toEqual([
+    ['ctx-a', 'env-a', 'global', 'base'],
+    ['ctx-b', 'env-b', 'global', 'base'],
+  ])
+  expect(returns[0].values.has('n-b')).toBe(false)
+  expect(returns[1].values.get('preview-base')).toBe(100)
+  expect(returns[1].values.get('n-a')).toBe(1)
+  expect(returns[1].values.get('n-b')).toBe(3)
+  const blockFrames = labFrames(lab.config, blocks, {}, ['read'])
+  expect(
+    blockFrames.slice(2).map(({ line, path, output }) => [line, path, output]),
+  ).toEqual([
+    [2, ['ctx-read', 'local'], []],
+    [4, ['ctx-read', 'inner', 'local', 'n'], []],
+    [5, ['ctx-read', 'inner', 'value'], ['6']],
+    [7, ['ctx-read', 'local', 'n'], ['6', '3']],
+  ])
 })
 
 test('repairs lesson 13 without replacing experiment identities or stable unaffected grading', () => {

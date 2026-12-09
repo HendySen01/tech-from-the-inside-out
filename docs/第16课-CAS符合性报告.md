@@ -37,6 +37,13 @@ Codex 按 CAS v1.0 复核第 16 课。保留正式目标、第 09 课先修、�
 - 修订 2 由现有作者入口追加，写入前后比对修订 1 内容、评分键、审核及关联计数。版本化练习为 2，测试计划协议为 2。技术和中文教学各有一条 Codex 自检通过记录，作者稿停在待审核。 [作者课堂](http://localhost:5209/workspace/classroom?draft=lesson-16&revision=2) · [Studio](http://localhost:5209/studio?lesson=lesson-16&tab=preview&revision=2)
 - 本机证据位于 `.cache/browser/phase06a1-evidence.json` 和同前缀的 `challenge`、`syntax`、`compare`、`diagram` 截图。独立源码审核与 Dot 浏览器复验待完成，课程未正式发布。
 
+### Phase 06A.1 三方验收结项
+
+- Codex 工程验收通过 137 项测试及生产构建。ChatGPT 在 GitHub 独立审核 `4dd8a30c555a3cf33db0c671c527e3b9496fc00b` 源码并通过。Dot 独立浏览器教学复验通过。独立结论按用户在 Phase 06B 的交接记录登记。
+- Dot 在独立 Google Chrome 检查开场预测和 Chrome 方案观察，在同一台电脑的 ChatGPT 内置 Chromium 完成全套判分及 1440、390、320 px 精确视口检查。起始代码 1/8，参考解 8/8，`timer` 或 `fetch` 单项写死 `false` 各 7/8，两项写死 6/8。直接调用模拟函数且未捕获异常时，两个函数正例报告运行异常。
+- Dot 确认三环境观察保留、对照揭示条件、关系图、中文错误反馈、编辑使结果失效及移动端导航。无未解决的 P0、P1。第 16 课当前作者修订仍为 2。
+- 后续待办包括 P2 环境对照探测项短标签、P3「传入书写函数」措辞与特殊 `SyntaxError` 分类边界。刷新清空实验观察。捕获模拟函数异常并返回正确结果的实现仍可能通过。真实学习记录写入和发布后访客导入保留为既有端到端验收项。
+
 ## Phase 06A 历史记录 v1
 
 课件为「运行环境与宿主 API」v1，按 CAS v1.0 由 Codex 制作和复核。总纲先修为第 09 课。本课从两行代码的输出切入，逐步比较语言规则、引擎和宿主能力。 [正式总纲](课程/JavaScript-from-the-Inside-Out.md) · [作者稿](../content/author/lesson-16.json)
