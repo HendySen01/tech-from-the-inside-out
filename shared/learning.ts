@@ -1,4 +1,5 @@
 import { z } from 'zod/mini'
+import { javascriptSourceLimit } from './javascript-limits.ts'
 import { javascript } from './javascript.ts'
 import { javascriptOutlineLessons } from './javascript-outline.ts'
 import { moduleOneQuizzes } from './module-one-quizzes.ts'
@@ -109,19 +110,51 @@ export const practices = {
 } as const satisfies Record<string, LessonId>
 type PracticeId = keyof typeof practices
 export const practiceIds = Object.keys(practices) as PracticeId[]
-const text = z.string().check(
-  z.maxLength(learningTextLimit),
-  z.refine((value) => {
-    try {
-      encodeURIComponent(value)
-      return !value.includes('\0')
-    } catch {
-      return false
-    }
-  }),
-)
+const storedText = (limit: number) =>
+  z.string().check(
+    z.maxLength(limit),
+    z.refine((value) => {
+      try {
+        encodeURIComponent(value)
+        return !value.includes('\0')
+      } catch {
+        return false
+      }
+    }),
+  )
 
+const text = storedText(learningTextLimit)
 const lesson = z.enum(lessonIds)
+const positiveVersion = z.int().check(z.positive(), z.maximum(2_147_483_647))
+const activityId = z
+  .string()
+  .check(z.maxLength(64), z.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/))
+export const codingProgress = z.strictObject({
+  source: storedText(javascriptSourceLimit),
+  summary: z.nullable(
+    z
+      .strictObject({
+        passed: z.int().check(z.nonnegative(), z.maximum(16)),
+        total: z.int().check(z.positive(), z.maximum(16)),
+      })
+      .check(z.refine(({ passed, total }) => passed <= total)),
+  ),
+})
+export type CodingProgress = z.infer<typeof codingProgress>
+export const codingLearningChange = z.strictObject({
+  kind: z.literal('coding-challenge'),
+  lesson,
+  block: activityId,
+  version: positiveVersion,
+  edition: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('bundled') }),
+    z.strictObject({ kind: z.literal('release'), revision: positiveVersion }),
+    z.strictObject({ kind: z.literal('draft'), revision: positiveVersion }),
+  ]),
+  progress: codingProgress,
+})
+export type CodingLearningChange = z.infer<typeof codingLearningChange>
+
 const preset = z.enum(presetIds)
 const completion = z.strictObject({
   kind: z.literal('completion'),
@@ -174,6 +207,7 @@ export const learningChange = z.discriminatedUnion('kind', [
   position,
   answer,
   practice,
+  codingLearningChange,
   draft,
   experiment,
 ])
@@ -183,6 +217,7 @@ export const importableChange = z.discriminatedUnion('kind', [
   completion,
   answer,
   practice,
+  codingLearningChange,
 ])
 
 export const courseQuery = z.strictObject({
@@ -223,6 +258,10 @@ export function learningKey(change: LearningChange) {
       return `answer:${change.question}`
     case 'practice':
       return `practice:${change.practice ?? practiceId}`
+    case 'coding-challenge': {
+      const edition = change.edition
+      return `coding-challenge:${edition.kind}:${'revision' in edition ? edition.revision : 0}:${change.lesson}:${change.block}:${change.version}`
+    }
     case 'draft':
       return `draft:${change.preset}`
     case 'experiment':

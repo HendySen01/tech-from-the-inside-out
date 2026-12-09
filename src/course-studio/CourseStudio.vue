@@ -34,6 +34,7 @@ import type {
 } from '../../server/course-generation/knowledge-library'
 import type { StudioUpdate } from '../../server/course-generation/studio-stream'
 import StudioSources, { type LibraryView } from './StudioSources.vue'
+import { provideLearningScope } from '../preview/learning-scope'
 import StudioBlockEditor from './StudioBlockEditor.vue'
 import './studio.css'
 
@@ -131,6 +132,7 @@ const phaseNames: Record<Phase, string> = {
 const phase = ref<Phase>()
 const testLesson = ref('')
 const pending = new AbortController()
+provideLearningScope(props.authorId)
 provideDraftLearningScope(
   undefined,
   (query) =>
@@ -517,6 +519,7 @@ const totals = computed(() => ({
 }))
 
 function blockTitle(block: NonNullable<Draft['lesson']['blocks'][number]>) {
+  if (block.type === 'coding-challenge') return block.challenge.title
   return 'title' in block && block.title ? block.title : block.type
 }
 function diffRows(previous: Draft, current: Draft) {
@@ -1694,6 +1697,9 @@ async function showRaw(job: Job, attempt: number, kind: ResponseKind = 'raw') {
             <LessonRenderer
               :key="preview.id + '-' + (partial?.runId ?? draft?.revision)"
               :lesson="preview"
+              :draft-revision="
+                !reference && !partial ? draft?.revision : undefined
+              "
               :course="course"
               :module-title="reference ? '参考课节' : (lesson?.module ?? '')"
               :lesson-number="Number(lesson?.number)"

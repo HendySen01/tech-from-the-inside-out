@@ -42,15 +42,24 @@ export function mockProvider(
                       label: '复核推理',
                     },
                   }
-                : {
-                    ...replacement,
-                    title: '复核：' + (replacement.title ?? '从当前块开始查找'),
-                  },
+                : replacement.type === 'coding-challenge'
+                  ? {
+                      ...replacement,
+                      challenge: {
+                        ...replacement.challenge,
+                        title: '复核：' + replacement.challenge.title,
+                      },
+                    }
+                  : {
+                      ...replacement,
+                      title:
+                        '复核：' + (replacement.title ?? '从当前块开始查找'),
+                    },
             ...((replacement.type === 'quiz' ||
               replacement.type === 'prediction') && {
               correctOption: prior.grading[replacement.questionId],
             }),
-            ...(['quiz', 'prediction', 'practice'].includes(
+            ...(['quiz', 'prediction', 'practice', 'coding-challenge'].includes(
               replacement.type,
             ) && {
               objectiveIndices: prior.objectiveCoverage?.[replacement.id] ?? [

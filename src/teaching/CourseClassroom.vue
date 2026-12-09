@@ -76,7 +76,9 @@ const sections = computed(
       const title =
         block.type === 'analysis'
           ? block.disclosure.label
-          : 'title' in block && block.type !== 'knowledge' && block.title
+          : block.type === 'coding-challenge'
+            ? block.challenge.title
+            : 'title' in block && block.type !== 'knowledge' && block.title
       return title
         ? [{ anchor: selected.value.lesson.id + '--' + block.id, title }]
         : []

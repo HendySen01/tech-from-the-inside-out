@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { javascriptSourceLimit } from '../javascript-limits'
+import { javascriptSourceLimit } from '../javascript-limits.ts'
 
 export const codingSnapshotLimit = 1800
 

@@ -63,7 +63,7 @@ function readQueue(key: string): Pending[] {
 }
 
 const isText = (item: Pending) =>
-  ['draft', 'practice'].includes(item.operation.change.kind)
+  ['draft', 'practice', 'coding-challenge'].includes(item.operation.change.kind)
 
 export function useLearningSync(
   owner: string,
@@ -271,6 +271,7 @@ export function useLearningSync(
     const coalesce =
       change.kind === 'draft' ||
       change.kind === 'practice' ||
+      change.kind === 'coding-challenge' ||
       change.kind === 'position'
     if (tail && !tail.started && !tail.conflict && coalesce) {
       updateQueue(

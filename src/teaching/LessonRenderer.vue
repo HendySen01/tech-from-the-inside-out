@@ -20,6 +20,7 @@ const props = defineProps<{
   trackCompletion: boolean
   labelledBy?: string
   releasedVersion?: number
+  draftRevision?: number
 }>()
 const emit = defineEmits<{ toggleComplete: [id: string] }>()
 const { pageUrl } = useLearningScope()
@@ -29,6 +30,7 @@ const address = computed(() => ({
     : props.course,
   lessonId: props.lesson.id,
   released: props.releasedVersion !== undefined,
+  draftRevision: props.draftRevision,
 }))
 const blocks = computed(() =>
   props.lesson.blocks.map((block) => ({
@@ -82,7 +84,11 @@ const blocks = computed(() =>
         <div
           v-for="{ block, component, context } in blocks"
           :id="lesson.id + '--' + block.id"
-          :key="block.id"
+          :key="
+            block.type === 'coding-challenge'
+              ? block.id + ':' + block.version
+              : block.id
+          "
           class="lesson-block"
         >
           <component

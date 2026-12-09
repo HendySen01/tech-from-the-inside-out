@@ -1,6 +1,9 @@
 import variant from '@jitl/quickjs-wasmfile-release-sync'
 import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core'
 import { beforeAll, expect, test } from 'vitest'
+import lesson06 from '../content/author/lesson-06-v1.json'
+import lesson13 from '../content/author/lesson-13-v4.json'
+import { teachingBlock } from '../shared/teaching/schema'
 import {
   codingTestPlanSchema,
   type CodingTestPlan,
@@ -64,6 +67,36 @@ test.each([
         .map(({ id }) => id),
     ).toEqual(failed)
     expect(starter.cases.some((item) => item.status === 'passed')).toBe(true)
+  },
+)
+
+test.each([lesson06, lesson13])(
+  'validates all declared author start and reference cases',
+  ({ items }) => {
+    const blocks = items
+      .filter(({ block }) => block.type === 'coding-challenge')
+      .map(({ block }) => teachingBlock.parse(block))
+    expect(blocks.length).toBeGreaterThan(0)
+    for (const block of blocks) {
+      if (block.type !== 'coding-challenge')
+        throw new Error('Missing coding challenge')
+      const { challenge, starterFailures } = block
+      const solution = execute(challenge.solution.source, challenge.plan)
+      expect(solution.result.status).toBe('completed')
+      expect(solution.cases).toHaveLength(challenge.plan.tests.length)
+      expect(solution.cases.every(({ status }) => status === 'passed')).toBe(
+        true,
+      )
+      const starter = execute(challenge.starter, challenge.plan)
+      expect(starter.result.status).toBe('completed')
+      expect(starter.cases).toHaveLength(challenge.plan.tests.length)
+      expect(
+        starter.cases
+          .filter(({ status }) => status !== 'passed')
+          .map(({ id }) => id)
+          .sort(),
+      ).toEqual([...starterFailures].sort())
+    }
   },
 )
 

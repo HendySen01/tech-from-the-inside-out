@@ -74,6 +74,7 @@ onUnmounted(() => pending.abort())
     <LessonRenderer
       class="author-classroom"
       :lesson="content.lesson"
+      :draft-revision="content.revision"
       :course="{ id: 'javascript-draft', title: 'JavaScript', version: 1 }"
       :module-title="content.moduleTitle"
       :lesson-number="content.lessonNumber"
@@ -90,11 +91,14 @@ onUnmounted(() => pending.abort())
                 <li
                   v-if="
                     block.type === 'configured-lab' ||
-                    block.type === 'experiment'
+                    block.type === 'experiment' ||
+                    block.type === 'coding-challenge'
                   "
                 >
                   <a :href="'#' + content.lesson.id + '--' + block.id">{{
-                    block.title
+                    block.type === 'coding-challenge'
+                      ? block.challenge.title
+                      : block.title
                   }}</a>
                 </li>
               </template>

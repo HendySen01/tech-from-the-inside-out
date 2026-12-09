@@ -1,0 +1,510 @@
+{
+  "schemaVersion": 1,
+  "durationMinutes": 28,
+  "objectives": [
+    "判断复制后哪些对象仍然共享。",
+    "画出展开前后的外层对象和内层对象。",
+    "用 === 分别检查两层，再验证原值是否保留。"
+  ],
+  "priorKnowledge": ["区分变量绑定和对象身份，并能用 === 比较两个对象值。"],
+  "capabilityGaps": [],
+  "items": [
+    {
+      "stage": "understand",
+      "block": {
+        "type": "concept",
+        "id": "understand",
+        "title": "复制了外层，为什么里面还会一起变？",
+        "paragraphs": [
+          [
+            {
+              "kind": "text",
+              "text": "展开 a 得到 b。分别比较 a 和 b、a.meta 和 b.meta，猜猜两次比较会不会给出相同答案。"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "stage": "understand",
+      "block": {
+        "type": "code",
+        "id": "first-example",
+        "sample": {
+          "language": "javascript",
+          "source": "const a = { meta: { count: 1 } }\nconst b = { ...a }\nconsole.log(a === b, a.meta === b.meta)"
+        }
+      }
+    },
+    {
+      "stage": "understand",
+      "block": {
+        "type": "explanation",
+        "id": "model",
+        "paragraphs": [
+          [
+            {
+              "kind": "text",
+              "text": "第一项是 false，第二项是 true。展开创建了新的外层对象，但把 meta 的值原样放进去。两个 meta 于是指向同一个对象。这就是「浅」的意思。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "把 meta 也展开一次，再改 count。现在两条箭头各有终点，原来的 count 就能保留下来。"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "stage": "predict",
+      "block": {
+        "type": "prediction",
+        "id": "spread-predict",
+        "questionId": "spread-predict",
+        "title": "先做预测",
+        "question": "写入前，a === b 和 a.meta === b.meta 分别是什么？写入后这段代码又输出什么？",
+        "options": [
+          {
+            "id": "shared",
+            "label": "false true / 2 2"
+          },
+          {
+            "id": "same-root",
+            "label": "true true / 2 2"
+          },
+          {
+            "id": "new-both",
+            "label": "false false / 1 2"
+          }
+        ],
+        "hint": "展开连接了外层新对象，再检查 meta 这个属性的值。",
+        "correctFeedback": "答对了。试着说说理由，再展开解析核对。",
+        "analysis": {
+          "label": "查看解析",
+          "body": [
+            {
+              "kind": "text",
+              "text": "展开创建了新外层，所以第一项是 false。两个 meta 仍指向同一个对象，第二项是 true。往这个对象写入 2，两边都能读到。"
+            }
+          ]
+        },
+        "sample": {
+          "language": "javascript",
+          "source": "const a = { meta: { count: 1 } }\nconst b = { ...a }\nb.meta.count = 2\nconsole.log(a.meta.count, b.meta.count)"
+        },
+        "guidance": "选出你预期的结果，想好理由，再用下面的实验核对。"
+      },
+      "correctOption": "shared",
+      "objectiveIndices": [0, 1]
+    },
+    {
+      "stage": "experiment",
+      "block": {
+        "type": "experiment",
+        "id": "nested-walkthrough",
+        "experimentId": "nested-copying",
+        "runner": "step-simulation",
+        "title": "单步观察",
+        "prompt": "写入前，先看两个外层和两个 meta 是怎么连的。再切换到第二种模式，找出哪条箭头改了方向。",
+        "modes": ["nested", "nested-copy"]
+      }
+    },
+    {
+      "stage": "explain",
+      "block": {
+        "type": "analysis",
+        "id": "explain",
+        "disclosure": {
+          "label": "外层不同，为什么两边还会同时变化？",
+          "body": [
+            {
+              "kind": "text",
+              "text": "浅拷贝里，两条 meta 箭头都指向 C。写的是 C.count，所以两边都读到 2。复制 meta 后，b.meta 指向 D，原对象 C 的 count 仍是 1。"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "stage": "explain",
+      "block": {
+        "type": "explanation",
+        "id": "shallow-copy",
+        "paragraphs": [
+          [
+            {
+              "kind": "code",
+              "text": "{ ...a }"
+            },
+            {
+              "kind": "text",
+              "text": " 只读取对象自身且允许被枚举的属性。继承来的属性不在其中，Symbol 键只要符合这两个条件也会被读到。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "如果读取属性时调用了 getter（读取时执行的函数），新对象得到的是它返回的值。"
+            },
+            {
+              "kind": "code",
+              "text": "meta"
+            },
+            {
+              "kind": "text",
+              "text": " 在这里也是一个属性值，复制后两条箭头仍通往同一个对象。"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "stage": "explain",
+      "block": {
+        "type": "comparison",
+        "id": "draft-copy-path",
+        "title": "同一个改动，两种结果",
+        "cases": [
+          {
+            "description": [
+              {
+                "kind": "text",
+                "text": "只复制外层时，修改 b 的 "
+              },
+              {
+                "kind": "code",
+                "text": "meta.count"
+              },
+              {
+                "kind": "text",
+                "text": "，从 a 也能读到新值。"
+              }
+            ]
+          },
+          {
+            "description": [
+              {
+                "kind": "text",
+                "text": "复制外层和本次要修改的 "
+              },
+              {
+                "kind": "code",
+                "text": "meta"
+              },
+              {
+                "kind": "text",
+                "text": " 后，两边的 count 可以分别修改。"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "stage": "explain",
+      "block": {
+        "type": "explanation",
+        "id": "engineering",
+        "title": "项目里怎样替换一条学习记录？",
+        "paragraphs": [
+          [
+            {
+              "kind": "text",
+              "text": "例如 src/learning/sync.ts 更新一条学习记录时，先浅拷贝整份记录表，再在副本里替换对应键。这次改动只在外层，其他条目的值可以沿用。"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "stage": "explain",
+      "block": {
+        "type": "code",
+        "id": "application-example",
+        "sample": {
+          "language": "javascript",
+          "source": "const next = { ...records.value }"
+        }
+      }
+    },
+    {
+      "stage": "build",
+      "block": {
+        "type": "practice",
+        "id": "spread-practice",
+        "practiceId": "spread-practice",
+        "title": "独立实践",
+        "prompt": [
+          {
+            "kind": "text",
+            "text": "创建一个新布局，只改 font.size。用三个比较分别检查外层、font 和 colors 是否还是原来的对象。如果还要改 colors.bg，需要多复制哪一层？"
+          }
+        ],
+        "responseLabel": "写下你的推理和代码",
+        "sample": {
+          "language": "javascript",
+          "source": "const layout = { font: { size: 14 }, colors: { bg: 'dark' } }"
+        },
+        "analysis": {
+          "label": "查看参考解法",
+          "body": [
+            {
+              "kind": "text",
+              "text": "新根与新 font 均不同，colors 暂时同一。要改背景色时再复制 colors，保持旧对象可独立读取。只检查根的身份不足以证明 font 的隔离。"
+            }
+          ],
+          "sample": {
+            "language": "javascript",
+            "source": "const draft = { ...layout, font: { ...layout.font, size: 16 } }\nconsole.assert(draft !== layout)\nconsole.assert(draft.font !== layout.font)\nconsole.assert(draft.colors === layout.colors)"
+          }
+        }
+      },
+      "objectiveIndices": [0, 1, 2]
+    },
+    {
+      "stage": "build",
+      "block": {
+        "type": "coding-challenge",
+        "id": "nested-copy",
+        "version": 1,
+        "challenge": {
+          "id": "nested-copy",
+          "title": "修复浅拷贝的共享状态",
+          "module": "Module 1",
+          "mode": "repair",
+          "objective": "判断展开运算复制了哪一层，并在更新嵌套属性时保留源对象。",
+          "task": "修复 renameProfile(user, name)。返回一份用户对象，将 profile.name 改为 name。保留其他字段和 profile 的其他属性，原 user 不应改变。",
+          "starter": "function renameProfile(user, name) {\n  const updated = { ...user }\n  updated.profile.name = name\n  return updated\n}",
+          "plan": {
+            "schemaVersion": 1,
+            "entry": "renameProfile",
+            "tests": [
+              {
+                "id": "retains-fields",
+                "title": "改名并保留其他字段",
+                "category": "normal",
+                "inputs": {
+                  "user": {
+                    "id": 7,
+                    "profile": {
+                      "name": "Ada",
+                      "visits": 2
+                    }
+                  }
+                },
+                "steps": [
+                  {
+                    "kind": "call",
+                    "target": "entry",
+                    "args": [
+                      {
+                        "slot": "user"
+                      },
+                      {
+                        "value": "Lin"
+                      }
+                    ],
+                    "expected": {
+                      "compare": "equal",
+                      "value": {
+                        "id": 7,
+                        "profile": {
+                          "name": "Lin",
+                          "visits": 2
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "keeps-original",
+                "title": "原 profile 的名字保留",
+                "category": "pitfall",
+                "inputs": {
+                  "user": {
+                    "profile": {
+                      "name": "Ada"
+                    }
+                  }
+                },
+                "steps": [
+                  {
+                    "kind": "call",
+                    "target": "entry",
+                    "args": [
+                      {
+                        "slot": "user"
+                      },
+                      {
+                        "value": "Lin"
+                      }
+                    ],
+                    "save": "updated"
+                  },
+                  {
+                    "kind": "inspect",
+                    "target": {
+                      "slot": "user",
+                      "path": ["profile", "name"]
+                    },
+                    "expected": {
+                      "compare": "equal",
+                      "value": "Ada"
+                    }
+                  },
+                  {
+                    "kind": "inspect",
+                    "target": {
+                      "slot": "updated",
+                      "path": ["profile", "name"]
+                    },
+                    "expected": {
+                      "compare": "equal",
+                      "value": "Lin"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "empty-name",
+                "title": "接受空字符串",
+                "category": "boundary",
+                "inputs": {
+                  "user": {
+                    "profile": {
+                      "name": "Ada"
+                    }
+                  }
+                },
+                "steps": [
+                  {
+                    "kind": "call",
+                    "target": "entry",
+                    "args": [
+                      {
+                        "slot": "user"
+                      },
+                      {
+                        "value": ""
+                      }
+                    ],
+                    "save": "updated"
+                  },
+                  {
+                    "kind": "inspect",
+                    "target": {
+                      "slot": "updated",
+                      "path": ["profile", "name"]
+                    },
+                    "expected": {
+                      "compare": "equal",
+                      "value": ""
+                    }
+                  },
+                  {
+                    "kind": "inspect",
+                    "target": {
+                      "slot": "user",
+                      "path": ["profile", "name"]
+                    },
+                    "expected": {
+                      "compare": "equal",
+                      "value": "Ada"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "hints": [
+            "画出 user.profile 与 updated.profile 各自指向的对象，再沿着赋值的路径找出被改动的对象。",
+            "沿 user → profile 这条更新路径分别复制两层，再把 name 写进新的 profile。"
+          ],
+          "solution": {
+            "source": "function renameProfile(user, name) {\n  return { ...user, profile: { ...user.profile, name } }\n}",
+            "explanation": "两次展开分别复制用户对象和 profile。name 放在内层展开之后，覆盖的是新对象的字段。"
+          },
+          "verification": "比较改名后的整份用户对象，再用同一个输入读取原 profile，检查改名操作是否泄漏到原对象。"
+        },
+        "starterFailures": ["keeps-original", "empty-name"]
+      },
+      "objectiveIndices": [0, 2]
+    },
+    {
+      "stage": "review",
+      "block": {
+        "type": "quiz",
+        "id": "spread-transfer",
+        "questionId": "spread-transfer",
+        "title": "展开会复制哪些属性？",
+        "question": "对象展开会读取哪些属性？",
+        "options": [
+          {
+            "id": "all-properties",
+            "label": "所有属性和原型"
+          },
+          {
+            "id": "own-enumerable",
+            "label": "自身可枚举属性值"
+          },
+          {
+            "id": "primitive-only",
+            "label": "只保留原始值属性"
+          }
+        ],
+        "hint": "区分属性是否属于对象本身、是否可枚举。",
+        "correctFeedback": "答对了。试着说说理由，再展开解析核对。",
+        "analysis": {
+          "label": "查看解析",
+          "body": [
+            {
+              "kind": "text",
+              "text": "展开读取自身可枚举属性值，包括符合条件的 symbol 键。它不复制描述符或原型。"
+            }
+          ]
+        }
+      },
+      "correctOption": "own-enumerable",
+      "objectiveIndices": [0]
+    },
+    {
+      "stage": "review",
+      "block": {
+        "type": "summary",
+        "id": "review-points",
+        "title": "复习与自查",
+        "points": [
+          [
+            {
+              "kind": "text",
+              "text": "对象展开复制一层自有可枚举属性值，嵌套值可以保留原身份。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "检查副本时，既比较对象身份，也读一遍原来的属性值。"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "stage": "review",
+      "block": {
+        "type": "knowledge",
+        "id": "continue",
+        "title": "继续学习",
+        "links": [
+          {
+            "lessonId": "deep-copy",
+            "label": "深拷贝与不可变更新"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto'
+import { javascriptSourceLimit } from '../../shared/javascript-limits.ts'
 import { courseQuery, learningWrite } from '../../shared/learning.ts'
 import {
   jsonError,
@@ -17,7 +18,8 @@ import {
   writeLearning,
 } from './store.ts'
 
-const maxBody = 96 * 1024
+// JSON escape sequences can take six bytes per source code unit.
+const maxBody = javascriptSourceLimit * 6 + 4 * 1024
 class BodyTooLarge extends Error {}
 
 async function readBody(request: Request): Promise<unknown> {

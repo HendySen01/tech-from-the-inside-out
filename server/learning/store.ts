@@ -19,6 +19,7 @@ import {
   quizIds,
   quizzes,
   type CourseQuery,
+  type CodingLearningChange,
   type LearningChange,
   type LearningOperation,
   type LearningRecord,
@@ -44,7 +45,12 @@ import type {
   TransactionalDatabase,
 } from '../db/transactional.ts'
 import { scoreQuiz } from '../teaching/grading.ts'
-import { readOfficialReleases } from '../course-generation/publication.ts'
+import { javascriptContent } from '../../src/teaching/content/javascript.ts'
+import { studioDrafts, workspaceRoles } from '../db/studio-schema.ts'
+import {
+  readOfficialLesson,
+  readOfficialReleases,
+} from '../course-generation/publication.ts'
 
 export class MissingCurriculum extends Error {}
 export class ReusedOperation extends Error {}
@@ -93,6 +99,7 @@ async function loadCurriculum(tx: DatabaseTransaction, course: CourseQuery) {
 function lessonFor(change: LearningChange): LessonId {
   switch (change.kind) {
     case 'completion':
+    case 'coding-challenge':
       return change.lesson
     case 'position':
       return change.target.page === 'classroom'
@@ -106,6 +113,56 @@ function lessonFor(change: LearningChange): LessonId {
     case 'experiment':
       return labLessons[change.preset]
   }
+}
+
+async function checkCodingActivity(
+  tx: DatabaseTransaction,
+  userId: string,
+  change: CodingLearningChange,
+) {
+  const { edition, lesson } = change
+  let blocks
+  if (edition.kind === 'draft') {
+    const [membership] = await tx
+      .select({ role: workspaceRoles.role })
+      .from(workspaceRoles)
+      .where(eq(workspaceRoles.userId, userId))
+    if (!membership) throw new MissingCurriculum()
+    const [row] = await tx
+      .select({ content: studioDrafts.content })
+      .from(studioDrafts)
+      .where(
+        and(
+          eq(studioDrafts.lesson, lesson),
+          eq(studioDrafts.revision, edition.revision),
+        ),
+      )
+    blocks = row?.content.lesson.blocks
+  } else if (edition.kind === 'release') {
+    blocks = (await readOfficialLesson(tx, lesson, edition.revision))?.lesson
+      .blocks
+  } else {
+    blocks = javascriptContent.modules
+      .flatMap(({ lessons }) => lessons)
+      .find(({ id }) => id === lesson)?.blocks
+  }
+  const activity = blocks?.find(({ id }) => id === change.block)
+  if (
+    activity?.type !== 'coding-challenge' ||
+    activity.version !== change.version ||
+    (change.progress.summary &&
+      change.progress.summary.total !== activity.challenge.plan.tests.length)
+  )
+    throw new MissingCurriculum()
+}
+
+function recordLesson(ids: Map<string, string>, change: LearningChange) {
+  const id = ids.get(lessonFor(change))
+  if (id) return id
+  // A Studio draft can predate the course lesson's publication and catalog row.
+  // The versioned Studio identity remains in the record key and payload.
+  if (change.kind === 'coding-challenge' && change.edition.kind === 'draft')
+    return ids.get(formalLessons[0].id)
 }
 
 const recordFields = {
@@ -220,7 +277,10 @@ export async function writeLearning(
   return db.transaction(async (tx) => {
     const { courseVersionId, ids } = await loadCurriculum(tx, course)
     const { id: operationId, baseRevision, change } = operation
-    if (!ids.has(lessonFor(change))) throw new MissingCurriculum()
+    const lessonId = recordLesson(ids, change)
+    if (!lessonId) throw new MissingCurriculum()
+    if (change.kind === 'coding-challenge')
+      await checkCodingActivity(tx, userId, change)
     const fingerprint = createHash('sha256')
       .update(JSON.stringify([courseVersionId, baseRevision, change]))
       .digest('hex')
@@ -258,7 +318,6 @@ export async function writeLearning(
       return { replayed: true, record: await readCurrent() }
     }
 
-    const lessonId = ids.get(lessonFor(change))!
     const output =
       change.kind === 'experiment'
         ? (presets[change.preset].frames.at(-1)?.output ?? null)
@@ -320,8 +379,13 @@ export async function importLearning(
 ) {
   return db.transaction(async (tx) => {
     const { courseVersionId, ids } = await loadCurriculum(tx, course)
-    if (changes.some((change) => !ids.has(lessonFor(change))))
-      throw new MissingCurriculum()
+    for (const change of changes) {
+      if (!recordLesson(ids, change)) throw new MissingCurriculum()
+      if (change.kind === 'coding-challenge') {
+        if (change.edition.kind === 'draft') throw new MissingCurriculum()
+        await checkCodingActivity(tx, userId, change)
+      }
+    }
     // Acquire conflicting keys in the same order if imports overlap across tabs.
     const unique = new Map(
       changes.map((change) => [learningKey(change), change]),
@@ -335,7 +399,7 @@ export async function importLearning(
             userId,
             courseVersionId,
             key,
-            lessonId: ids.get(lessonFor(change))!,
+            lessonId: recordLesson(ids, change)!,
             change,
           }
         }),

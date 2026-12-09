@@ -1,7 +1,7 @@
 import {
   codingChallengeSchema,
   type CodingTestPlan,
-} from '../../../shared/teaching/coding-challenge'
+} from '../../../shared/teaching/coding-challenge.ts'
 
 type Case = CodingTestPlan['tests'][number]
 type Step = Case['steps'][number]

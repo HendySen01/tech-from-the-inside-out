@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { CodingProgress } from '../../shared/learning'
 import { computed, onUnmounted, ref, toRaw, useId } from 'vue'
 import type { CodingChallenge } from '../../shared/teaching/coding-challenge'
 import JavaScriptConsole from '../components/JavaScriptConsole.vue'
@@ -11,15 +12,42 @@ import type {
   TestCaseResult,
 } from '../javascript-runner-protocol'
 
-const { challenge } = defineProps<{ challenge: CodingChallenge }>()
+const props = defineProps<{
+  challenge: CodingChallenge
+  progress?: CodingProgress
+  managed?: boolean
+}>()
+const emit = defineEmits<{ progress: [value: CodingProgress] }>()
 const uid = useId()
-const source = ref(challenge.starter)
+const local = ref<CodingProgress>()
+const progress = computed(() => (props.managed ? props.progress : local.value))
+const source = computed(() => progress.value?.source ?? props.challenge.starter)
+const summary = computed(() => progress.value?.summary)
+const statusLabel = computed(() => {
+  if (!summary.value) return '未尝试'
+  if (summary.value.passed === summary.value.total) return '全部通过'
+  return summary.value.passed ? '部分通过' : '已尝试'
+})
+function save(value: CodingProgress) {
+  if (props.managed) emit('progress', value)
+  else local.value = value
+}
+function edit(source: string) {
+  invalidated.value = submitted.value !== undefined
+  save({ source, summary: null })
+}
 const editor = ref<InstanceType<typeof LabCodeEditor>>()
 const entries = ref<ConsoleEntry[]>([])
 const outcomes = ref(new Map<string, TestCaseResult>())
 const truncated = ref(false)
 const result = ref<RunResult>()
 const submitted = ref<string>()
+const invalidated = ref(false)
+const stale = computed(
+  () =>
+    invalidated.value ||
+    (submitted.value !== undefined && submitted.value !== source.value),
+)
 const action = ref<'code' | 'tests'>()
 const executing = ref(false)
 let active: ReturnType<typeof startJavaScript> | undefined
@@ -40,7 +68,7 @@ const passed = computed(
     [...outcomes.value.values()].filter((item) => item.status === 'passed')
       .length,
 )
-const total = computed(() => challenge.plan.tests.length)
+const total = computed(() => props.challenge.plan.tests.length)
 const status = computed(() => {
   if (executing.value)
     return action.value === 'tests' ? '测试运行中…' : '代码运行中…'
@@ -68,6 +96,7 @@ function clearResults() {
   truncated.value = false
   result.value = undefined
   submitted.value = undefined
+  invalidated.value = false
   action.value = undefined
 }
 
@@ -75,12 +104,18 @@ async function run(mode: 'code' | 'tests') {
   if (executing.value) return
   clearResults()
   action.value = mode
-  submitted.value = source.value
+  const submittedSource = source.value
+  submitted.value = submittedSource
+  if (!summary.value)
+    save({
+      source: submittedSource,
+      summary: { passed: 0, total: total.value },
+    })
   executing.value = true
   const execution = startJavaScript(
     mode === 'code'
       ? source.value
-      : { source: source.value, plan: toRaw(challenge.plan) },
+      : { source: source.value, plan: toRaw(props.challenge.plan) },
     (entry) => entries.value.push(entry),
     () => {
       truncated.value = true
@@ -95,14 +130,23 @@ async function run(mode: 'code' | 'tests') {
   active = undefined
   executing.value = false
   result.value = completed
+  if (mode === 'tests' && !stale.value)
+    save({
+      source: submittedSource,
+      summary: { passed: passed.value, total: total.value },
+    })
 }
 
-function reset() {
+function reset(nextSource: string) {
   active?.stop()
   active = undefined
   executing.value = false
-  source.value = challenge.starter
   clearResults()
+  edit(nextSource)
+}
+
+function restoreStarter() {
+  reset(props.challenge.starter)
   editor.value?.resetScroll()
 }
 
@@ -149,7 +193,15 @@ onUnmounted(() => {
         >
           停止
         </button>
-        <button class="button" type="button" @click="reset">
+        <button
+          class="button"
+          type="button"
+          :disabled="!summary && !action"
+          @click="reset(source)"
+        >
+          重做
+        </button>
+        <button class="button" type="button" @click="restoreStarter">
           <UiIcon name="reset" />恢复起始代码
         </button>
       </div>
@@ -169,7 +221,7 @@ onUnmounted(() => {
           :source="source"
           :limit="javascriptSourceLimit"
           plain-numbers
-          @edit="source = $event"
+          @edit="edit"
           @run="run('code')"
         />
       </section>
@@ -178,14 +230,16 @@ onUnmounted(() => {
         <div class="lab-panel-heading">
           <h2 :id="uid + '-tests'">测试结果</h2>
           <span class="mono" role="status"
-            >{{ passed }} / {{ total }} 通过</span
+            >{{ stale ? '上次结果' : statusLabel }} ·
+            {{ action === 'tests' ? passed : (summary?.passed ?? 0) }} /
+            {{ total }} 通过</span
           >
         </div>
-        <p
-          v-if="submitted !== undefined && submitted !== source"
-          class="challenge-stale"
-        >
-          结果对应上次运行的代码。重新测试可验证当前编辑内容。
+        <p v-if="stale" class="challenge-stale" role="status">
+          代码已修改，上次结果已失效。请重新测试。
+        </p>
+        <p v-else-if="summary && action !== 'tests'" class="challenge-stale">
+          已保存通过数量。重新运行测试可查看各用例结果。
         </p>
         <ul class="challenge-cases">
           <li v-for="test in challenge.plan.tests" :key="test.id">

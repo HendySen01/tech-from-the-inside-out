@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { computed, onUnmounted, ref, toRaw } from 'vue'
 import type { Draft } from '../../server/course-generation/protocol'
 import { teachingBlock, type InlineContent } from '../../shared/teaching/schema'
+import CodingChallenge from '../teaching/CodingChallenge.vue'
+import { startJavaScript } from '../javascript-runner'
 import StudioParagraph from './StudioParagraph.vue'
 
 type Block = Draft['lesson']['blocks'][number]
@@ -68,6 +71,29 @@ function fields(): Field[] {
     text('答对反馈', ['correctFeedback'], block.correctFeedback)
     text('提示', ['hint'], block.hint)
   }
+  if (block.type === 'coding-challenge') {
+    const challenge = block.challenge
+    for (const [key, label] of [
+      ['title', '标题'],
+      ['module', '模块'],
+      ['objective', '学习目标'],
+      ['task', '任务说明'],
+      ['verification', '验证方法'],
+    ] as const)
+      text(label, ['challenge', key], challenge[key])
+    text('起始代码', ['challenge', 'starter'], challenge.starter, true)
+    text(
+      '参考实现',
+      ['challenge', 'solution', 'source'],
+      challenge.solution.source,
+      true,
+    )
+    text(
+      '参考解说明',
+      ['challenge', 'solution', 'explanation'],
+      challenge.solution.explanation,
+    )
+  }
   if (block.type === 'practice') rich('实践要求', ['prompt'], block.prompt)
   if ('analysis' in block && block.analysis) {
     text('解析标题', ['analysis', 'label'], block.analysis.label)
@@ -97,7 +123,7 @@ function fieldValue(field: Field) {
   )
 }
 
-function update(path: Field['path'], next: string | InlineContent[]) {
+function update(path: Field['path'], next: unknown) {
   const draft = JSON.parse(value.value)
   const key = path.at(-1)
   if (key === undefined) return
@@ -109,6 +135,93 @@ function update(path: Field['path'], next: string | InlineContent[]) {
     delete parent[key]
   else parent[key] = next
   value.value = JSON.stringify(draft, null, 2)
+}
+
+const challengeBlock = computed(() => {
+  const parsed = teachingBlock.safeParse(item()?.block)
+  return parsed.data?.type === 'coding-challenge' ? parsed.data : undefined
+})
+const verification = ref<{ json: string; message: string }>()
+const checking = ref(false)
+let execution: ReturnType<typeof startJavaScript> | undefined
+onUnmounted(() => {
+  execution?.stop()
+  execution = undefined
+})
+const jsonFields = [
+  { path: ['challenge', 'plan'], label: '测试计划（JSON）' },
+  { path: ['challenge', 'hints'], label: '提示（JSON 数组）' },
+  {
+    path: ['starterFailures'],
+    label: '起始代码预期失败的用例 ID（JSON 数组）',
+  },
+]
+function jsonValue(path: string[]) {
+  const current = path.reduce((parent, key) => parent?.[key], item()?.block)
+  return typeof current === 'string'
+    ? current
+    : JSON.stringify(current, null, 2)
+}
+function updateJson(path: string[], raw: string) {
+  let next: unknown = raw
+  try {
+    next = JSON.parse(raw)
+  } catch {
+    // Keep editing invalid JSON while strict validation blocks preview and save.
+  }
+  update(path, next)
+}
+
+async function verifyChallenge() {
+  const block = challengeBlock.value
+  if (!block || checking.value) return
+  const json = value.value
+  verification.value = undefined
+  checking.value = true
+  const { plan, starter, solution } = block.challenge
+  try {
+    const checks: [string, readonly string[]][] = [
+      [solution.source, []],
+      [starter, block.starterFailures],
+    ]
+    for (const [source, failures] of checks) {
+      const observed: string[] = []
+      let tested = 0
+      execution = startJavaScript(
+        { source, plan: toRaw(plan) },
+        () => {},
+        () => {},
+        (result) => {
+          tested++
+          if (result.status !== 'passed') observed.push(result.id)
+        },
+      )
+      const result = await execution.result
+      if (!execution) return
+      if (
+        result.status !== 'completed' ||
+        tested !== plan.tests.length ||
+        observed.length !== failures.length ||
+        observed.some((id) => !failures.includes(id))
+      ) {
+        verification.value = {
+          json,
+          message:
+            result.status === 'completed'
+              ? `验证失败。实际失败用例 ${observed.join('、') || '无'}，预期 ${failures.join('、') || '无'}。`
+              : `验证未完成（${result.status}）。`,
+        }
+        return
+      }
+    }
+    verification.value = {
+      json,
+      message: '参考实现全部通过，起始代码命中预期失败用例。',
+    }
+  } finally {
+    checking.value = false
+    execution = undefined
+  }
 }
 
 function setAnswer(next: string) {
@@ -161,6 +274,44 @@ function setAnswer(next: string) {
           @input="update(field.path, ($event.target as HTMLInputElement).value)"
         />
       </label>
+    </template>
+    <template v-if="block.type === 'coding-challenge'">
+      <label v-for="{ path, label } in jsonFields" :key="label">
+        {{ label }}
+        <textarea
+          class="studio-field-code"
+          :value="jsonValue(path)"
+          :readonly="readonly"
+          rows="5"
+          spellcheck="false"
+          @input="
+            updateJson(path, ($event.target as HTMLTextAreaElement).value)
+          "
+        />
+      </label>
+      <p v-if="!challengeBlock" role="status">请修正编程练习配置以恢复预览。</p>
+      <template v-else>
+        <button
+          class="button"
+          type="button"
+          :disabled="checking"
+          @click="verifyChallenge"
+        >
+          验证参考实现及起始代码
+        </button>
+        <button
+          v-if="checking"
+          class="button"
+          type="button"
+          @click="execution?.stop()"
+        >
+          停止验证
+        </button>
+        <p v-if="verification?.json === value" role="status">
+          {{ verification.message }}
+        </p>
+        <CodingChallenge :challenge="challengeBlock.challenge" />
+      </template>
     </template>
     <label v-if="'options' in block && item().correctOption">
       正确选项

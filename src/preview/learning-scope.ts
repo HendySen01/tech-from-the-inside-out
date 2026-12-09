@@ -59,8 +59,10 @@ export function provideDraftLearningScope(
   storageKey?: (key: string) => string,
   lessonUrl?: (id: string) => string,
 ) {
+  const parent = useLearningScope()
   provide(scopeKey, {
     ...learningScope(),
+    sync: parent.sync,
     transient: !storageKey,
     ...(storageKey && { storageKey }),
     ...(lessonUrl && { lessonUrl }),

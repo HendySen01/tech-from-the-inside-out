@@ -1,4 +1,5 @@
 import { z } from 'zod/mini'
+import { codingChallengeSchema } from './coding-challenge.ts'
 import { presetIds, presets } from '../simulation.ts'
 import { configuredGraph, configuredLab } from './configured-lab.ts'
 
@@ -145,6 +146,25 @@ export const teachingBlock = z.discriminatedUnion('type', [
     sample: codeSample,
     guidance: z.optional(shortText),
   }),
+  z
+    .strictObject({
+      type: z.literal('coding-challenge'),
+      id: teachingId,
+      version,
+      challenge: codingChallengeSchema,
+      starterFailures: z
+        .array(teachingId)
+        .check(z.minLength(1), z.maxLength(16)),
+    })
+    .check(
+      z.refine(
+        ({ challenge, starterFailures }) =>
+          new Set(starterFailures).size === starterFailures.length &&
+          starterFailures.every((id) =>
+            challenge.plan.tests.some((test) => test.id === id),
+          ),
+      ),
+    ),
   z.strictObject({
     type: z.literal('practice'),
     id: teachingId,
@@ -228,6 +248,7 @@ export type InlineContent = z.infer<typeof inlineSchema>
 export type LessonAnalysis = z.infer<typeof analysis>
 export type CodeSample = z.infer<typeof codeSample>
 export type LessonAddress = {
+  draftRevision?: number
   course: TeachingCourse['course']
   lessonId: string
   released?: boolean

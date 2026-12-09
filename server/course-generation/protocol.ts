@@ -58,7 +58,7 @@ const stageTypes = {
     'comparison-table',
     'analysis',
   ],
-  build: ['practice'],
+  build: ['practice', 'coding-challenge'],
   review: ['summary', 'knowledge', 'quiz'],
 } satisfies Record<(typeof stages)[number], TeachingBlock['type'][]>
 
@@ -87,11 +87,18 @@ const item = z.union([
   z.strictObject({ ...stageItem('predict'), ...answer }),
   z.strictObject(stageItem('experiment')),
   z.strictObject(stageItem('explain')),
-  z.strictObject({ ...stageItem('build'), objectiveIndices }),
+  z.strictObject({ ...stageItem('build', ['practice']), objectiveIndices }),
   z.strictObject(stageItem('review', ['summary', 'knowledge'])),
   z.strictObject({ ...stageItem('review', ['quiz']), ...answer }),
 ])
-type GenerationItem = z.infer<typeof item>
+const authorItem = z.union([
+  item,
+  z.strictObject({
+    ...stageItem('build', ['coding-challenge']),
+    objectiveIndices,
+  }),
+])
+type GenerationItem = z.infer<typeof authorItem>
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
 const outputHeader = {
   schemaVersion: z.literal(teachingSchemaVersion),
@@ -105,6 +112,10 @@ const fullOutput = z.strictObject({
   items: z.array(item).min(6).max(18),
 })
 const blockOutput = z.strictObject({ ...outputHeader, item })
+const authorOutput = fullOutput.extend({
+  items: z.array(authorItem).min(6).max(30),
+})
+const authorBlockOutput = blockOutput.extend({ item: authorItem })
 export const counts = z
   .object({
     input: z.number().int().nonnegative(),
@@ -165,7 +176,7 @@ const draftHeader = {
   schemaVersion: z.literal(teachingSchemaVersion),
   status: z.literal('draft'),
   review: z.enum(['pending', 'approved']),
-  approvedBlocks: z.array(teachingId).min(1).max(18).optional(),
+  approvedBlocks: z.array(teachingId).min(1).max(30).optional(),
   origin: z
     .enum(['edited', 'author-edit', 'deterministic-revalidation'])
     .optional(),
@@ -174,7 +185,7 @@ const draftHeader = {
   revision: z.number().int().min(1).max(99999),
   createdAt: z.iso.datetime(),
   lesson: teachingLessonSchema,
-  stages: z.array(z.enum(stages)).min(6).max(18),
+  stages: z.array(z.enum(stages)).min(6).max(30),
   grading: z.record(teachingId, teachingId),
   objectiveCoverage: z.record(teachingId, objectiveIndices).optional(),
   capabilityGaps: gaps,
@@ -233,7 +244,11 @@ export function requireSafeText(value: unknown): void {
   )
     throw new Error('内容含空白字段或禁止的标记、脚本注入与危险执行指令。')
   if (value && typeof value === 'object') {
-    for (const child of Object.values(value)) requireSafeText(child)
+    for (const [key, child] of Object.entries(value)) {
+      // Test inputs and expected values are bounded data, including empty strings.
+      if (key === 'plan' && 'starter' in value && 'solution' in value) continue
+      requireSafeText(child)
+    }
   }
 }
 
@@ -252,7 +267,11 @@ function linkableLessons(target: GenerationLesson) {
 }
 
 function isAssessment(block: TeachingBlock) {
-  return block.type === 'practice' || Boolean(questionBlock(block))
+  return (
+    block.type === 'practice' ||
+    block.type === 'coding-challenge' ||
+    Boolean(questionBlock(block))
+  )
 }
 
 function checkObjectives(indices: number[], objectiveCount: number) {
@@ -340,6 +359,7 @@ function assignIdentity(
       return { id: option, label }
     })
   }
+  if (block.type === 'coding-challenge') block.version = revision
   if (block.type === 'practice') block.practiceId = activity + '-p'
   if (block.type === 'experiment' || block.type === 'configured-lab')
     block.experimentId = activity + '-e'
@@ -393,11 +413,21 @@ export function validateGenerated(
     !capabilityGaps.length
   )
     throw new Error('缺少受控实验时须记录能力缺口。')
+  if (new Set(lesson.blocks.map(({ id }) => id)).size !== lesson.blocks.length)
+    throw new Error('内容块稳定标识重复。')
   const activities = new Set<string>()
   lesson.blocks.forEach((block, index) => {
     validateBlock(block, order[index], target)
-    const blockId = 'draft-js-' + target.number + '-b' + (index + 1)
-    if (block.id !== blockId) throw new Error('内容块稳定标识无效。')
+    const blockId = block.id
+    const blockNumber = new RegExp(
+      '^draft-js-' + target.number + '-b([1-9][0-9]*)$',
+    ).exec(blockId)
+    if (
+      !blockNumber ||
+      Number(blockNumber[1]) > 100 ||
+      (block.type === 'coding-challenge' && block.version > revision)
+    )
+      throw new Error('内容块稳定标识或版本无效。')
     const question = questionBlock(block)
     const activityId =
       question?.questionId ??
@@ -476,8 +506,10 @@ function replaceBlock(
   revision: number,
 ): Generated {
   const index = prior.lesson.blocks.findIndex(({ id }) => id === blockId)
-  const output = blockOutput.parse(JSON.parse(raw))
   const original = prior.lesson.blocks[index]
+  const output = (
+    original?.type === 'coding-challenge' ? authorBlockOutput : blockOutput
+  ).parse(JSON.parse(raw))
   if (
     !original ||
     output.item.stage !== prior.stages[index] ||
@@ -520,9 +552,26 @@ export function assembleOutput(
   prior?: Draft,
   authorRevision = false,
 ): Generated {
-  const output = fullOutput.parse(json)
+  const output = (authorRevision ? authorOutput : fullOutput).parse(json)
   requireItems(output.items, target, output.objectives.length)
   const grading: Draft['grading'] = {}
+  const previousById = new Map(
+    prior?.lesson.blocks.map((block) => [block.id, block]),
+  )
+  const preserveIds =
+    authorRevision &&
+    output.items.some(({ block }) => previousById.has(block.id))
+  let nextId = Math.max(
+    0,
+    ...[...previousById.keys()].map((id) => Number(id.split('-b').at(-1))),
+  )
+  const ids = output.items.map(({ block }, index) =>
+    preserveIds
+      ? previousById.has(block.id)
+        ? block.id
+        : 'draft-js-' + target.number + '-b' + ++nextId
+      : 'draft-js-' + target.number + '-b' + (index + 1),
+  )
   const generated = {
     lesson: {
       id: target.id,
@@ -532,13 +581,8 @@ export function assembleOutput(
       prerequisites: target.prerequisites,
       durationMinutes: output.durationMinutes,
       blocks: output.items.map((entry, index) => {
-        const block = assignIdentity(
-          entry,
-          'draft-js-' + target.number + '-b' + (index + 1),
-          revision,
-          grading,
-        )
-        const previous = prior?.lesson.blocks[index]
+        const block = assignIdentity(entry, ids[index], revision, grading)
+        const previous = previousById.get(block.id)
         if (
           !previous ||
           previous.type !== block.type ||
@@ -576,6 +620,12 @@ export function assembleOutput(
               ],
             }
           : block
+        if (
+          block.type === 'coding-challenge' &&
+          previous.type === 'coding-challenge' &&
+          isDeepStrictEqual(previous, { ...block, version: previous.version })
+        )
+          return previous
         if (!isDeepStrictEqual(previous, comparable)) return block
         if (question && previousQuestion) {
           grading[previousQuestion.questionId] = grading[question.questionId]
@@ -590,12 +640,7 @@ export function assembleOutput(
     objectiveCoverage: Object.fromEntries(
       output.items.flatMap((entry, index) =>
         'objectiveIndices' in entry
-          ? [
-              [
-                'draft-js-' + target.number + '-b' + (index + 1),
-                entry.objectiveIndices,
-              ],
-            ]
+          ? [[ids[index], entry.objectiveIndices]]
           : [],
       ),
     ),
@@ -620,6 +665,8 @@ export function buildPrompt(
   if (blockId && blockIndex < 0) throw new Error('草稿中找不到指定内容块。')
   const stage = blockId ? prior?.stages[blockIndex] : undefined
   const block = stage ? prior?.lesson.blocks[blockIndex] : undefined
+  if (block?.type === 'coding-challenge')
+    throw new Error('请在作者编辑器中修改编程练习并验证起始代码及参考实现。')
   const guidance =
     stage === 'experiment'
       ? [authoringGuidance.lab]
@@ -666,7 +713,7 @@ export function buildPrompt(
             experiment: configuredExamples.inventory,
           }
         : undefined,
-    allowedStageTypes: stageTypes,
+    allowedStageTypes: { ...stageTypes, build: ['practice'] },
     linkableLessons: linkableLessons(target),
     technicalReferences: technicalReferences(target),
     schema: z.toJSONSchema(schema, { io: 'input', reused: 'ref' }),

@@ -40,6 +40,8 @@ const status = computed(() => {
 function describe(change: LearningChange | undefined) {
   if (!change) return ''
   switch (change.kind) {
+    case 'coding-challenge':
+      return '编程练习 · ' + change.block
     case 'draft':
       return `${presets[change.preset].title}的代码草稿`
     case 'practice': {
@@ -66,6 +68,8 @@ function describe(change: LearningChange | undefined) {
 function summary(change: LearningChange | undefined) {
   if (!change) return '暂无记录'
   switch (change.kind) {
+    case 'coding-challenge':
+      return change.progress.source
     case 'draft':
     case 'practice':
       return change.text ?? '已恢复预设'
