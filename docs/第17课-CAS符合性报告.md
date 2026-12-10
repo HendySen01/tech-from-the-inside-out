@@ -39,3 +39,9 @@ Node.js 24.21.0 和项目 QuickJS WASM 0.32.0 的真实执行与表中数据一�
 - Google Chrome 158.0.8127.108 实际打开修订 2 的完整作者课堂，以 1440、390、320 px 逐一复验。三个视口的页面滚动宽度均等于视口宽度。逐项选择三题的 11 个选项及重做，核对折叠解析、键盘激活、锚点、当前行、两种关系图、输入改变、刷新复原、重置和本地文本草稿。Studio 预览和作者课堂读取真实 Neon development 数据，答题反馈使用真实作者接口。草稿操作保存在当前账号和修订的本机浏览器存储。
 - 本机证据位于 `.cache/browser/phase06b-evidence.json`，同目录有三种视口各自的 `phase06b-call-path-*.png` 和 `phase06b-block-path-*.png`。Neon 快照独立检查课程正文和评分、先前课件和审核、学习记录以及发布、生成、检索计数。 [作者课堂 v2](http://localhost:5210/workspace/classroom?draft=lesson-17&revision=2) · [Studio v2](http://localhost:5210/studio?lesson=lesson-17&tab=preview&revision=2)
 - Neon development 修订 2 保留修订 1 的评分键，新增 `technical` 与 `teaching` 两条 Codex 通过记录，状态为 `pending_review`。发布、生成任务、课程检索均为 0，历史课件、审核和学习记录核对一致。独立源码审核及独立教学验收待进行。真实付费模型及课程 Search、Fetch 调用为 0。
+
+## Phase 06B 三方验收结项
+
+- **已验证** 据本轮交接，Codex 的 19 个测试文件、139 项测试与生产构建通过，ChatGPT 的 GitHub 独立源码审核通过，Dot 对第 17 课修订 2 的独立教学验收通过。无阻塞结项的 P0、P1。
+- **已验证** Dot 核对两种实验共八组参数结果，独立推演 `quote` 的两帧，并在真实 QuickJS 核对 `quote(3)`、`quote(0)`、`quote(-1)`。独立 Google Chrome 覆盖两处调用和四次 Sources 断点。同机 ChatGPT 内置 Chromium 覆盖完整课堂交互、QuickJS、三题十一项反馈和 1440／390／320 px 精确视口。
+- **待确认** P2 重复观察同一调用片段时，旧局部值和返回值会在新调用初期出现，无障碍描述未标注历史状态。P2 调试器练习缺少 Sources → Snippets 启动指引。P3 在 320 px 下关系图文字偏小，图左和右侧的方位提示会随布局失效。修订 2 保持原样。

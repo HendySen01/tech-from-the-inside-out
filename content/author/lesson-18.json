@@ -1,0 +1,637 @@
+{
+  "schemaVersion": 1,
+  "durationMinutes": 26,
+  "objectives": [
+    "追踪入栈、暂停点、返回及恢复。",
+    "在同一次暂停中分别指出动态调用关系与词法查找路径。",
+    "用 Chrome DevTools 的 Call Stack 找到同步报错点、调用者及实参入口。"
+  ],
+  "priorKnowledge": [
+    "第 09 课：能追踪实参与形参，并区分返回值与 console.log 输出。",
+    "第 17 课：能指出当前执行上下文和词法查找起点。",
+    "可回看第 11 课的定义位置与同名遮蔽。"
+  ],
+  "capabilityGaps": [],
+  "items": [
+    {
+      "stage": "understand",
+      "block": {
+        "id": "draft-js-18-start",
+        "type": "explanation",
+        "title": "为这段代码排一次执行顺序",
+        "paragraphs": [
+          [
+            {
+              "kind": "text",
+              "text": "同一份代码，按行读和实际执行时，经过的行一样吗？读完下面的代码，先记下你预期会执行的行号。把当时正在执行的函数也记在旁边。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "回想第 09 课：调用表达式会得到返回值，打印由代码另行发起。第 17 课用执行上下文描述一段代码正在怎样求值。现在要追踪几段求值如何接续。"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "stage": "predict",
+      "block": {
+        "id": "draft-js-18-predict",
+        "type": "prediction",
+        "title": "先预测控制台",
+        "questionId": "predict",
+        "question": "只看代码，控制台会打印什么？选之前标出两个 return，并写下各自的值会交给谁。",
+        "options": [
+          {
+            "id": "choice-0",
+            "label": "先打印 6，再打印 7"
+          },
+          {
+            "id": "choice-1",
+            "label": "打印 6"
+          },
+          {
+            "id": "choice-2",
+            "label": "打印 7"
+          },
+          {
+            "id": "choice-3",
+            "label": "没有输出"
+          }
+        ],
+        "sample": {
+          "source": "function double(n) {\n  return n * 2\n}\nfunction total(n) {\n  return double(n) + 1\n}\nconsole.log(total(3))",
+          "language": "javascript"
+        },
+        "correctFeedback": "double 和 total 各交回一个值，console.log 收到 total 的返回值后只打印一次。",
+        "hint": "找出代码里真正调用 console.log 的地方，再追踪它要等待哪个表达式。",
+        "analysis": {
+          "label": "查看解析",
+          "body": [
+            {
+              "kind": "text",
+              "text": "第 7 行先求 "
+            },
+            {
+              "kind": "code",
+              "text": "total(3)"
+            },
+            {
+              "kind": "code",
+              "text": "。第 5 行先求 "
+            },
+            {
+              "kind": "code",
+              "text": "double(n)"
+            },
+            {
+              "kind": "code",
+              "text": "，第 2 行把 6 交回第 5 行；加 1 后再把 7 交回第 7 行，最后才打印。"
+            }
+          ]
+        }
+      },
+      "correctOption": "choice-2",
+      "objectiveIndices": [0]
+    },
+    {
+      "stage": "experiment",
+      "block": {
+        "id": "draft-js-18-walk",
+        "type": "experiment",
+        "experimentId": "observe-stack",
+        "runner": "step-simulation",
+        "modes": ["call-stack"],
+        "title": "沿调用栈单步走",
+        "prompt": "每次点「执行下一步」前，先猜当前行和栈顶。读「调用栈」里的正在执行与等待返回，再用步骤说明核对等待的表达式。回看上一步会把整幅图退回所选时点。重置后从脚本开始，当前输出清空。"
+      }
+    },
+    {
+      "stage": "explain",
+      "block": {
+        "id": "draft-js-18-resume",
+        "type": "concept",
+        "title": "返回之后，哪部分还没算完？",
+        "paragraphs": [
+          [
+            {
+              "kind": "text",
+              "text": "当第 2 行在算 "
+            },
+            {
+              "kind": "code",
+              "text": "n * 2"
+            },
+            {
+              "kind": "code",
+              "text": " 时，"
+            },
+            {
+              "kind": "code",
+              "text": "double(3)"
+            },
+            {
+              "kind": "code",
+              "text": " 是栈顶。两层调用者都在等："
+            },
+            {
+              "kind": "code",
+              "text": "total(3)"
+            },
+            {
+              "kind": "code",
+              "text": " 停在第 5 行的 "
+            },
+            {
+              "kind": "code",
+              "text": "double(n)"
+            },
+            {
+              "kind": "code",
+              "text": "，脚本停在第 7 行的 "
+            },
+            {
+              "kind": "code",
+              "text": "total(3)"
+            },
+            {
+              "kind": "text",
+              "text": "。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "普通同步函数被调用时会建立新的执行上下文，用来跟踪这次求值。调用者暂停，被调用者入栈，成为当前上下文。调用栈把尚未完成的上下文按动态调用次序排列；栈顶是当前执行的位置。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "返回时，刚结束的调用退出活动栈。第 5 行再次高亮，因为第 5 行原来只算到了 "
+            },
+            {
+              "kind": "code",
+              "text": "double(n)"
+            },
+            {
+              "kind": "code",
+              "text": "；收到 6 后要完成 "
+            },
+            {
+              "kind": "code",
+              "text": "6 + 1"
+            },
+            {
+              "kind": "code",
+              "text": "。同样，第 7 行等到 7 才能调用 "
+            },
+            {
+              "kind": "code",
+              "text": "console.log"
+            },
+            {
+              "kind": "code",
+              "text": "。原来的函数调用表达式已经得值，恢复时接着算剩余部分。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "这张受控图从函数声明就绪开始，末步停在打印后的脚本内。它省略 console.log 的宿主实现、其他上下文及脚本结束后的状态。步骤说明中的已返回值描述这一步的交接，栈帧列表只显示当前尚未完成的调用。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "调用栈回答「谁在执行、谁等着恢复」。第 17 课的词法环境链回答「这个名字从哪里查找」，外层引用随定义位置确定。这里的栈是规范模型；Chrome 的帧是调试视图，物理内存布局要用引擎证据另行核对。"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "stage": "explain",
+      "block": {
+        "id": "draft-js-18-transfer",
+        "type": "analysis",
+        "disclosure": {
+          "label": "改一个实参后核对你的推演",
+          "body": [
+            {
+              "kind": "text",
+              "text": "把上面的原始代码复制到工作区「代码实验室」，切到「真实执行」。先把 "
+            },
+            {
+              "kind": "code",
+              "text": "total(3)"
+            },
+            {
+              "kind": "code",
+              "text": " 改为 "
+            },
+            {
+              "kind": "code",
+              "text": "total(0)"
+            },
+            {
+              "kind": "code",
+              "text": "，预测两个返回值和打印，再执行。然后改为 "
+            },
+            {
+              "kind": "code",
+              "text": "total(-2)"
+            },
+            {
+              "kind": "code",
+              "text": " 重做。比较两次哪些值改变、哪些调用点仍要恢复。"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "stage": "explain",
+      "block": {
+        "id": "draft-js-18-devtools",
+        "type": "concept",
+        "title": "用 Chrome DevTools 找到两个等待位置",
+        "paragraphs": [
+          [
+            {
+              "kind": "text",
+              "text": "在 Chrome 的空白标签页打开 DevTools → Sources → Snippets。如果标签藏在 » 中，从菜单展开，也可以在命令菜单运行 Show Snippets。点 New snippet，输入名称并按 Enter。在编辑器粘贴预测题中的七行代码，按 Ctrl+S 保存。点击第 2 行的行号设断点，再点 Run snippet 或按 Ctrl+Enter。Mac 上用 Command 代替 Ctrl。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "暂停时，Call Stack 应显示 "
+            },
+            {
+              "kind": "code",
+              "text": "double → total → (anonymous)"
+            },
+            {
+              "kind": "code",
+              "text": "，顶层脚本可能以匿名项显示。逐个选中帧，记下显示的第 2、5、7 行及它们正在求值或等待的表达式。Scope 随选中帧切换，查看两个函数各自的 "
+            },
+            {
+              "kind": "text",
+              "text": "n"
+            },
+            {
+              "kind": "text",
+              "text": "。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "选回 double，点 Step out（Shift+F11）回到 total，观察 Call Stack 上 double 已退出以及第 5 行的后续求值位置。再点 Resume（F8），到 Console 核对打印。调试器在可停的执行位置暂停，和受控图的抽象步幅可能不同。"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "stage": "explain",
+      "block": {
+        "id": "draft-js-18-error-code",
+        "type": "code",
+        "title": "同步报错时沿调用栈找入口",
+        "sample": {
+          "source": "function requireCount(n) {\n  if (n < 0) throw new RangeError(\"count must be non-negative\")\n  return n\n}\nfunction previewCount(n) {\n  return requireCount(n) + 1\n}\nconsole.log(previewCount(-1))",
+          "language": "javascript"
+        }
+      }
+    },
+    {
+      "stage": "explain",
+      "block": {
+        "id": "draft-js-18-error-read",
+        "type": "analysis",
+        "disclosure": {
+          "label": "核对错误栈里的三处源码",
+          "body": [
+            {
+              "kind": "text",
+              "text": "在另一个 Snippet 运行这段代码并展开 Console 的错误。先读 RangeError 的消息，再从最上面的 "
+            },
+            {
+              "kind": "code",
+              "text": "requireCount"
+            },
+            {
+              "kind": "code",
+              "text": " 找到第 2 行的检查。往下读 "
+            },
+            {
+              "kind": "code",
+              "text": "previewCount"
+            },
+            {
+              "kind": "code",
+              "text": " 的第 6 行和脚本的第 8 行，找到负数从哪里传入。报错信息和帧格式会随宿主变化。这是报错时的调用线索，最外层 console.log 还没有得到参数。"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "stage": "build",
+      "block": {
+        "id": "draft-js-18-draw",
+        "type": "practice",
+        "practiceId": "draw-stack",
+        "title": "独立画栈：报价和标签",
+        "prompt": [
+          {
+            "kind": "text",
+            "text": "先单独推演，再展开参考。写出三次打印的顺序与参数。在 "
+          },
+          {
+            "kind": "code",
+            "text": "charge"
+          },
+          {
+            "kind": "code",
+            "text": " 第 3 行和 "
+          },
+          {
+            "kind": "code",
+            "text": "label"
+          },
+          {
+            "kind": "code",
+            "text": " 第 7 行各画一次栈，从顶到底写出帧、参数及等待行；用箭头标出两次返回后的恢复位置和未完成的表达式。圈出 "
+          },
+          {
+            "kind": "code",
+            "text": "charge"
+          },
+          {
+            "kind": "code",
+            "text": " 读到的 "
+          },
+          {
+            "kind": "code",
+            "text": "fee"
+          },
+          {
+            "kind": "code",
+            "text": "。完成后把代码复制到「代码实验室 → 真实执行」核对，再把 "
+          },
+          {
+            "kind": "code",
+            "text": "order(4)"
+          },
+          {
+            "kind": "code",
+            "text": " 改为 "
+          },
+          {
+            "kind": "code",
+            "text": "order(0)"
+          },
+          {
+            "kind": "code",
+            "text": "，先预测再执行。"
+          }
+        ],
+        "responseLabel": "你的输出、两张栈图与恢复过程",
+        "sample": {
+          "source": "const fee = 2\nfunction charge(qty) {\n  console.log(\"charge\", qty)\n  return qty * 3 + fee\n}\nfunction label(value) {\n  console.log(\"label\", value)\n  return value * 10\n}\nfunction order(qty) {\n  const fee = 100\n  return label(charge(qty) + fee)\n}\nconsole.log(\"receipt\", order(4))",
+          "language": "javascript"
+        },
+        "analysis": {
+          "label": "查看参考推演",
+          "body": [
+            {
+              "kind": "text",
+              "text": "输出依次为 "
+            },
+            {
+              "kind": "code",
+              "text": "charge 4"
+            },
+            {
+              "kind": "code",
+              "text": "、"
+            },
+            {
+              "kind": "code",
+              "text": "label 114"
+            },
+            {
+              "kind": "code",
+              "text": "、"
+            },
+            {
+              "kind": "code",
+              "text": "receipt 1140"
+            },
+            {
+              "kind": "code",
+              "text": "。第 3 行的栈从顶到底是 "
+            },
+            {
+              "kind": "code",
+              "text": "charge(4) → order(4)〔等第 12 行 charge(qty)〕→ 脚本〔等第 14 行 order(4)〕"
+            },
+            {
+              "kind": "code",
+              "text": "。charge 读顶层 fee = 2，返回 14。第 12 行恢复后加上本地 fee = 100，然后才调用 label。第 7 行的栈是 "
+            },
+            {
+              "kind": "code",
+              "text": "label(114) → order(4)〔等第 12 行 label(...)〕→ 脚本〔等第 14 行 order(4)〕"
+            },
+            {
+              "kind": "code",
+              "text": "，charge 已经退出。label 返回 1140，order 恢复第 12 行并返回这个值，脚本恢复第 14 行再调用 console.log。零件数版本依次打印 "
+            },
+            {
+              "kind": "code",
+              "text": "charge 0"
+            },
+            {
+              "kind": "code",
+              "text": "、"
+            },
+            {
+              "kind": "code",
+              "text": "label 102"
+            },
+            {
+              "kind": "code",
+              "text": "、"
+            },
+            {
+              "kind": "code",
+              "text": "receipt 1020"
+            },
+            {
+              "kind": "code",
+              "text": "，两张图的帧顺序与等待行保持一致。"
+            }
+          ]
+        }
+      },
+      "objectiveIndices": [0, 1]
+    },
+    {
+      "stage": "review",
+      "block": {
+        "id": "draft-js-18-resume-check",
+        "type": "quiz",
+        "title": "谁恢复，恢复到哪里？",
+        "questionId": "resume-check",
+        "question": "在独立练习中，charge 刚返回，label 还没执行。此时的栈顶和剩余工作是什么？",
+        "options": [
+          {
+            "id": "choice-0",
+            "label": "charge 仍在栈顶，替 order 完成加法。"
+          },
+          {
+            "id": "choice-1",
+            "label": "order 在栈顶，从第 13 行继续。"
+          },
+          {
+            "id": "choice-2",
+            "label": "order 在栈顶，在第 12 行完成加法并调用 label。"
+          },
+          {
+            "id": "choice-3",
+            "label": "label 在栈顶，已经收到 charge 的返回值。"
+          }
+        ],
+        "correctFeedback": "charge 已退出。第 12 行要等参数算完，才进入 label。",
+        "hint": "先划掉已返回的一帧，再用返回值替换尚未完成的调用，看看这一行还剩什么。",
+        "analysis": {
+          "label": "查看解析",
+          "body": [
+            {
+              "kind": "text",
+              "text": "第 12 行先把 "
+            },
+            {
+              "kind": "code",
+              "text": "charge(qty)"
+            },
+            {
+              "kind": "code",
+              "text": " 的 14 与本地 fee 相加，才用 114 调用 label。第 13 行只是函数的结束花括号。"
+            }
+          ]
+        }
+      },
+      "correctOption": "choice-2",
+      "objectiveIndices": [0]
+    },
+    {
+      "stage": "review",
+      "block": {
+        "id": "draft-js-18-lookup-check",
+        "type": "quiz",
+        "title": "谁调用与名字从哪找",
+        "questionId": "lookup-check",
+        "question": "在 charge 的第 3 行暂停。Call Stack 有 order，charge 第 4 行读到哪个 fee？",
+        "options": [
+          {
+            "id": "choice-0",
+            "label": "order 的 100，因为它就在下一帧。"
+          },
+          {
+            "id": "choice-1",
+            "label": "顶层的 2，因为 charge 定义在脚本顶层。"
+          },
+          {
+            "id": "choice-2",
+            "label": "两个都看不到，因为 charge 没有 fee 形参。"
+          }
+        ],
+        "correctFeedback": "charge 从自己的词法环境开始查找，随后沿定义处的外层引用找到顶层 fee。",
+        "hint": "圈出 charge 的定义，沿它的源码外层找 fee，再对照哪个面板能检查值。",
+        "analysis": {
+          "label": "查看解析",
+          "body": [
+            {
+              "kind": "text",
+              "text": "Call Stack 能指出 order 在等待 charge。Scope 能检查选中帧里的局部及外层绑定。用 Scope 分别选中两帧，就能比较 charge 可见的顶层 fee 和 order 自己的局部 fee。"
+            }
+          ]
+        }
+      },
+      "correctOption": "choice-1",
+      "objectiveIndices": [1]
+    },
+    {
+      "stage": "review",
+      "block": {
+        "id": "draft-js-18-error-check",
+        "type": "quiz",
+        "title": "从错误栈里往哪里找？",
+        "questionId": "error-check",
+        "question": "Console 错误栈依次列出 requireCount 第 2 行、previewCount 第 6 行和脚本第 8 行。要分辨检查失败和负数来源，应该看哪里？",
+        "options": [
+          {
+            "id": "choice-0",
+            "label": "第 2 行看检查，第 6 行看转交，第 8 行看传入的 -1。"
+          },
+          {
+            "id": "choice-1",
+            "label": "第 8 行最先列出检查失败，然后才进 requireCount。"
+          },
+          {
+            "id": "choice-2",
+            "label": "第 6 行已经算完 + 1，应先找打印结果。"
+          }
+        ],
+        "correctFeedback": "从报错点逐帧向下回溯，可以把触发检查的代码和最初传值的位置连起来。",
+        "hint": "标出哪一行真的包含 throw，再沿调用者向下找实参。",
+        "analysis": {
+          "label": "查看解析",
+          "body": [
+            {
+              "kind": "text",
+              "text": "第 2 行抛出错误。第 6 行调用检查函数，第 8 行把 -1 交给 previewCount。控制台显示的是错误消息与调用线索。"
+            }
+          ]
+        }
+      },
+      "correctOption": "choice-0",
+      "objectiveIndices": [2]
+    },
+    {
+      "stage": "review",
+      "block": {
+        "id": "draft-js-18-summary",
+        "type": "summary",
+        "title": "读调用栈时逐帧写下等待点",
+        "points": [
+          [
+            {
+              "kind": "text",
+              "text": "调用时标记被谁调用、传入什么，以及调用者停在哪个表达式。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "返回时划掉栈顶，把结果交回该表达式，然后继续还没完成的求值。"
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "用 Call Stack 核对调用关系，用 Scope 核对名字与值，用 Console 核对打印或找到报错位置。"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -8,6 +8,7 @@ import fifteen from '../content/author/lesson-15.json'
 import sixteen from '../content/author/lesson-16.json'
 import sixteenV2 from '../content/author/lesson-16-v2.json'
 import seventeen from '../content/author/lesson-17.json'
+import eighteen from '../content/author/lesson-18.json'
 import { selectLesson } from '../server/course-generation/catalog.ts'
 import {
   assembleOutput,
@@ -19,6 +20,8 @@ import {
   labFrames,
 } from '../shared/teaching/configured-lab.ts'
 import type { BlockOf } from '../shared/teaching/schema.ts'
+import { callStack } from '../shared/execution-examples.ts'
+import { frameLine } from '../shared/simulation.ts'
 
 function run(source: string) {
   const result = spawnSync(
@@ -35,6 +38,90 @@ function run(source: string) {
     .split('\n')
     .map((line) => line.trimEnd())
 }
+
+test('lesson 18 reuses the preview trace and follows the formal outline', () => {
+  const target = selectLesson('javascript', '18')
+  const { lesson, objectiveCoverage, grading } = assembleOutput(
+    eighteen,
+    target,
+    1,
+    undefined,
+    true,
+  )
+  expect(lesson.id).toBe('call-stack')
+  expect(lesson.prerequisites).toEqual(['lesson-09', 'lesson-17'])
+  expect(lesson.objectives[0]).toBe(target.objective)
+  expect(Object.values(grading)).toEqual([
+    'option-3',
+    'option-3',
+    'option-2',
+    'option-1',
+  ])
+  expect(new Set(Object.values(objectiveCoverage ?? {}).flat())).toEqual(
+    new Set([0, 1, 2]),
+  )
+  const prediction = lesson.blocks.find((block) => block.type === 'prediction')!
+  const experiment = lesson.blocks.find((block) => block.type === 'experiment')!
+  expect(experiment.modes).toEqual(['call-stack'])
+  expect(prediction.sample.source).toBe(callStack.lines.join('\n'))
+  expect(callStack.frames.map(frameLine)).toEqual([7, 5, 2, 5, 7])
+  expect(
+    callStack.frames.map((frame) =>
+      'state' in frame && frame.state.kind === 'stack'
+        ? frame.state.frames.map(({ name }) => name)
+        : [],
+    ),
+  ).toEqual([
+    ['脚本'],
+    ['total(3)', '脚本'],
+    ['double(3)', 'total(3)', '脚本'],
+    ['total(3)', '脚本'],
+    ['脚本'],
+  ])
+  expect(callStack.frames.map((frame) => frame.output)).toEqual([
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    '7',
+  ])
+  expect(run(prediction.sample.source)).toEqual(['7'])
+  expect(run(prediction.sample.source.replace('total(3)', 'total(0)'))).toEqual(
+    ['1'],
+  )
+  expect(
+    run(prediction.sample.source.replace('total(3)', 'total(-2)')),
+  ).toEqual(['-3'])
+})
+
+test('lesson 18 practice and synchronous error keep the documented call sites', () => {
+  const { lesson } = assembleOutput(
+    eighteen,
+    selectLesson('javascript', '18'),
+    1,
+  )
+  const practice = lesson.blocks.find((block) => block.type === 'practice')!
+  const source = practice.sample!.source
+  const lines = source.split('\n')
+  expect(lines[2]).toContain('console.log("charge"')
+  expect(lines[6]).toContain('console.log("label"')
+  expect(lines[11]).toContain('label(charge(qty) + fee)')
+  expect(lines[13]).toContain('order(4)')
+  expect(run(source)).toEqual(['charge 4', 'label 114', 'receipt 1140'])
+  expect(run(source.replace('order(4)', 'order(0)'))).toEqual([
+    'charge 0',
+    'label 102',
+    'receipt 1020',
+  ])
+  const error = lesson.blocks.find((block) => block.type === 'code')!
+  const reported = run(
+    `try {\n${error.sample.source}\n} catch (error) { console.log(error.stack) }`,
+  )
+  expect(reported[0]).toBe('RangeError: count must be non-negative')
+  expect(reported[1]).toMatch(/requireCount .*:3:\d+/)
+  expect(reported[2]).toMatch(/previewCount .*:7:\d+/)
+  expect(reported[3]).toMatch(/:9:\d+/)
+})
 
 const target13 = selectLesson('javascript', '13')
 const authorDraft = (
